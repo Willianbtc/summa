@@ -4,7 +4,7 @@ Uma linha de decisão + o porquê. Numeração permanente (nunca reaproveitar n�
 
 | # | Data | Decisão | Por quê |
 |---|---|---|---|
-| D-001 | 29/11/2026 | Nome **Summa**, símbolo Σ com diamante dourado | latim "o mais alto"; *summa cum laude*; a *Summa* de Santo Tomás (ordem total do conhecimento); Σ = soma (nota é soma); diamante = o ponto mais alto. Curto, sério, universal |
+| D-001 | 29/11/2026 | Nome **Summa**, símbolo Σ com diamante dourado (**confirmado pelo dono em 29/11/2026**) | latim "o mais alto"; *summa cum laude*; a *Summa* de Santo Tomás (ordem total do conhecimento); Σ = soma (nota é soma); diamante = o ponto mais alto. Curto, sério, universal |
 | D-002 | 29/11/2026 | Motor e núcleo em **Rust**; telas em HTML/CSS/JS puro; janela **Tauri 2** | velocidade e segurança no cálculo; front sem build legível por qualquer IA; instalador pequeno com WebView2; o Tauri já tinha sido usado nesta máquina (app do Órbita) |
 | D-003 | 29/11/2026 | Motor sem E/S (`crates/motor`) | testável, auditável, reaproveitável (app, CLI, site no futuro via WebAssembly) |
 | D-004 | 29/11/2026 | Banco **SQLite** local na pasta do atleta, migração só por acréscimo | um arquivo, legível, rápido, backup com `VACUUM INTO`; regra herdada do Órbita |
