@@ -50,6 +50,9 @@ fn main() -> Result<()> {
     render(&marca.join("summa-logo-horizontal.svg"), 1600, &opt)?.save_png(png.join("summa-logo-horizontal-1600.png"))?;
     render(&marca.join("summa-logo-horizontal-claro.svg"), 1600, &opt)?.save_png(png.join("summa-logo-horizontal-claro-1600.png"))?;
     render(&marca.join("summa-logo-horizontal-transparente.svg"), 1600, &opt)?.save_png(png.join("summa-logo-horizontal-transparente-1600.png"))?;
+    // foto de perfil (WhatsApp, redes): quadrada, símbolo dentro do círculo de recorte
+    render(&marca.join("summa-perfil.svg"), 1080, &opt)?.save_png(png.join("summa-perfil-1080.png"))?;
+    render(&marca.join("summa-perfil-com-nome.svg"), 1080, &opt)?.save_png(png.join("summa-perfil-com-nome-1080.png"))?;
     println!("ícones gerados em {} e {}", icones.display(), png.display());
     Ok(())
 }

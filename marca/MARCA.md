@@ -38,5 +38,6 @@ quer a verdade e o próximo passo.
 | `summa-simbolo.svg` / `summa-simbolo-fundo-claro.svg` | símbolo |
 | `summa-icone.svg` / `summa-icone-pequeno.svg` | ícone do app (o pequeno, sem moldura, para ≤ 48 px) |
 | `summa-logo-horizontal*.svg` | logo com nome e assinatura "CONCURSO PÚBLICO · NOTA MÁXIMA" |
-| `png/` | versões em PNG (1024, 1600 px) |
+| `summa-perfil.svg` / `summa-perfil-com-nome.svg` | foto de perfil quadrada (WhatsApp, redes): símbolo dentro do círculo de recorte |
+| `png/` | versões em PNG (1024, 1600 px; perfil 1080 px) |
 | `previa.html` | prancha de prévia (abrir com `summa servir --ui marca`) |
