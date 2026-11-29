@@ -6,6 +6,7 @@
 
 pub mod analise;
 pub mod api;
+pub mod aulas;
 pub mod banco;
 pub mod esquema;
 pub mod importar;
@@ -13,6 +14,7 @@ pub mod pasta;
 pub mod prompts;
 pub mod sessao;
 
+pub use aulas::FiltroAulas;
 pub use banco::{Banco, Filtro};
 pub use importar::Relatorio;
 pub use sessao::OpcoesSessao;
@@ -140,6 +142,91 @@ mod testes {
         .unwrap();
         assert!(!b.itens().unwrap()["tc-q00"].anulada, "reimportada volta ao jogo");
         assert_eq!(b.listar_reportes(true).unwrap().len(), 0, "reporte resolvido");
+    }
+
+    #[test]
+    fn biblioteca_de_aulas_filtros_e_vinculos() {
+        let dir = std::env::temp_dir().join(format!("summa-teste-aulas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("aulas")).unwrap();
+        let mut b = banco_com_concurso();
+        b.pasta = dir.clone();
+        b.importar_valor(
+            &json!([{"summa": 1, "tipo": "taxonomia", "nos": [{"id": "lp", "pai": null, "nome": "Português", "nivel": 0},
+                {"id": "lp.crase", "pai": "lp", "nome": "Crase", "nivel": 1}]},
+                {"summa": 1, "id": "tx", "concurso": "tc", "questoes": [{"id": "tc-tx1", "disciplina": "lp", "assunto": "lp-a", "taxon": "lp.crase",
+                "enunciado": "Crase?", "alternativas": {"A": "a", "B": "b"}, "correta": "A", "comentario": "porque A"}]}]),
+            "tx",
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        let u = b.criar_usuario("A", None).unwrap();
+        // aula com vínculo só pelo id da questão: concurso, assunto e taxon vêm do banco
+        std::fs::write(
+            dir.join("aulas/2026-11-29-crase.html"),
+            r#"<html><head><title>T</title><script type="application/json" id="summa-aula">
+            {"versao":1,"questoes":["tc-tx1"],"titulo":"Crase sem medo","estado":"em-andamento","continuacao":"falta a parte de pronomes"}</script></head></html>"#,
+        )
+        .unwrap();
+        // aula antiga, sem metadados
+        std::fs::write(dir.join("aulas/antiga.html"), "<html><head><title>Aula antiga</title></head></html>").unwrap();
+        // bloco quebrado: aparece com o erro
+        std::fs::write(dir.join("aulas/quebrada.htm"), r#"<script type="application/json" id="summa-aula">{"questoes": [</script>"#).unwrap();
+        std::fs::write(dir.join("aulas/nota.txt"), "não é aula").unwrap();
+
+        let todas = b.aulas(&FiltroAulas::default()).unwrap();
+        assert_eq!(todas.len(), 3);
+        let crase = todas.iter().find(|a| a["arquivo"] == "2026-11-29-crase.html").unwrap();
+        assert_eq!(crase["titulo"], "Crase sem medo");
+        assert_eq!(crase["concursos"][0]["id"], "tc");
+        assert_eq!(crase["taxons"][0]["id"], "lp.crase");
+        assert_eq!(crase["questoes"][0]["assunto_nome"], "Crase");
+        let antiga = todas.iter().find(|a| a["arquivo"] == "antiga.html").unwrap();
+        assert_eq!(antiga["vinculada"], false);
+        assert_eq!(antiga["titulo"], "Aula antiga");
+        assert!(todas.iter().find(|a| a["arquivo"] == "quebrada.htm").unwrap()["erro"].as_str().unwrap().contains("inválido"));
+
+        let f = |g: FiltroAulas| b.aulas(&g).unwrap().iter().map(|a| a["arquivo"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let crase_so = vec!["2026-11-29-crase.html".to_string()];
+        assert_eq!(f(FiltroAulas { concurso: Some("tc".into()), ..Default::default() }), crase_so);
+        assert_eq!(f(FiltroAulas { taxon: Some("lp".into()), ..Default::default() }), crase_so, "nó pai acha o filho");
+        assert!(f(FiltroAulas { taxon: Some("lp.cr".into()), ..Default::default() }).is_empty(), "prefixo sem ponto não conta");
+        assert_eq!(f(FiltroAulas { assunto: Some("lp-a".into()), ..Default::default() }), crase_so);
+        assert_eq!(f(FiltroAulas { texto: Some("PRONOMES".into()), ..Default::default() }), crase_so);
+        assert_eq!(f(FiltroAulas { estado: Some("em-andamento".into()), ..Default::default() }), crase_so);
+        assert_eq!(f(FiltroAulas { estado: Some("sem-vinculo".into()), ..Default::default() }).len(), 2);
+        assert!(f(FiltroAulas { concurso: Some("outro".into()), ..Default::default() }).is_empty());
+
+        // questão ainda não respondida: a aula avisa (ela contém o gabarito)
+        let da_q = b.aulas_da_questao("tc-tx1", Some(u)).unwrap();
+        assert_eq!(da_q.len(), 1);
+        assert_eq!(da_q[0]["nao_respondidas"][0], "tc-tx1");
+        assert!(b.aulas_da_questao("tc-q00", Some(u)).unwrap().is_empty());
+
+        // a IA é avisada de que já existe aula, e o gabarito continua escondido
+        let p = b.prompt_estudo("tc-tx1", Some(u)).unwrap();
+        assert!(p.contains("JÁ TEM AULA") && p.contains("aulas/2026-11-29-crase.html") && p.contains("falta a parte de pronomes"));
+        assert!(!p.contains("Gabarito: A"));
+        let p0 = b.prompt_estudo("tc-q00", Some(u)).unwrap();
+        assert!(p0.contains("id=\"summa-aula\"") && p0.contains("[\"tc-q00\"]"), "sem aula: pede o bloco de metadados");
+        let pc = b.prompt_continuar_aula("2026-11-29-crase.html", Some(u)).unwrap();
+        assert!(pc.contains("aulas/2026-11-29-crase.html") && pc.contains("NÃO respondi tc-tx1"));
+        assert!(b.prompt_continuar_aula("../summa.db", None).is_err(), "só aulas do índice");
+
+        // aula alterada é relida; aula apagada sai do índice
+        std::fs::write(
+            dir.join("aulas/2026-11-29-crase.html"),
+            r#"<script type="application/json" id="summa-aula">{"questoes":["tc-tx1"],"estado":"concluida","titulo":"Crase completa"}</script>"#,
+        )
+        .unwrap();
+        std::fs::remove_file(dir.join("aulas/antiga.html")).unwrap();
+        let depois = b.aulas(&FiltroAulas::default()).unwrap();
+        assert_eq!(depois.len(), 2);
+        assert_eq!(b.aula("2026-11-29-crase.html", None).unwrap()["estado"], "concluida");
+        let n: i64 = b.c.query_row("SELECT COUNT(*) FROM aulas", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -57,7 +57,25 @@ impl Banco {
         s.push_str("3. A regra/teoria mínima que resolve esta questão e as parecidas (com a base legal ou a fórmula, se houver).\n");
         s.push_str("4. Um atalho de prova e o erro mais comum.\n");
         s.push_str("5. Três questões inéditas no MESMO estilo e nível (ou acima), sem gabarito; corrija quando eu responder.\n");
-        s.push_str("Se puder, crie um arquivo HTML interativo (animação, simulação ou esquema visual) em `aulas/` na pasta do Summa e me diga o caminho.\n");
+        let aulas = self.aulas_da_questao(questao, usuario)?;
+        if aulas.is_empty() {
+            s.push_str("Se puder, crie um arquivo HTML interativo (animação, simulação ou esquema visual) em `aulas/` na pasta do Summa e me diga o caminho.\n");
+            s.push_str(&format!(
+                "No <head> da aula, grave o bloco de metadados do Summa (formato em FORMATOS.md): <script type=\"application/json\" id=\"summa-aula\">{{\"versao\":1,\"questoes\":[\"{questao}\"],\"titulo\":\"...\",\"resumo\":\"...\",\"estado\":\"concluida|em-andamento\",\"criada\":\"AAAA-MM-DD\",\"continuacao\":\"o que falta\"}}</script>\n"
+            ));
+        } else {
+            s.push_str("\nESTA QUESTÃO JÁ TEM AULA na pasta do Summa:\n");
+            for a in &aulas {
+                let estado = a["estado"].as_str().unwrap_or("estado não registrado");
+                let onde = a["continuacao"].as_str().map(|c| format!("; onde parou: {c}")).unwrap_or_default();
+                s.push_str(&format!("- {} — \"{}\" ({estado}{onde})\n", a["relativo"].as_str().unwrap_or(""), a["titulo"].as_str().unwrap_or("")));
+            }
+            s.push_str("Leia-a e continue/complete em vez de refazer do zero. Ao terminar, atualize o bloco de metadados <script id=\"summa-aula\"> dela (estado, continuacao, atualizada).\n");
+            if !respondeu {
+                s.push_str("A aula contém o gabarito: não a mostre nem a cite antes de eu responder.\n");
+            }
+        }
+        s.push_str("Se tiver acesso à pasta do Summa: as questões inéditas, depois de resolvidas do zero e verificadas numa segunda passagem, vão também como pacote em `entrada/` (origem \"ia\"), para minhas respostas contarem no Summa.\n");
         if !respondeu {
             s.push_str("\nATENÇÃO: eu ainda NÃO respondi. Não revele o gabarito até eu pedir; comece pelo passo 1 e me deixe tentar.\n");
         }
@@ -73,6 +91,42 @@ impl Banco {
             if let Some(c) = q["comentario"].as_str() {
                 s.push_str(&format!("Comentário do banco: {c}\n"));
             }
+        }
+        Ok(s)
+    }
+
+    /// "Continuar com a IA": reabrir uma aula de `aulas/`, seguir de onde parou e atualizar os
+    /// metadados. Avisa se a aula cobre questão que o atleta ainda não respondeu.
+    pub fn prompt_continuar_aula(&self, arquivo: &str, usuario: Option<i64>) -> Result<String> {
+        let a = self.aula(arquivo, usuario)?;
+        let rel = a["relativo"].as_str().unwrap_or("");
+        let mut s = String::new();
+        s.push_str("Use a habilidade summa-aula. Você é a comissão técnica de um atleta de concurso público que quer a MAIOR NOTA da prova.\n\n");
+        s.push_str(&format!("CONTINUE A AULA `{rel}` (na pasta do Summa) — \"{}\".\n", a["titulo"].as_str().unwrap_or("")));
+        if let Some(r) = a["resumo"].as_str() {
+            s.push_str(&format!("Resumo: {r}\n"));
+        }
+        let qs: Vec<&str> = a["questoes"].as_array().into_iter().flatten().filter_map(|q| q["id"].as_str()).collect();
+        if !qs.is_empty() {
+            s.push_str(&format!("Questões ligadas: {} (veja com `summa prompt-estudo <id>`).\n", qs.join(", ")));
+        }
+        match a["continuacao"].as_str() {
+            Some(c) => s.push_str(&format!("Onde parou / o que falta: {c}\n")),
+            None => s.push_str("Onde parou: não registrado. Descubra pelo conteúdo o que falta.\n"),
+        }
+        s.push_str("\nFAÇA, NESTA ORDEM:\n");
+        s.push_str("1. Leia o arquivo inteiro antes de mudar qualquer coisa.\n");
+        s.push_str("2. Continue de onde parou e complete o que falta, sem refazer o que já está bom. Mantenha o estilo e o arquivo único (sem internet, sem bibliotecas externas).\n");
+        s.push_str("3. Atualize o bloco <script type=\"application/json\" id=\"summa-aula\"> no <head> (formato em FORMATOS.md): \"estado\" (concluida ou em-andamento), \"continuacao\" (o que ainda falta), \"atualizada\" (data de hoje), e acrescente em \"questoes\" e \"taxons\" o que a aula passar a cobrir.");
+        if !a["metadados"].as_bool().unwrap_or(false) {
+            s.push_str(" Esta aula ainda NÃO tem o bloco: crie-o.");
+        }
+        s.push('\n');
+        s.push_str("4. Questões inéditas novas: resolva do zero, verifique numa segunda passagem e grave também como pacote em `entrada/` (origem \"ia\"), para as respostas contarem no Summa.\n");
+        s.push_str("5. Ensinar de volta: peça que eu explique a resolução com as minhas palavras e corrija.\n");
+        let pend: Vec<&str> = a["nao_respondidas"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
+        if !pend.is_empty() {
+            s.push_str(&format!("\nATENÇÃO: eu ainda NÃO respondi {} no Summa. A aula contém o gabarito: não o revele até eu tentar.\n", pend.join(", ")));
         }
         Ok(s)
     }

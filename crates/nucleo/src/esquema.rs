@@ -222,6 +222,20 @@ const MIGRACOES: &[&str] = &[
     );
     CREATE INDEX reportes_estado ON reportes(estado, t);
     "#,
+    // v3 — índice das aulas (`aulas/*.html`). É só um cache dos metadados que a própria aula
+    // traz (bloco `<script id="summa-aula">`); a fonte da verdade é o arquivo. Relido quando
+    // o tamanho ou a data de modificação mudam.
+    r#"
+    CREATE TABLE aulas (
+        arquivo TEXT PRIMARY KEY,
+        mtime INTEGER NOT NULL,
+        tamanho INTEGER NOT NULL,
+        titulo TEXT,
+        meta TEXT,
+        erro TEXT,
+        indexado INTEGER NOT NULL
+    );
+    "#,
 ];
 
 pub fn migrar(c: &Connection) -> Result<u32> {
@@ -236,4 +250,27 @@ pub fn migrar(c: &Connection) -> Result<u32> {
         }
     }
     Ok(MIGRACOES.len() as u32)
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn migracao_v3_acrescenta_aulas_sem_perder_dados() {
+        // banco "antigo" (v2) com um reporte gravado
+        let c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRACOES[..2].iter().enumerate() {
+            c.execute_batch(&format!("BEGIN; {sql}; PRAGMA user_version = {}; COMMIT;", i + 1)).unwrap();
+        }
+        c.execute("INSERT INTO reportes (usuario, questao, motivo, t) VALUES (1, 'q1', 'gabarito', 0)", []).unwrap();
+        assert_eq!(migrar(&c).unwrap(), MIGRACOES.len() as u32);
+        let v: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert!(v >= 3);
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM reportes", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "dados antigos intactos");
+        c.execute("INSERT INTO aulas (arquivo, mtime, tamanho, indexado) VALUES ('a.html', 1, 2, 3)", []).unwrap();
+        // rodar de novo não refaz nada
+        assert_eq!(migrar(&c).unwrap(), MIGRACOES.len() as u32);
+    }
 }

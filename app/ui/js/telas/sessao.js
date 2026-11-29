@@ -1,6 +1,7 @@
 // SESSÃO — o tabuleiro: uma questão por vez (avulsa/treino) ou a prova inteira (simulado).
 import { api, h, icone, limpar, texto, pct, num, sinal, duracao, erro, toast, copiar, confirmar, modal } from "../lib/base.js";
 import { emblema, CORES_FAIXA } from "../lib/graficos.js";
+import { caixaAulasDaQuestao } from "../lib/aulas.js";
 import { S, ir, atualizarTopo } from "../app.js";
 
 const NOMES_MODO = { simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno" };
@@ -188,6 +189,9 @@ export async function render(el, params) {
         CAUSAS.map(([k, t]) => h("span.chip.clicavel" + (q.resposta.causa === k ? ".sel" : ""), { on: { click: async () => { await api("marcar_causa", { resposta: q.resposta.id, causa: k }); q.resposta.causa = k; desenhar(); } } }, t)));
       box.append(causa);
     }
+    // aulas desta questão: só aqui, depois de responder (ou de finalizar o simulado),
+    // porque a aula contém o gabarito
+    box.append(caixaAulasDaQuestao(q.id, (q._aulasCache ||= {})));
     box.append(h("div.acoes-q",
       h("button.btn.prim", { on: { click: () => proxima() } }, s.modo === "avulsa" ? "Próxima questão" : idx < s.itens.length - 1 ? "Próxima" : "Concluir", h("span.tecla", "→")),
       h("button.btn", { on: { click: () => estudar(q) } }, icone("ia"), "Engenharia reversa com a IA"),

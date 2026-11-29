@@ -29,6 +29,9 @@ USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUM
   esquema                                exemplo de pacote de questões
   prompt-estudo <questao> [--usuario N]  aula de engenharia reversa (sem gabarito se ainda não respondeu)
   prompt-correcao <resposta>             prompt de correção de discursiva/redação
+  aulas [--questao X] [--concurso X] [--taxon T] [--assunto A] [--texto T] [--estado E]
+                                         biblioteca de aulas/ (com metadados summa-aula); estado: concluida|em-andamento|sem-vinculo
+  prompt-aula <arquivo.html> [--usuario N]  prompt para continuar uma aula de onde parou
   buscar [--concurso X] [--texto T] [--taxon T] [--limite N]
   questao <id>                           questão com gabarito (cuidado: revela a resposta)
   reportes [--todos]                     questões reportadas pelo atleta (corrija e reimporte o mesmo id)
@@ -230,6 +233,24 @@ fn rodar() -> Result<()> {
             };
             imprimir(&b.buscar(&f)?);
         }
+        "aulas" => {
+            let f = summa_nucleo::FiltroAulas {
+                questao: a.opts.get("questao").cloned(),
+                concurso: a.opts.get("concurso").cloned(),
+                taxon: a.opts.get("taxon").cloned(),
+                assunto: a.opts.get("assunto").cloned(),
+                texto: a.opts.get("texto").cloned(),
+                estado: a.opts.get("estado").cloned(),
+                usuario: a.opts.get("usuario").and_then(|x| x.parse().ok()),
+            };
+            imprimir(&json!(b.aulas(&f)?));
+        }
+        "prompt-aula" => {
+            let f = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa prompt-aula <arquivo.html> [--usuario N]"))?;
+            // aceita "aulas/x.html" ou só "x.html"
+            let nome = std::path::Path::new(f).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            println!("{}", b.prompt_continuar_aula(&nome, a.opts.get("usuario").and_then(|x| x.parse().ok()))?);
+        }
         "reportes" => imprimir(&json!(b.listar_reportes(!a.opts.contains_key("todos"))?)),
         "questao" => imprimir(&b.questao_tela(a.pos.get(1).ok_or_else(|| anyhow!("uso: summa questao <id>"))?, true)?),
         "servir" => {
@@ -271,18 +292,27 @@ fn servir(dir: &std::path::Path, ui: &std::path::Path, porta: u16) -> Result<()>
         }
         let (metodo, caminho) = (partes[0].to_string(), partes[1].split('?').next().unwrap_or("/").to_string());
         let mut tam = 0usize;
+        let mut origem: Option<String> = None;
         loop {
             let mut h = String::new();
             if r.read_line(&mut h).is_err() || h.trim().is_empty() {
                 break;
             }
-            if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+            let hb = h.to_ascii_lowercase();
+            if let Some(v) = hb.strip_prefix("content-length:") {
                 tam = v.trim().parse().unwrap_or(0);
+            } else if let Some(v) = hb.strip_prefix("origin:") {
+                origem = Some(v.trim().to_string());
             }
         }
         let mut corpo = vec![0u8; tam];
         let _ = r.read_exact(&mut corpo);
-        let (status, tipo, saida): (&str, &str, Vec<u8>) = if metodo == "POST" && caminho == "/api" {
+        // a API só atende as próprias telas: uma aula aberta pelo navegador (origem "null",
+        // ver /aulas/ abaixo) ou outro site não escreve no banco
+        let origem_ok = origem.as_deref().map_or(true, |o| o == format!("http://127.0.0.1:{porta}") || o == format!("http://localhost:{porta}"));
+        let (status, tipo, saida): (&str, &str, Vec<u8>) = if metodo == "POST" && caminho == "/api" && !origem_ok {
+            ("403 Forbidden", "text/plain", b"origem recusada".to_vec())
+        } else if metodo == "POST" && caminho == "/api" {
             let v: Value = serde_json::from_slice(&corpo).unwrap_or(Value::Null);
             let acao = v["acao"].as_str().unwrap_or("").to_string();
             let res = summa_nucleo::api::despachar(&mut estado, &acao, &v["args"]);
@@ -291,6 +321,16 @@ fn servir(dir: &std::path::Path, ui: &std::path::Path, porta: u16) -> Result<()>
                 Err(e) => json!({"erro": format!("{e:#}")}),
             };
             ("200 OK", "application/json; charset=utf-8", j.to_string().into_bytes())
+        } else if let Some(nome) = caminho.strip_prefix("/aulas/") {
+            // aula da pasta do atleta (botão "Abrir" fora do app); só arquivos diretos de aulas/
+            let nome = decodificar_url(nome);
+            let p = dir.join("aulas").join(&nome);
+            let ext_ok = p.extension().and_then(|x| x.to_str()).map_or(false, |x| x.eq_ignore_ascii_case("html") || x.eq_ignore_ascii_case("htm"));
+            if nome.contains("..") || nome.contains('/') || nome.contains('\\') || !ext_ok || !p.is_file() {
+                ("404 Not Found", "text/plain", b"nao encontrado".to_vec())
+            } else {
+                ("200 OK", "text/html; charset=utf-8", std::fs::read(&p).unwrap_or_default())
+            }
         } else {
             let rel = if caminho == "/" { "index.html".to_string() } else { caminho.trim_start_matches('/').to_string() };
             let p = ui.join(&rel);
@@ -309,8 +349,30 @@ fn servir(dir: &std::path::Path, ui: &std::path::Path, porta: u16) -> Result<()>
                 ("200 OK", tipo, std::fs::read(&p).unwrap_or_default())
             }
         };
-        let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: {tipo}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", saida.len());
+        // a aula roda isolada (sandbox: origem opaca), sem acesso às telas nem à API
+        let isola = if caminho.starts_with("/aulas/") { "Content-Security-Policy: sandbox allow-scripts allow-modals allow-forms allow-popups\r\n" } else { "" };
+        let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: {tipo}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{isola}Connection: close\r\n\r\n", saida.len());
         let _ = c.write_all(&saida);
     }
     Ok(())
+}
+
+/// `%20` e companhia de volta a texto (nomes de arquivo com espaço ou acento na URL).
+fn decodificar_url(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(a), Some(z)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((a * 16 + z) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
 }

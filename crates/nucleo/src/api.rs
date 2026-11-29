@@ -215,7 +215,13 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             Ok(json!({"id": id}))
         }
         "reportes" => Ok(json!(e.b()?.listar_reportes(a.get("abertos").and_then(|x| x.as_bool()).unwrap_or(true))?)),
-        "aulas" => Ok(json!(e.b()?.listar_aulas()?)),
+        // biblioteca de aulas (`aulas/*.html` com o bloco de metadados summa-aula)
+        "aulas" => {
+            let f: crate::aulas::FiltroAulas = serde_json::from_value(a.get("filtro").cloned().filter(|x| !x.is_null()).unwrap_or(json!({})))?;
+            Ok(json!(e.b()?.aulas(&f)?))
+        }
+        "aulas_da_questao" => Ok(json!(e.b()?.aulas_da_questao(s(a, "questao")?, a.get("usuario").and_then(|x| x.as_i64()))?)),
+        "prompt_aula" => Ok(json!({"texto": e.b()?.prompt_continuar_aula(s(a, "arquivo")?, a.get("usuario").and_then(|x| x.as_i64()))?})),
         outro => bail!("ação '{outro}' desconhecida"),
     }
 }

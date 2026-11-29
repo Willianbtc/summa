@@ -606,24 +606,6 @@ impl Banco {
         Ok(v)
     }
 
-    /// Aulas criadas pela IA (`aulas/*.html`), mais recentes primeiro.
-    pub fn listar_aulas(&self) -> Result<Vec<Value>> {
-        let dir = self.pasta.join("aulas");
-        let mut v: Vec<(std::time::SystemTime, Value)> = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(&dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.extension().map_or(false, |x| x == "html" || x == "htm") {
-                    let m = e.metadata().ok().and_then(|m| m.modified().ok()).unwrap_or(std::time::UNIX_EPOCH);
-                    let ms = m.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
-                    v.push((m, json!({"nome": p.file_stem().map(|x| x.to_string_lossy().to_string()), "caminho": p.to_string_lossy(), "modificado": ms})));
-                }
-            }
-        }
-        v.sort_by(|a, b| b.0.cmp(&a.0));
-        Ok(v.into_iter().map(|x| x.1).collect())
-    }
-
     // ------------------------------------------------------------------ cadernos
     pub fn criar_caderno(&self, usuario: i64, nome: &str, ids: &[String], filtro: Option<&Value>) -> Result<i64> {
         self.c.execute(

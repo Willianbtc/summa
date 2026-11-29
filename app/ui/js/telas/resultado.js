@@ -1,6 +1,7 @@
 // RESULTADO de uma sessão: nota pela regra da banca, rating antes/depois, desempenho e correção.
 import { api, h, icone, num, pct, sinal, duracao, dataHora, erro } from "../lib/base.js";
 import { emblema, CORES_FAIXA } from "../lib/graficos.js";
+import { caixaAulasDaQuestao } from "../lib/aulas.js";
 import { S, ir } from "../app.js";
 import { iniciarSessao } from "./jogar.js";
 
@@ -74,7 +75,9 @@ export async function render(el, params) {
         q.texto?.conteudo ? h("details", h("summary.mudo", "Texto-base"), h("div.texto-base", { style: { maxHeight: "260px", position: "static" } }, texto(q.texto.conteudo, { numerar: true }))) : null,
         h("div.enunciado", { style: { marginTop: "10px" } }, texto(q.enunciado)),
         q.alternativas ? h("div.alts", Object.entries(q.alternativas).map(([L, t]) => h("div.alt.trava" + (L === q.correta ? ".certa" : L === q.resposta?.marcada ? ".errada" : ""), h("span.letra", L), h("span", texto(t))))) : null,
-        q.comentario ? h("div.feedback", h("div.comentario", q.comentario), q.base ? h("div.mudo", { style: { fontSize: "12px" } }, "Base: " + q.base) : null) : null]);
+        q.comentario ? h("div.feedback", h("div.comentario", q.comentario), q.base ? h("div.mudo", { style: { fontSize: "12px" } }, "Base: " + q.base) : null) : null,
+        // sessão já finalizada: o gabarito está à mostra, a aula pode aparecer
+        caixaAulasDaQuestao(q.id)]);
     });
   }
 

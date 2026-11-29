@@ -118,7 +118,48 @@ SUMMA>>>
 Cole a resposta inteira da IA no Summa (ele acha o bloco) ou salve o JSON em
 `entrada/correcao-<resposta>.json`.
 
-## 4. O que o Summa escreve para a IA ler
+## 4. Aula (`aulas/*.html`) com metadados
+
+Aula é um arquivo HTML único em `aulas/` (sem internet, sem bibliotecas externas). Para o Summa
+ligar a aula a questões, assuntos e concursos, ela traz no `<head>` **um** bloco de metadados:
+
+```html
+<script type="application/json" id="summa-aula">
+{"versao": 1,
+ "questoes": ["tp26-prova-2018-q55"],
+ "taxons": ["mat.financeira.desconto"],
+ "concurso": "tp26-adm",
+ "titulo": "Data focal e desconto racional composto",
+ "resumo": "Uma frase: o que a aula ensina.",
+ "estado": "em-andamento",
+ "criada": "2026-11-29",
+ "atualizada": "2026-11-30",
+ "continuacao": "Onde parou / o que falta (ex.: faltam as 3 questões inéditas)."}
+</script>
+```
+
+| Campo | Regra |
+|---|---|
+| `questoes` | ids das questões que a aula explica. Com o id, o Summa deduz pelo banco o concurso, o assunto e o nó da taxonomia que faltarem |
+| `taxons` | nós da taxonomia (`summa taxonomia`); úteis em aula de assunto, sem questão |
+| `concurso` | id do concurso (ou `concursos`: lista) |
+| `estado` | `concluida` · `em-andamento` |
+| `continuacao` | o que ainda falta; o botão "Continuar com a IA" manda a IA seguir daqui |
+| `criada`, `atualizada` | `AAAA-MM-DD` |
+
+Todos os campos são opcionais; o bloco precisa ser JSON válido (se não for, a tela mostra
+"metadados com erro" e o motivo). Aula sem bloco continua na biblioteca, como "sem vínculo".
+Ao continuar uma aula, **atualize o bloco** (estado, continuacao, atualizada, novas questões).
+
+A aula contém o gabarito: o Summa só a oferece depois de o atleta responder a questão (no
+simulado, depois de finalizar). O que o atleta pratica na aula entra no Summa como questões:
+as inéditas do fim da aula, depois de verificadas, vão também como pacote em `entrada/`
+(origem `ia`). A aula nunca escreve no banco.
+
+Ver: `summa aulas [--questao X] [--concurso X] [--taxon T] [--estado E]` e
+`summa prompt-aula <arquivo.html>`.
+
+## 5. O que o Summa escreve para a IA ler
 
 `summa desempenho --usuario <id> --concurso <id>` grava `saida/desempenho-<usuario>-<concurso>.json`:
 rating, faixa, previsão hoje e no dia da prova, domínio por assunto, onde o estudo rende mais,

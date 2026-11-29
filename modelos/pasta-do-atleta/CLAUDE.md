@@ -12,7 +12,7 @@ questões); a logística é sua.
 | `entrada/` | solte aqui pacotes `.json` (questões, provas, specs, correções). O Summa importa sozinho e move para `importados/` ou `com-erro/` (com o motivo) |
 | `saida/` | o Summa escreve o desempenho do atleta aqui (`desempenho-<usuario>-<concurso>.json`) |
 | `concursos/` | specs de concurso (o edital como dado) |
-| `aulas/` | aulas, animações e simulações que você criar (HTML autossuficiente) |
+| `aulas/` | aulas, animações e simulações que você criar (HTML autossuficiente, **sempre** com o bloco de metadados `summa-aula` no `<head>`: ver `FORMATOS.md`) |
 | `editais/` | PDFs de editais e provas |
 | `midia/` | imagens das questões |
 | `FORMATOS.md` | **formato exato** de tudo o que entra no Summa — leia antes de gerar qualquer arquivo |
@@ -28,7 +28,9 @@ summa desempenho --usuario 1 --concurso X    análise completa (também grava em
 summa importar <arquivo.json>                importa na hora (ou solte em entrada/)
 summa validar <arquivo.json>                 confere sem importar
 summa esquema                                exemplo de pacote de questões
-summa prompt-estudo <questao> [--usuario 1]  aula de engenharia reversa de uma questão
+summa prompt-estudo <questao> [--usuario 1]  aula de engenharia reversa de uma questão (avisa se ela já tem aula)
+summa aulas [--questao X] [--concurso X] [--taxon T] [--estado em-andamento]   aulas já feitas (antes de criar outra)
+summa prompt-aula <arquivo.html>             prompt para continuar uma aula de onde parou
 summa reportes                               questões que o atleta reportou: confira, corrija e reimporte o MESMO id (volta ao jogo)
 ```
 
@@ -36,7 +38,7 @@ summa reportes                               questões que o atleta reportou: co
 - `summa-treinador`: lê o desempenho e monta o plano (o que estudar, o que gerar, quando simular).
 - `summa-gerar-questoes`: gera questões inéditas no estilo e nível da banca, contra os pontos fracos.
 - `summa-corrigir`: corrige discursiva/redação e devolve o bloco estruturado.
-- `summa-aula`: aula visual (HTML interativo, animação, simulação) sobre um assunto ou questão.
+- `summa-aula`: aula visual (HTML interativo, animação, simulação) sobre um assunto ou questão; também continua uma aula incompleta.
 - `summa-novo-concurso`: transforma um edital em spec e prepara o banco.
 
 ## Regras
@@ -45,3 +47,4 @@ summa reportes                               questões que o atleta reportou: co
 3. **Ids estáveis** e únicos; nunca reutilize um id para outra questão.
 4. O rating do Summa é justo: questão já vista não conta. Não tente "ajudar" o rating; gere questões novas e boas.
 5. Não apague nada da pasta sem o atleta pedir.
+6. **Aulas não se perdem**: antes de criar aula, veja `summa aulas --questao <id>`; se já existir, continue a que existe. Toda aula leva o bloco `summa-aula` (atualizado ao continuar), e as questões inéditas dela, verificadas, vão também como pacote em `entrada/` (origem `ia`). A aula contém o gabarito: não a mostre antes de o atleta responder.

@@ -231,6 +231,10 @@ label.campo { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px
 .feedback.nok { border-color: rgba(239,83,80,.45); }
 .feedback .veredito { font: 700 18px var(--f-titulo); }
 .feedback .comentario { margin-top: 10px; color: #DAD7D0; white-space: pre-wrap; }
+/* aulas da questão (só depois de responder: a aula tem o gabarito) */
+.aulas-q { margin-top: 14px; padding: 10px 12px; border-radius: var(--raio-p); border: 1px solid rgba(91,167,232,.35); background: rgba(91,167,232,.06); display: grid; gap: 8px; }
+.aulas-q .aula-q { flex-wrap: wrap; gap: 8px; font-size: 13.5px; }
+.aulas-q > .linha > svg { width: 18px; height: 18px; flex: none; color: var(--info); }
 .delta { font: 700 15px var(--f-num); }
 .delta.pos { color: var(--certo); }
 .delta.neg { color: var(--errado); }
