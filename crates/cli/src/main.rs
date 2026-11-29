@@ -1,0 +1,234 @@
+//! `summa` — linha de comando do Summa, feita para a IA do estudante (Claude Code) e para
+//! quem gosta de terminal. Usa a mesma pasta do atleta e o mesmo núcleo do app.
+
+use anyhow::{anyhow, bail, Result};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use summa_nucleo::{pasta, Banco};
+
+const AJUDA: &str = r#"summa — linha de comando do Summa (treino por questões para concurso público)
+
+USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUMMA_PASTA, ou a escolhida no app)
+
+  info                                   visão geral: pasta, usuários, concursos, questões
+  usuarios                               lista os usuários
+  novo-usuario <nome>                    cria um usuário
+  concursos                              concursos e ids
+  spec <concurso>                        spec completa (JSON)
+  data-prova <concurso> <AAAA-MM-DD|nenhuma>
+  taxonomia                              árvore canônica de assuntos (id, nome, nº de questões)
+  provas [--concurso X]                  simulados fixos
+  desempenho --usuario N --concurso X    análise completa (grava saida/desempenho-N-X.json)
+  rating --usuario N --concurso X        rating e faixa
+  revisao --usuario N                    questões vencidas hoje (FSRS)
+  importar <arquivo.json|pasta>...       importa pacotes, specs ou correções
+  importar-entrada                       processa a pasta entrada/
+  importar-orbita <site/dados>           importa o banco do site Órbita (questões, specs, taxonomia, imagens)
+  validar <arquivo.json>                 confere sem gravar
+  esquema                                exemplo de pacote de questões
+  prompt-estudo <questao> [--usuario N]  aula de engenharia reversa (sem gabarito se ainda não respondeu)
+  prompt-correcao <resposta>             prompt de correção de discursiva/redação
+  buscar [--concurso X] [--texto T] [--taxon T] [--limite N]
+  questao <id>                           questão com gabarito (cuidado: revela a resposta)
+  backup                                 cópia do banco em backups/
+"#;
+
+struct Args {
+    pos: Vec<String>,
+    opts: std::collections::HashMap<String, String>,
+}
+
+fn ler_args() -> Args {
+    let mut pos = Vec::new();
+    let mut opts = std::collections::HashMap::new();
+    let mut it = std::env::args().skip(1).peekable();
+    while let Some(a) = it.next() {
+        if let Some(k) = a.strip_prefix("--") {
+            let v = match it.peek() {
+                Some(n) if !n.starts_with("--") => it.next().unwrap(),
+                _ => "1".into(),
+            };
+            opts.insert(k.to_string(), v);
+        } else {
+            pos.push(a);
+        }
+    }
+    Args { pos, opts }
+}
+
+fn imprimir(v: &Value) {
+    println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+}
+
+fn main() {
+    if let Err(e) = rodar() {
+        eprintln!("erro: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn rodar() -> Result<()> {
+    let a = ler_args();
+    let cmd = a.pos.first().map(String::as_str).unwrap_or("ajuda");
+    if matches!(cmd, "ajuda" | "help" | "-h") {
+        print!("{AJUDA}");
+        return Ok(());
+    }
+    if cmd == "esquema" {
+        imprimir(&summa_nucleo::importar::exemplo_pacote());
+        return Ok(());
+    }
+    let dir = a
+        .opts
+        .get("pasta")
+        .map(PathBuf::from)
+        .or_else(pasta::pasta_configurada)
+        .unwrap_or_else(pasta::pasta_padrao);
+    let mut b = Banco::abrir(&dir)?;
+    let usuario = |a: &Args| -> Result<i64> {
+        a.opts.get("usuario").ok_or_else(|| anyhow!("falta --usuario <id> (veja: summa usuarios)"))?.parse().map_err(|_| anyhow!("--usuario precisa ser número"))
+    };
+    let concurso = |a: &Args, b: &Banco| -> Result<String> {
+        if let Some(c) = a.opts.get("concurso") {
+            return Ok(c.clone());
+        }
+        if let Some(u) = a.opts.get("usuario").and_then(|u| u.parse::<i64>().ok()) {
+            if let Some(c) = b.usuario(u)?.concurso_ativo {
+                return Ok(c);
+            }
+        }
+        bail!("falta --concurso <id> (veja: summa concursos)")
+    };
+    match cmd {
+        "info" => {
+            let mut v = b.estatisticas()?;
+            v["pasta"] = json!(dir.to_string_lossy());
+            v["usuarios_lista"] = json!(b.listar_usuarios()?);
+            v["concursos_lista"] = json!(b.listar_concursos()?);
+            imprimir(&v);
+        }
+        "usuarios" => imprimir(&json!(b.listar_usuarios()?)),
+        "novo-usuario" => {
+            let nome = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa novo-usuario <nome>"))?;
+            imprimir(&json!({"id": b.criar_usuario(nome, None)?}));
+        }
+        "concursos" => imprimir(&json!(b.listar_concursos()?)),
+        "spec" => imprimir(&b.spec_json(a.pos.get(1).ok_or_else(|| anyhow!("uso: summa spec <concurso>"))?)?),
+        "data-prova" => {
+            let c = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa data-prova <concurso> <AAAA-MM-DD|nenhuma>"))?;
+            let d = a.pos.get(2).map(String::as_str).filter(|d| *d != "nenhuma");
+            b.definir_data_prova(c, d)?;
+            println!("ok");
+        }
+        "taxonomia" => imprimir(&json!(b.arvore_taxon()?)),
+        "provas" => imprimir(&json!(b.listar_provas(a.opts.get("concurso").map(String::as_str), None)?)),
+        "desempenho" => {
+            let u = usuario(&a)?;
+            let c = concurso(&a, &b)?;
+            imprimir(&b.exportar_desempenho(u, &c)?);
+            eprintln!("(gravado em {})", dir.join("saida").join(format!("desempenho-{u}-{c}.json")).display());
+        }
+        "rating" => {
+            let u = usuario(&a)?;
+            let c = concurso(&a, &b)?;
+            imprimir(&json!(b.rating(u, &c, None)?));
+        }
+        "revisao" => {
+            let u = usuario(&a)?;
+            let ag = b.agenda_revisao(u, None)?;
+            let fila = summa_motor::fsrs::fila(&ag, summa_nucleo::analise::fim_do_dia(summa_nucleo::importar::agora()));
+            imprimir(&json!({"vencidas": fila.len(), "fila": fila.iter().take(100).collect::<Vec<_>>()}));
+        }
+        "importar" => {
+            if a.pos.len() < 2 {
+                bail!("uso: summa importar <arquivo.json|pasta>...");
+            }
+            let mut total = summa_nucleo::Relatorio::default();
+            for p in &a.pos[1..] {
+                let p = PathBuf::from(p);
+                let arqs: Vec<PathBuf> = if p.is_dir() {
+                    let mut v: Vec<_> = std::fs::read_dir(&p)?.flatten().map(|e| e.path()).filter(|x| x.extension().map_or(false, |e| e == "json")).collect();
+                    v.sort();
+                    v
+                } else {
+                    vec![p]
+                };
+                for f in arqs {
+                    match b.importar_arquivo(&f) {
+                        Ok(r) => {
+                            eprintln!("{}: {}", f.display(), r.resumo());
+                            total.somar(r);
+                        }
+                        Err(e) => {
+                            eprintln!("{}: ERRO {e:#}", f.display());
+                            total.erros.push(format!("{}: {e:#}", f.display()));
+                        }
+                    }
+                }
+            }
+            imprimir(&json!(total));
+        }
+        "importar-entrada" => {
+            let r = b.processar_entrada(&dir)?;
+            imprimir(&json!(r.into_iter().map(|(n, x)| json!({"arquivo": n, "resultado": match x { Ok(r) => json!(r), Err(e) => json!({"erro": e}) }})).collect::<Vec<_>>()));
+        }
+        "importar-orbita" => {
+            let d = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa importar-orbita <caminho de site/dados>"))?;
+            let t0 = std::time::Instant::now();
+            let r = b.importar_orbita(&PathBuf::from(d), &dir)?;
+            eprintln!("{} em {:.1} s", r.resumo(), t0.elapsed().as_secs_f64());
+            let mut v = json!(r);
+            if let Some(e) = v.get_mut("erros").and_then(|e| e.as_array_mut()) {
+                e.truncate(40);
+            }
+            imprimir(&v);
+        }
+        "validar" => {
+            let f = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa validar <arquivo.json>"))?;
+            // valida importando num banco em memória
+            let mut tmp = Banco::em_memoria()?;
+            for (_, spec) in b.listar_concursos()?.iter().map(|c| (c.id.clone(), b.spec_json(&c.id))) {
+                if let Ok(s) = spec {
+                    let _ = tmp.importar_spec(&s);
+                }
+            }
+            let r = tmp.importar_arquivo(&PathBuf::from(f))?;
+            imprimir(&json!(r));
+            if !r.erros.is_empty() {
+                std::process::exit(2);
+            }
+        }
+        "prompt-estudo" => {
+            let q = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa prompt-estudo <questao> [--usuario N]"))?;
+            let u = a.opts.get("usuario").and_then(|x| x.parse().ok());
+            println!("{}", b.prompt_estudo(q, u)?);
+        }
+        "prompt-correcao" => {
+            let r: i64 = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa prompt-correcao <resposta>"))?.parse()?;
+            println!("{}", b.prompt_correcao(r)?);
+        }
+        "buscar" => {
+            let f = summa_nucleo::Filtro {
+                concurso: a.opts.get("concurso").cloned(),
+                texto: a.opts.get("texto").cloned(),
+                taxon: a.opts.get("taxon").cloned(),
+                disciplina: a.opts.get("disciplina").cloned(),
+                assunto: a.opts.get("assunto").cloned(),
+                origem: a.opts.get("origem").cloned(),
+                limite: a.opts.get("limite").and_then(|x| x.parse().ok()),
+                ..Default::default()
+            };
+            imprimir(&b.buscar(&f)?);
+        }
+        "questao" => imprimir(&b.questao_tela(a.pos.get(1).ok_or_else(|| anyhow!("uso: summa questao <id>"))?, true)?),
+        "backup" => {
+            drop(b);
+            match pasta::backup_diario(&dir)? {
+                Some(p) => println!("{}", p.display()),
+                None => println!("já existe o backup de hoje"),
+            }
+        }
+        outro => bail!("comando '{outro}' desconhecido. Veja: summa ajuda"),
+    }
+    Ok(())
+}

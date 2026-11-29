@@ -1,0 +1,16 @@
+[package]
+name = "summa-cli"
+description = "Linha de comando do Summa, feita para a IA do estudante (Claude Code)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "summa"
+path = "src/main.rs"
+
+[dependencies]
+summa-nucleo = { path = "../nucleo" }
+summa-motor = { path = "../motor" }
+serde_json.workspace = true
+anyhow.workspace = true

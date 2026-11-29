@@ -1,0 +1,34 @@
+//! # summa-motor
+//!
+//! O motor científico do Summa. Só matemática: nenhuma leitura de arquivo, nenhum banco de
+//! dados, nenhuma tela. Por isso é fácil de testar, de auditar e de reaproveitar (o app, a
+//! linha de comando da IA e qualquer outro programa usam o MESMO motor).
+//!
+//! | Módulo | O que faz |
+//! |---|---|
+//! | [`spec`] | o concurso como dado (edital, pesos, pontuação da banca, regras) |
+//! | [`medida`] | TRI + filtro de Kalman: quanto a pessoa sabe de cada nó, com incerteza |
+//! | [`liga`] | rating ranqueado justo (visual de liga, régua fixa como no xadrez) |
+//! | [`regras`] | pontuação da banca, mínimos, eliminatórias, redação |
+//! | [`previsao`] | Monte Carlo da prova: aprovação, vagas imediatas, 1º lugar, nota máxima |
+//! | [`estudo`] | onde o estudo rende mais, dificuldade-alvo, data da prova, projeção |
+//! | [`fsrs`] | FSRS-6: quando rever cada questão (com o dia D) |
+//! | [`meta`] | metacognição (certeza × acerto), ritmo e curva de cansaço |
+//!
+//! Documentação completa em `docs/` (ARQUITETURA.md, RANQUEADO.md, pesquisa/).
+
+pub mod estudo;
+pub mod fsrs;
+pub mod liga;
+pub mod medida;
+pub mod meta;
+pub mod num;
+pub mod previsao;
+pub mod regras;
+pub mod spec;
+
+pub use medida::{Evento, Modelo};
+pub use spec::{Chave, Concurso, Spec};
+
+/// Versão do modelo (sobe quando a matemática muda de um jeito que altera números exibidos).
+pub const VERSAO_MODELO: u32 = 1;

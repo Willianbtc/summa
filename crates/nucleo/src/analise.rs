@@ -1,0 +1,401 @@
+//! ANÁLISE: modelos do usuário, rating, previsão, revisão FSRS, pontos fracos e plano do dia.
+
+use crate::banco::{Banco, ItemInfo};
+use crate::importar::agora;
+use anyhow::Result;
+use rusqlite::params;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use summa_motor::estudo::{horizonte, projetar, valor_do_estudo, Horizonte};
+use summa_motor::fsrs::{self, OpcoesAgenda, Revisao};
+use summa_motor::liga::{self, Rating};
+use summa_motor::medida::Evento;
+use summa_motor::meta::metacognicao;
+use summa_motor::num::DIA_MS;
+use summa_motor::previsao::{prever, OpcoesPrevisao};
+use summa_motor::{Concurso, Modelo};
+
+/// Peso de uma resposta repetida no modelo de conhecimento (pode ser memória do gabarito).
+pub const W_REPETIDA: f64 = 0.35;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Resp {
+    pub id: i64,
+    pub sessao: Option<i64>,
+    pub questao: String,
+    pub resposta: Option<String>,
+    pub y: Option<f64>,
+    pub certeza: Option<u8>,
+    pub causa: Option<String>,
+    pub ms: Option<i64>,
+    pub t: i64,
+    pub ordem: Option<i64>,
+    pub ranqueada: bool,
+    pub primeira: bool,
+    pub modo: Option<String>,
+}
+
+impl Banco {
+    pub fn respostas_usuario(&self, usuario: i64) -> Result<Vec<Resp>> {
+        let mut st = self.c.prepare(
+            "SELECT id, sessao, questao, resposta, y, certeza, causa, ms, t, ordem, ranqueada, primeira, modo
+             FROM respostas WHERE usuario = ?1 ORDER BY t, id",
+        )?;
+        let v = st
+            .query_map([usuario], |r| {
+                Ok(Resp {
+                    id: r.get(0)?,
+                    sessao: r.get(1)?,
+                    questao: r.get(2)?,
+                    resposta: r.get(3)?,
+                    y: r.get(4)?,
+                    certeza: r.get::<_, Option<i64>>(5)?.map(|x| x as u8),
+                    causa: r.get(6)?,
+                    ms: r.get(7)?,
+                    t: r.get(8)?,
+                    ordem: r.get(9)?,
+                    ranqueada: r.get::<_, i64>(10)? != 0,
+                    primeira: r.get::<_, i64>(11)? != 0,
+                    modo: r.get(12)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+}
+
+/// A resposta entra no modelo? (discursiva ainda sem correção não entra; anulada não entra)
+fn evento_de(r: &Resp, it: &ItemInfo, w: f64) -> Option<Evento> {
+    if it.anulada {
+        return None;
+    }
+    let pendente = (it.tipo == "disc" || it.tipo == "red") && r.y.is_none();
+    if pendente {
+        return None;
+    }
+    let (disc, no) = it.chave();
+    Some(Evento { t: r.t, disc, no, y: r.y, cz: r.certeza, c: it.c, b: it.b, vb: it.vb, w })
+}
+
+/// Modelo de CONHECIMENTO: todas as respostas (repetidas pesam menos).
+pub fn modelo_conhecimento(resps: &[Resp], itens: &HashMap<String, ItemInfo>) -> Modelo {
+    let evs: Vec<Evento> = resps
+        .iter()
+        .filter_map(|r| itens.get(&r.questao).and_then(|it| evento_de(r, it, if r.primeira { 1.0 } else { W_REPETIDA })))
+        .collect();
+    Modelo::replay(&evs)
+}
+
+/// Modelo RANQUEADO: só a primeira resposta a cada questão, em sessão ranqueada.
+pub fn modelo_ranqueado(resps: &[Resp], itens: &HashMap<String, ItemInfo>, excluir_sessao: Option<i64>) -> Modelo {
+    let evs: Vec<Evento> = resps
+        .iter()
+        .filter(|r| r.ranqueada && r.primeira && (excluir_sessao.is_none() || r.sessao != excluir_sessao))
+        .filter_map(|r| itens.get(&r.questao).and_then(|it| evento_de(r, it, 1.0)))
+        .collect();
+    Modelo::replay(&evs)
+}
+
+impl Banco {
+    /// Data da prova (oficial ou fictícia conservadora) para um usuário e concurso.
+    pub fn horizonte(&self, usuario: i64, cc: &Concurso) -> Result<Horizonte> {
+        let u = self.usuario(usuario)?;
+        let inicio = u.config.get(format!("inicio_plano:{}", cc.id())).and_then(|x| x.as_i64()).unwrap_or(u.criado);
+        let oficial = cc.spec.data_prova.as_deref().and_then(data_ms);
+        Ok(horizonte(oficial, inicio, agora()))
+    }
+
+    /// Fez simulado completo deste concurso nos últimos 21 dias? (exigência de Mestre ou acima)
+    pub fn ativo_em_simulado(&self, usuario: i64, concurso: &str) -> Result<bool> {
+        let desde = agora() - liga::DIAS_ATIVIDADE * DIA_MS as i64;
+        let n: i64 = self.c.query_row(
+            "SELECT COUNT(*) FROM sessoes WHERE usuario = ?1 AND concurso = ?2 AND modo IN ('simulado','sob-medida') AND estado = 'finalizada' AND fim >= ?3",
+            params![usuario, concurso, desde],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    }
+
+    pub fn rating(&self, usuario: i64, concurso: &str, excluir_sessao: Option<i64>) -> Result<Rating> {
+        let cc = self.concurso(concurso)?;
+        let itens = self.itens()?;
+        let resps = self.respostas_usuario(usuario)?;
+        let m = modelo_ranqueado(&resps, &itens, excluir_sessao);
+        Ok(liga::rating(&m, &cc, self.ativo_em_simulado(usuario, concurso)?, agora()))
+    }
+
+    pub fn registrar_rating(&self, usuario: i64, concurso: &str, sessao: Option<i64>) -> Result<Rating> {
+        let r = self.rating(usuario, concurso, None)?;
+        self.c.execute(
+            "INSERT INTO historico_rating (usuario, concurso, t, rating, theta, sd, sessao) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![usuario, concurso, agora(), r.r, r.theta, r.sd, sessao],
+        )?;
+        Ok(r)
+    }
+
+    /// Agenda FSRS de todas as questões já respondidas.
+    pub fn agenda_revisao(&self, usuario: i64, prova: Option<i64>) -> Result<Vec<fsrs::ItemAgenda>> {
+        let itens = self.itens()?;
+        let revs: Vec<Revisao> = self
+            .respostas_usuario(usuario)?
+            .into_iter()
+            .filter_map(|r| {
+                let it = itens.get(&r.questao)?;
+                if it.anulada || ((it.tipo == "disc" || it.tipo == "red") && r.y.is_none()) {
+                    return None;
+                }
+                Some(Revisao { t: r.t, q: r.questao.clone(), no: it.chave().1, y: r.y, cz: r.certeza })
+            })
+            .collect();
+        Ok(fsrs::agenda(&revs, &OpcoesAgenda::em(agora(), prova)))
+    }
+
+    /// O painel do atleta: tudo o que a tela inicial mostra, calculado na hora.
+    pub fn painel(&self, usuario: i64, concurso: &str) -> Result<Value> {
+        let t = agora();
+        let cc = self.concurso(concurso)?;
+        let itens = self.itens()?;
+        let resps = self.respostas_usuario(usuario)?;
+        let mk = modelo_conhecimento(&resps, &itens);
+        let mr = modelo_ranqueado(&resps, &itens, None);
+        let ativo = self.ativo_em_simulado(usuario, concurso)?;
+        let rating = liga::rating(&mr, &cc, ativo, t);
+        let hz = self.horizonte(usuario, &cc)?;
+
+        // previsão hoje (modelo de conhecimento: é o que você sabe, não só o ranqueado)
+        let mut o = OpcoesPrevisao::em(t);
+        o.n = 4000;
+        let hoje = prever(&mk, &cc, &o);
+        // projeção para o dia da prova
+        let serie = self.serie_theta(usuario, concurso)?;
+        let pj = projetar(&serie, hz.dias);
+        let mut o2 = o.clone();
+        o2.ajuste_global = pj.ganho;
+        o2.sd_extra = pj.sd_extra;
+        let no_dia = prever(&mk, &cc, &o2);
+
+        // onde o estudo rende mais
+        let (_, valor) = valor_do_estudo(&mk, &cc, t, 800, 0.5);
+
+        // disciplinas: domínio, rating da disciplina, questões disponíveis
+        let mut disciplinas = Vec::new();
+        let vagas = cc.vagas();
+        for (di, d) in cc.disc.iter().enumerate() {
+            let vs: Vec<_> = vagas.iter().filter(|v| v.d == di).collect();
+            let wt: f64 = vs.iter().map(|v| v.w).sum::<f64>().max(1e-9);
+            let (mut th, mut var, mut dom) = (0.0, 0.0, 0.0);
+            for v in &vs {
+                let h = mr.habilidade(&cc, &v.a, t);
+                th += v.w / wt * h.m;
+                var += (v.w / wt).powi(2) * h.v;
+                dom += v.w / wt * mk.dominio(&cc, &v.a, t).p;
+            }
+            let rd = liga::rating_de(th, var.sqrt(), dom, 0, ativo);
+            let assuntos: Vec<Value> = cc
+                .spec
+                .disciplinas
+                .get(di)
+                .map(|sd| {
+                    sd.assuntos
+                        .iter()
+                        .map(|a| {
+                            let dm = mk.dominio(&cc, &a.id, t);
+                            json!({"id": a.id, "nome": a.nome, "dominio": dm.p, "saber": dm.saber, "sd": dm.sd,
+                                   "incidencia": a.incidencia, "edital": a.edital,
+                                   "esperadas": vagas.iter().filter(|v| v.a == a.id).map(|v| v.esperadas).sum::<f64>()})
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            disciplinas.push(json!({"id": d.id, "nome": d.nome, "questoes_prova": d.n, "peso": d.peso, "dominio": dom,
+                "rating": rd.r, "faixa": rd.faixa, "assuntos": assuntos}));
+        }
+
+        // revisão FSRS
+        let agenda = self.agenda_revisao(usuario, Some(hz.prova))?;
+        let fim_dia = fim_do_dia(t);
+        let fila = fsrs::fila(&agenda, fim_dia);
+        let importantes = fila.iter().filter(|x| x.importante).count();
+
+        // números do atleta
+        let hoje_ini = fim_dia - DIA_MS as i64;
+        let feitas_hoje = resps.iter().filter(|r| r.t >= hoje_ini).count();
+        let dadas: Vec<&Resp> = resps.iter().filter(|r| r.y.is_some()).collect();
+        let acerto = if dadas.is_empty() { None } else { Some(dadas.iter().map(|r| r.y.unwrap()).sum::<f64>() / dadas.len() as f64) };
+        let mc = metacognicao(&resps.iter().filter_map(|r| Some((r.y?, r.certeza?))).collect::<Vec<_>>());
+        let dias_ativos_30 = {
+            let desde = t - 30 * DIA_MS as i64;
+            let mut dias: Vec<i64> = resps.iter().filter(|r| r.t >= desde).map(|r| r.t / DIA_MS as i64).collect();
+            dias.sort();
+            dias.dedup();
+            dias.len()
+        };
+        let disponiveis: i64 = self.c.query_row(
+            "SELECT COUNT(*) FROM questoes q WHERE q.concurso = ?1 AND q.anulada = 0 AND q.suspensa = 0 AND q.tipo IN ('me','ce')
+             AND NOT EXISTS (SELECT 1 FROM respostas r WHERE r.usuario = ?2 AND r.questao = q.id)",
+            params![concurso, usuario],
+            |r| r.get(0),
+        )?;
+        let historico = self.historico_rating(usuario, concurso)?;
+        let plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje);
+
+        Ok(json!({
+            "concurso": {"id": cc.id(), "nome": cc.spec.nome, "curto": cc.spec.curto, "banca": cc.spec.banca, "cargo": cc.spec.cargo,
+                         "data_prova": cc.spec.data_prova, "duracao_min": cc.spec.duracao_min, "classificacao": cc.spec.classificacao},
+            "horizonte": hz,
+            "rating": rating,
+            "faixas": liga::significado_faixas(cc.disc.first().map_or(0.2, |d| d.c)),
+            "previsao_hoje": hoje,
+            "previsao_dia_da_prova": no_dia,
+            "projecao": pj,
+            "valor_estudo": valor.iter().take(10).collect::<Vec<_>>(),
+            "disciplinas": disciplinas,
+            "revisao": {"hoje": fila.len(), "importantes": importantes, "total": agenda.len()},
+            "numeros": {"respondidas": resps.len(), "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
+                        "disponiveis_ineditas": disponiveis, "auditoria": auditoria(&mk)},
+            "metacognicao": mc,
+            "historico_rating": historico,
+            "plano": plano,
+        }))
+    }
+
+    /// θ da prova ao longo do tempo (fotos semanais, replay do modelo de conhecimento).
+    pub fn serie_theta(&self, usuario: i64, concurso: &str) -> Result<Vec<(i64, f64)>> {
+        let cc = self.concurso(concurso)?;
+        let itens = self.itens()?;
+        let resps = self.respostas_usuario(usuario)?;
+        if resps.len() < 30 {
+            return Ok(vec![]);
+        }
+        let semana = 7 * DIA_MS as i64;
+        let (ini, fim) = (resps.first().unwrap().t, agora());
+        let mut out = Vec::new();
+        let mut m = Modelo::novo();
+        let mut i = 0;
+        let mut corte = ini + semana;
+        while corte <= fim + semana {
+            while i < resps.len() && resps[i].t <= corte {
+                let r = &resps[i];
+                if let Some(it) = itens.get(&r.questao) {
+                    if let Some(e) = evento_de(r, it, if r.primeira { 1.0 } else { W_REPETIDA }) {
+                        m.observar(&e);
+                    }
+                }
+                i += 1;
+            }
+            out.push((corte.min(fim), m.theta_prova(&cc, corte.min(fim)).theta));
+            corte += semana;
+        }
+        Ok(out)
+    }
+
+    pub fn historico_rating(&self, usuario: i64, concurso: &str) -> Result<Vec<Value>> {
+        let mut st = self.c.prepare("SELECT t, rating, sessao FROM historico_rating WHERE usuario = ?1 AND concurso = ?2 ORDER BY t")?;
+        let v = st
+            .query_map(params![usuario, concurso], |r| Ok(json!({"t": r.get::<_, i64>(0)?, "r": r.get::<_, f64>(1)?, "sessao": r.get::<_, Option<i64>>(2)?})))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
+    /// Relatório completo para a IA treinadora (vai para `saida/`).
+    pub fn exportar_desempenho(&self, usuario: i64, concurso: &str) -> Result<Value> {
+        let mut p = self.painel(usuario, concurso)?;
+        let u = self.usuario(usuario)?;
+        let itens = self.itens()?;
+        let resps = self.respostas_usuario(usuario)?;
+        // erros recentes com causa e certeza (para a IA gerar questões contra eles)
+        let erros: Vec<Value> = resps
+            .iter()
+            .rev()
+            .filter(|r| r.y.map_or(false, |y| y < 0.5))
+            .take(80)
+            .filter_map(|r| {
+                let it = itens.get(&r.questao)?;
+                Some(json!({"questao": r.questao, "assunto": it.assunto, "taxon": it.taxon, "certeza": r.certeza, "causa": r.causa, "t": r.t}))
+            })
+            .collect();
+        let causas = {
+            let mut m: HashMap<String, u32> = HashMap::new();
+            for r in &resps {
+                if let Some(c) = &r.causa {
+                    *m.entry(c.clone()).or_default() += 1;
+                }
+            }
+            m
+        };
+        p["usuario"] = json!({"id": u.id, "nome": u.nome});
+        p["erros_recentes"] = json!(erros);
+        p["causas_do_erro"] = json!(causas);
+        p["gerado_em"] = json!(chrono::Local::now().to_rfc3339());
+        p["como_ler"] = json!("Gerado pelo Summa. rating = limite inferior de 84% de confiança; dominio = chance de acertar questão média do banco; valor_estudo = ganho na chance de aprovação se o assunto subir meio logit. Use para decidir o que estudar e que questões gerar.");
+        let dir = self.pasta.join("saida");
+        let _ = std::fs::create_dir_all(&dir);
+        let nome = format!("desempenho-{}-{}.json", u.id, concurso);
+        std::fs::write(dir.join(&nome), serde_json::to_string_pretty(&p)?)?;
+        Ok(p)
+    }
+}
+
+fn auditoria(m: &Modelo) -> Value {
+    if m.preq.n < 20 {
+        return json!(null);
+    }
+    let n = m.preq.n as f64;
+    json!({"n": m.preq.n, "brier": m.preq.brier / n, "logloss": m.preq.logloss / n,
+           "faixas": m.preq.faixas.iter().map(|f| if f[0] > 0.0 { json!([f[0], f[1] / f[0]]) } else { json!([0, null]) }).collect::<Vec<_>>()})
+}
+
+/// Plano do dia: a comissão técnica decide, o atleta executa.
+fn plano_do_dia(
+    hz: &Horizonte,
+    revisoes: usize,
+    importantes: usize,
+    ineditas: i64,
+    valor: &[summa_motor::estudo::ValorAssunto],
+    feitas_hoje: usize,
+) -> Value {
+    let mut tarefas = Vec::new();
+    if hz.fase == "vespera" {
+        tarefas.push(json!({"tipo": "descanso", "titulo": "Véspera: descanso ativo",
+            "porque": "Sono consolida a memória (Walker 2017; Diekelmann & Born 2010). Revisão leve de 20 min no máximo, material da prova separado, dormir cedo."}));
+        return json!({"fase": hz.fase, "tarefas": tarefas});
+    }
+    if revisoes > 0 {
+        tarefas.push(json!({"tipo": "revisao", "titulo": format!("Revisar {} questões vencidas", revisoes.min(80)),
+            "detalhe": if importantes > 0 { format!("{importantes} erradas com certeza (prioridade máxima)") } else { String::new() },
+            "porque": "FSRS: rever no momento em que a chance de lembrar cai para 90% dá o maior ganho de memória por minuto."}));
+    }
+    let (n_fracos, n_avulsas, simulado) = match hz.fase {
+        "base" => (30, 15, "1 simulado completo por semana"),
+        "construcao" => (30, 15, "1 simulado completo por semana, no horário da prova"),
+        "reta-final" => (20, 10, "2 simulados completos por semana, no horário e duração da prova"),
+        _ => (10, 5, "1 ensaio geral 3 ou 4 dias antes da prova; depois, só revisão"),
+    };
+    if let Some(top) = valor.first() {
+        let nomes: Vec<String> = valor.iter().take(3).map(|v| v.nome.clone()).collect();
+        tarefas.push(json!({"tipo": "fracos", "titulo": format!("Treino de pontos fracos: {n_fracos} questões"),
+            "detalhe": nomes.join(" · "),
+            "porque": format!("São os assuntos onde estudar mais aumenta a chance de aprovação (o 1º vale +{:.1} ponto percentual por meio logit).", top.d_aprov * 100.0)}));
+    }
+    if ineditas > 0 {
+        tarefas.push(json!({"tipo": "avulsa", "titulo": format!("{n_avulsas} questões ranqueadas"),
+            "porque": "Medida limpa do seu nível: questão inédita, escolhida na dificuldade que mais informa."}));
+    }
+    tarefas.push(json!({"tipo": "simulado", "titulo": "Simulado", "detalhe": simulado,
+        "porque": "Prova completa treina ritmo, resistência e estratégia; é o que a previsão mais precisa para ser confiável."}));
+    json!({"fase": hz.fase, "dias": hz.dias, "oficial": hz.oficial, "feitas_hoje": feitas_hoje, "tarefas": tarefas})
+}
+
+pub fn data_ms(d: &str) -> Option<i64> {
+    let nd = chrono::NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok()?;
+    // 8h da manhã, horário de Brasília (11h UTC): hora típica de início de prova
+    Some(nd.and_hms_opt(11, 0, 0)?.and_utc().timestamp_millis())
+}
+
+pub fn fim_do_dia(t: i64) -> i64 {
+    use chrono::{Local, TimeZone};
+    let dt = Local.timestamp_millis_opt(t).single().unwrap_or_else(Local::now);
+    let fim = dt.date_naive().and_hms_opt(23, 59, 59).unwrap();
+    Local.from_local_datetime(&fim).single().map(|x| x.timestamp_millis()).unwrap_or(t)
+}

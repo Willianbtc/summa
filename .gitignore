@@ -1,0 +1,8 @@
+/target/
+/.cargo/
+app/src-tauri/gen/
+*.db
+*.db-wal
+*.db-shm
+/pasta-do-atleta-dev/
+/ferramentas/saida/

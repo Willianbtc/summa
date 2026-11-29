@@ -1,0 +1,10 @@
+[package]
+name = "summa-motor"
+description = "Motor científico do Summa: medida (TRI + Kalman), rating justo, FSRS-6, previsão por Monte Carlo e regras de banca. Sem E/S: só matemática."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

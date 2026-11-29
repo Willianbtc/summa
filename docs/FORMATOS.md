@@ -1,0 +1,119 @@
+# Formatos do Summa (para humanos e para a IA)
+
+Tudo o que entra no Summa é um arquivo `.json` solto na pasta `entrada/` da pasta do atleta
+(o programa importa sozinho em até 5 segundos) ou passado à linha de comando
+`summa importar <arquivo>`. Arquivo recusado vai para `entrada/com-erro/` com um `.erro.txt`
+explicando o motivo.
+
+Regras gerais:
+- Codificação UTF-8. Texto puro: pode usar `**negrito**`, quebras de linha `\n` e tabelas simples com `|`. Nada de HTML.
+- Imagem: uma linha `[[img:midia/<pasta>/<arquivo>.png]]` no começo de um bloco do enunciado ou do texto-base (o caminho é relativo à pasta do atleta). Coloque o arquivo em `midia/`.
+- **Id nunca muda depois de importado** (as respostas apontam para ele). Importar de novo o mesmo id **atualiza** a questão (corrigir gabarito, comentário etc.).
+- Ids: letras, números, `-`, `_`, `.`, `:`. Prefixe com o concurso e a origem: `tp26-ia-crase-001`.
+
+## 1. Pacote de questões
+
+```json
+{
+  "summa": 1,
+  "tipo": "pacote",
+  "id": "tp26-ia-crase-2026-11-29",
+  "concurso": "tp26-adm",
+  "textos": [
+    {"id": "t1", "titulo": "Texto-base", "conteudo": "Parágrafo 1...\n\nParágrafo 2...", "fonte": "Texto inédito"}
+  ],
+  "questoes": [
+    {
+      "id": "tp26-ia-crase-001",
+      "tipo": "me",
+      "disciplina": "lp",
+      "assunto": "lp-crase",
+      "taxon": "lp.sintaxe.crase",
+      "texto": "t1",
+      "enunciado": "Assinale a alternativa em que o acento grave está correto.",
+      "alternativas": {"A": "...", "B": "...", "C": "...", "D": "...", "E": "..."},
+      "correta": "C",
+      "comentario": "Por que C; por que o distrator mais tentador engana; a regra.",
+      "base": "Regência do verbo referir-se",
+      "origem": "ia",
+      "banca": "Cesgranrio",
+      "ano": 2026,
+      "dificuldade": "dificil"
+    }
+  ],
+  "provas": [
+    {"id": "tp26-ia-sim-07", "titulo": "Simulado inédito 07", "duracao_min": 240, "questoes": ["tp26-ia-crase-001"]}
+  ]
+}
+```
+
+| Campo | Regra |
+|---|---|
+| `tipo` | `me` múltipla escolha (2 a 6 alternativas) · `ce` certo/errado (`correta` = `C` ou `E`) · `disc` discursiva · `red` redação |
+| `disciplina`, `assunto` | ids da **spec** do concurso (ver `summa concursos` ou a spec em `concursos/`). Sem eles a questão não entra na previsão do concurso |
+| `taxon` | nó da taxonomia canônica (ex.: `lp.sintaxe.crase`); faz o conhecimento valer para todos os concursos. Lista: `summa taxonomia` |
+| `origem` | `oficial` (prova real da banca) · `professor` (curso/cursinho) · `ia` (gerada por IA) · `adaptada`. **Nunca** chame de oficial o que não é |
+| `banca`, `ano`, `orgao`, `cargo`, `prova` | aparecem durante a questão (nas oficiais, o cargo é obrigatório) |
+| `dificuldade` | `facil` · `media` · `dificil` (ponto de partida; as respostas recalibram) |
+| `comentario` | obrigatório nas questões de IA: por que a certa é certa, o distrator mais tentador e a base |
+| `anulada` | `true` = vale ponto para todos (ou é desconsiderada, conforme a spec) |
+| `texto` | id de um texto-base do mesmo pacote |
+| Discursiva/redação | `max` (nota máxima), `rubrica` (critérios da banca), `espelho` (padrão de resposta, só aparece depois de responder), `linhas` |
+
+`provas` cria simulados fixos (a ordem da lista é a numeração). Também é aceito o formato de
+caderno do site Órbita (`{"id", "concurso", "tipo": "prova"|"banco", "questoes": [...]}`).
+
+## 2. Spec de concurso (o edital como dado)
+
+Um arquivo com `id` e `disciplinas` (e sem `questoes`). Modelo completo: qualquer arquivo em
+`concursos/` da pasta do atleta. Campos principais:
+
+```json
+{
+  "id": "inss-tss-2027",
+  "nome": "INSS 2027 · Técnico do Seguro Social",
+  "curto": "INSS 2027",
+  "banca": "Cebraspe",
+  "cargo": "Técnico do Seguro Social",
+  "data_prova": null,
+  "duracao_min": 210,
+  "formato": {"tipo": "ce", "alternativas": 2},
+  "pontuacao": {"certa": 1, "errada": -1, "branco": 0},
+  "anuladas": "ponto",
+  "blocos": [{"id": "gerais", "nome": "Conhecimentos Gerais", "disciplinas": ["lp", "etica"], "minimo": 10}],
+  "eliminatorias": [{"tipo": "minimo_total", "minimo": 36}],
+  "classificacao": {"corte": 0.72, "corte_sd": 0.06, "primeiro": 0.9, "primeiro_sd": 0.03, "fonte": "estimativa"},
+  "peso_historico": 0.5,
+  "disciplinas": [
+    {"id": "lp", "nome": "Língua Portuguesa", "questoes": 20, "peso": 1,
+     "assuntos": [{"id": "lp-interpretacao", "nome": "Interpretação", "questoes": 6, "historico": 5.5, "incidencia": "alta", "edital": "LP 1"}]}
+  ],
+  "redacao": {"pontos": 100, "minimo": 50, "classifica": true}
+}
+```
+
+- `data_prova: null` → o Summa usa uma **data fictícia conservadora** (90 dias depois de você escolher o concurso, nunca menos de 45 dias à frente).
+- `classificacao` (nota de corte e do 1º lugar como fração da nota máxima) é o número que mais mexe na chance de aprovação: recalibre com o resultado oficial.
+- `eliminatorias`: `zero` (zerar disciplina), `minimo_total`, `minimo_disciplina` (com `disciplina`); `minimo` em pontos ou `fracao`.
+
+## 3. Correção de discursiva ou redação
+
+O Summa gera o prompt (botão "Copiar prompt de correção"). A IA devolve, no fim, um bloco:
+
+```
+<<<SUMMA
+{"summa_correcao": 1, "resposta": 123, "questao": "id", "nota": 7.5, "max": 10,
+ "criterios": [{"nome": "Conteúdo", "nota": 4.5, "max": 6, "comentario": "..."}],
+ "desvios": [{"tipo": "gramatica", "trecho": "...", "correcao": "..."}],
+ "metas": ["...", "...", "..."], "resumo": "..."}
+SUMMA>>>
+```
+
+Cole a resposta inteira da IA no Summa (ele acha o bloco) ou salve o JSON em
+`entrada/correcao-<resposta>.json`.
+
+## 4. O que o Summa escreve para a IA ler
+
+`summa desempenho --usuario <id> --concurso <id>` grava `saida/desempenho-<usuario>-<concurso>.json`:
+rating, faixa, previsão hoje e no dia da prova, domínio por assunto, onde o estudo rende mais,
+revisões vencidas, metacognição, erros recentes com causa e certeza, plano do dia.
