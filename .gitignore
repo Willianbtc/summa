@@ -6,3 +6,4 @@ app/src-tauri/gen/
 *.db-shm
 /pasta-do-atleta-dev/
 /ferramentas/saida/
+app/src-tauri/binarios/

@@ -18,7 +18,7 @@ questões); a logística é sua.
 | `FORMATOS.md` | **formato exato** de tudo o que entra no Summa — leia antes de gerar qualquer arquivo |
 | `.claude/skills/` | suas habilidades prontas (abaixo) |
 
-## Linha de comando (o atleta tem `summa.exe`; se não estiver no PATH, está na pasta do programa)
+## Linha de comando (`summa.exe` fica nesta pasta: rode `./summa.exe <comando>`; o app atualiza a cópia sozinho)
 ```
 summa info                                   visão geral (usuários, concursos, questões)
 summa concursos                              concursos e ids

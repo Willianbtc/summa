@@ -14,7 +14,25 @@ struct App(Mutex<Estado>);
 #[tauri::command]
 fn summa(estado: State<App>, acao: String, args: Value) -> Result<Value, String> {
     let mut e = estado.0.lock().map_err(|_| "estado travado".to_string())?;
-    despachar(&mut e, &acao, &args).map_err(|e| format!("{e:#}"))
+    let r = despachar(&mut e, &acao, &args).map_err(|e| format!("{e:#}"))?;
+    if acao == "escolher_pasta" {
+        if let Some(b) = &e.banco {
+            copiar_cli(&b.pasta);
+        }
+    }
+    Ok(r)
+}
+
+/// Põe uma cópia de `summa.exe` (instalado ao lado do app) na pasta do atleta: a IA do
+/// estudante roda `./summa.exe` ali mesmo, sem mexer no PATH do Windows.
+fn copiar_cli(pasta: &std::path::Path) {
+    let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) else { return };
+    let origem = dir.join("summa.exe");
+    let destino = pasta.join("summa.exe");
+    let tam = |p: &std::path::Path| std::fs::metadata(p).map(|m| m.len()).ok();
+    if origem.exists() && tam(&origem) != tam(&destino) {
+        let _ = std::fs::copy(&origem, &destino);
+    }
 }
 
 #[tauri::command]
@@ -47,7 +65,11 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            app.manage(App(Mutex::new(Estado::iniciar())));
+            let estado = Estado::iniciar();
+            if let Some(b) = &estado.banco {
+                copiar_cli(&b.pasta);
+            }
+            app.manage(App(Mutex::new(estado)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![summa, escolher_pasta, escolher_arquivo, tela_cheia, abrir_no_explorer])

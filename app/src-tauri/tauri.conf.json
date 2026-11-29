@@ -28,22 +28,39 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "publisher": "Summa (código aberto)",
     "shortDescription": "Treino por questões para concurso público",
     "longDescription": "Summa: o treino por questões mais científico para concurso público. Rating justo, FSRS, previsão de aprovação e integração com a IA do estudante.",
     "copyright": "Willian Wallace e colaboradores · AGPL-3.0-or-later",
     "category": "Education",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
-    "resources": { "../../modelos/pasta-do-atleta/": "modelos/" },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../../modelos/pasta-do-atleta/": "modelos/"
+    },
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
-        "languages": ["PortugueseBR"],
+        "languages": [
+          "PortugueseBR"
+        ],
         "displayLanguageSelector": false
       }
-    }
+    },
+    "externalBin": [
+      "binarios/summa"
+    ]
   }
 }

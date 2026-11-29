@@ -14,6 +14,7 @@ USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUM
   usuarios                               lista os usuários
   novo-usuario <nome>                    cria um usuário
   concursos                              concursos e ids
+  concurso-ativo --usuario N <concurso>  muda o concurso ativo do usuário
   spec <concurso>                        spec completa (JSON)
   data-prova <concurso> <AAAA-MM-DD|nenhuma>
   taxonomia                              árvore canônica de assuntos (id, nome, nº de questões)
@@ -83,6 +84,8 @@ fn rodar() -> Result<()> {
         .opts
         .get("pasta")
         .map(PathBuf::from)
+        // rodando de dentro da pasta do atleta (./summa.exe): usa ela
+        .or_else(|| std::env::current_dir().ok().filter(|c| c.join("summa.db").exists()))
         .or_else(pasta::pasta_configurada)
         .unwrap_or_else(pasta::pasta_padrao);
     let mut b = Banco::abrir(&dir)?;
@@ -114,6 +117,11 @@ fn rodar() -> Result<()> {
             imprimir(&json!({"id": b.criar_usuario(nome, None)?}));
         }
         "concursos" => imprimir(&json!(b.listar_concursos()?)),
+        "concurso-ativo" => {
+            let c = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa concurso-ativo --usuario N <concurso>"))?;
+            b.definir_concurso_ativo(usuario(&a)?, c)?;
+            println!("ok");
+        }
         "spec" => imprimir(&b.spec_json(a.pos.get(1).ok_or_else(|| anyhow!("uso: summa spec <concurso>"))?)?),
         "data-prova" => {
             let c = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa data-prova <concurso> <AAAA-MM-DD|nenhuma>"))?;
