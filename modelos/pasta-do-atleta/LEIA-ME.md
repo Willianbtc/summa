@@ -6,4 +6,4 @@ diária do banco em `backups/`).
 
 - Para trazer questões novas: peça à sua IA (Claude Code, aberto nesta pasta) — ela conhece os formatos (`FORMATOS.md`) e solta os arquivos em `entrada/`.
 - Para a IA te treinar: abra o Claude Code nesta pasta e diga "seja meu treinador" (habilidade `summa-treinador`).
-- Vários usuários (você, sua irmã…) usam o mesmo banco; cada um tem seu rating e suas respostas.
+- Vários usuários (você e sua família) usam o mesmo banco; cada um tem seu rating e suas respostas.

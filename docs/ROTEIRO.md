@@ -20,7 +20,7 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Simulado: pausa explícita, folha de respostas (marcar no fim), alerta de ritmo por bloco.
 - [ ] Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
 - [ ] Exportar/importar os dados de um usuário (levar para outro PC).
-- [ ] PIN opcional por usuário (privacidade entre irmãos).
+- [ ] PIN opcional por usuário (privacidade entre quem divide o computador).
 
 ## F2 — Ciência
 - [ ] **Limiar ótimo de resposta no Cebraspe** a partir da calibração de certeza do próprio atleta (quando deixar em branco).
@@ -48,12 +48,12 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Interface em inglês/espanhol.
 
 ## F5 — Código aberto
-- [ ] Texto oficial da licença (AGPL-3.0) em `LICENSE` — **decisão do dono** (ver D-017).
-- [ ] Repositório no GitHub do dono; CI com `cargo test`; releases com instalador assinado.
+- [x] (29/11) Licença **AGPL-3.0-or-later** confirmada pelo dono; texto oficial em `LICENSE`.
+- [x] (29/11) Repositório público: https://github.com/Willianbtc/summa
+- [ ] CI com `cargo test`; releases com instalador assinado.
 - [ ] Guia de contribuição e de "faça a sua versão com Claude Code".
 
 ## Tarefas que dependem do humano
 - Baixar provas oficiais e editais de sites que bloqueiam automação (a IA organiza depois).
 - Trazer resultados oficiais (nota de corte, 1º lugar) para recalibrar a chance de aprovação.
-- Decidir a licença e quando publicar no GitHub.
-- Testar com a irmã (2º usuário) e anotar o que atrapalha.
+- Testar com um 2º usuário da família e anotar o que atrapalha.

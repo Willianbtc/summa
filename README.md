@@ -13,7 +13,7 @@ agendar, gerar questões, corrigir discursivas e dar aula.
 - **FSRS-6** por questão, com o dia da prova como alvo (e data fictícia conservadora quando não há data).
 - **Modos**: questão ranqueada adaptativa, simulado, sob medida, pontos fracos, revisão, treino com super filtro, cadernos.
 - **Qualquer questão**: múltipla escolha, certo/errado, discursiva, redação (correção pela sua IA com retorno estruturado).
-- **Qualquer concurso**: o edital é um JSON (spec). Transpetro, INSS, Banco do Brasil e Caixa já vêm prontos.
+- **Qualquer concurso**: o edital é um JSON (spec). O repositório traz o programa, não questões: o banco entra por pacotes JSON (a sua IA gera) ou pelo importador do site Órbita.
 - **Feito para quem usa IA** (Claude Code): pasta do atleta com `CLAUDE.md`, formatos, 5 habilidades prontas e a linha de comando `summa`.
 - **Foco**: pomodoro, respiração (suspiro cíclico, quadrada, 4-7-8), meditação, tela cheia.
 - **Local e privado**: tudo num SQLite na sua pasta, com backup diário. Vários usuários no mesmo computador.
@@ -39,4 +39,4 @@ Requisitos: Rust (MSVC) e o WebView2 (já vem no Windows 11).
 | [Marca](marca/MARCA.md) | nome, símbolo, cores |
 
 ## Licença
-Código aberto. Licença proposta: AGPL-3.0-or-later (ver D-017). Concebido e dirigido por Willian Wallace.
+[AGPL-3.0-or-later](LICENSE): use, estude, modifique e redistribua à vontade; versões modificadas (inclusive oferecidas como serviço na internet) precisam continuar abertas. Concebido e dirigido por Willian Wallace.

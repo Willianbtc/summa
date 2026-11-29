@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 authors = ["Willian Wallace e colaboradores"]
-repository = "https://github.com/willian-wallace/summa"
+repository = "https://github.com/Willianbtc/summa"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
