@@ -1,0 +1,135 @@
+// PAINEL — a sala de controle do atleta.
+import { api, h, icone, pct, num, sinal, data, erro } from "../lib/base.js";
+import { emblema, linha, histograma, barrinhas, corDominio, CORES_FAIXA } from "../lib/graficos.js";
+import { S, ir } from "../app.js";
+import { iniciarSessao } from "./jogar.js";
+
+const FASES = { base: "Base", construcao: "Construção", "reta-final": "Reta final", "semana-da-prova": "Semana da prova", vespera: "Véspera" };
+
+export async function render(el) {
+  if (!S.concurso) {
+    el.append(h("div.card", h("div.vazio", "Nenhum concurso no banco ainda. Vá em ", h("a", { href: "#", on: { click: () => ir("ia") } }, "IA e pasta"), " para importar questões e specs.")));
+    return;
+  }
+  const p = await api("painel", { usuario: S.usuario.id, concurso: S.concurso });
+  S.painel = p;
+  const r = p.rating, hz = p.horizonte, hoje = p.previsao_hoje, dia = p.previsao_dia_da_prova;
+
+  // ---------- linha 1: rating, chance, nota ----------
+  const cardRating = h("div.card",
+    h("h3", "Rating ranqueado", h("span.dir.mudo", r.provisorio ? "em classificação" : "")),
+    h("div.rating-card",
+      emblema(r.faixa.nivel, 112, r.provisorio),
+      h("div",
+        h("div.r.num", num(r.r)),
+        h("div.faixa", { style: { color: CORES_FAIXA[r.faixa.nivel] } }, r.faixa.rotulo, r.faixa.divisao ? h("span.mudo.num", { style: { fontSize: "13px", marginLeft: "8px" } }, r.faixa.pdl + " PDL") : null),
+        h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px" } }, `estimativa central ${num(r.central)} · ±${num(r.mais_menos)}`),
+        h("div.mudo", { style: { fontSize: "12.5px" } }, `${num(r.respostas)} respostas ranqueadas`),
+        r.travado ? h("div.chip.info", { style: { marginTop: "6px" } }, "Mestre+ exige simulado nos últimos 21 dias") : null)),
+  );
+
+  const faixasDesf = [
+    ["Eliminado", hoje.p_elim, "#EF5350"],
+    ["Habilitado fora da lista", Math.max(0, 1 - hoje.p_elim - hoje.p_aprov), "#5A5F68"],
+    ["Cadastro de reserva", Math.max(0, hoje.p_aprov - hoje.p_imed), "#5BA7E8"],
+    ["Vaga imediata", hoje.p_imed, "#3DBE84"],
+  ];
+  const poucos = p.numeros.respondidas < 30;
+  const cardChance = h("div.card" + (poucos ? ".provisoria" : ""),
+    h("h3", "Chance de aprovação", h("span.dir.mudo", "Monte Carlo · " + num(hoje.n) + " provas simuladas")),
+    h("div.linha", { style: { alignItems: "flex-end", gap: "28px" } },
+      h("div", h("div.rotulo", "Hoje"), h("div.kpi.num", pct(hoje.p_aprov))),
+      h("div", h("div.rotulo", { title: "Projeção pelo seu ritmo de melhora" }, "Dia da prova"), h("div.kpi.m.num", { style: { color: "var(--ouro-claro)" } }, pct(dia.p_aprov))),
+      h("div", h("div.rotulo", "1º lugar"), h("div.kpi.p.num", pct(hoje.p1, 1))),
+      h("div", h("div.rotulo", "Gabaritar"), h("div.kpi.p.num", pct(hoje.p_max, 1)))),
+    h("div.desfechos", faixasDesf.map(([n, v, c]) => h("i", { title: `${n}: ${pct(v, 1)}`, style: { width: (v * 100).toFixed(2) + "%", background: c } }))),
+    h("div.legenda", faixasDesf.map(([n, v, c]) => h("span", { style: { "--c": c } }, `${n} ${pct(v)}`))),
+    poucos ? h("div.aviso", { style: { marginTop: "10px", fontSize: "12.5px" } }, `Previsão provisória: com ${p.numeros.respondidas} respostas o modelo ainda parte do candidato médio. Responda pelo menos 30 questões (o ideal é um simulado completo) para o número valer.`) : null,
+    Object.keys(hoje.elim_por || {}).length ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" } },
+      "Maior risco de eliminação: ", Object.entries(hoje.elim_por).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} (${pct(v)})`).join(" · ")) : null);
+
+  const cardNota = h("div.card",
+    h("h3", "Nota provável"),
+    h("div.linha", { style: { alignItems: "baseline", gap: "10px" } },
+      h("div.kpi.num", num(hoje.quantis.p50, hoje.max > 100 ? 0 : 1)), h("span.mudo", "de " + num(hoje.max))),
+    h("div.mudo", { style: { fontSize: "12.5px" } }, `80% das provas simuladas entre ${num(hoje.quantis.p10, 1)} e ${num(hoje.quantis.p90, 1)}`),
+    histograma(hoje.hist, { corte: hoje.corte, primeiro: hoje.primeiro, max: hoje.max }),
+    h("div.mudo", { style: { fontSize: "12px" } }, `Corte estimado ${num(hoje.corte, 1)} · 1º lugar ${num(hoje.primeiro, 1)} — `, h("span", { title: p.concurso.classificacao?.fonte || "" }, "estimativas da spec")));
+
+  // ---------- plano do dia ----------
+  const iconeTarefa = { revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", descanso: "respirar" };
+  const acaoTarefa = {
+    revisao: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }),
+    fracos: () => iniciarSessao({ modo: "fracos", concurso: S.concurso, quantidade: 20 }),
+    avulsa: () => iniciarSessao({ modo: "avulsa", concurso: S.concurso }),
+    simulado: () => ir("jogar", { aba: "simulados" }),
+  };
+  const cardPlano = h("div.card",
+    h("h3", "Plano de hoje", h("span.dir.mudo", `${FASES[hz.fase] || hz.fase} · ${num(Math.max(0, hz.dias))} dias · ${hz.oficial ? "data oficial " + data(hz.prova) : "data fictícia conservadora " + data(hz.prova)}`)),
+    p.plano.tarefas.map((t) => h("div.tarefa",
+      h("div.ic", icone(iconeTarefa[t.tipo] || "alvo")),
+      h("div", h("div.t", t.titulo), t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque)),
+      acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "revisao" || t.tipo === "fracos" ? ".prim" : ""), { on: { click: acaoTarefa[t.tipo] } }, "Começar") : null)),
+    h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, `Hoje: ${p.numeros.hoje} questões · ${p.numeros.dias_ativos_30} dias de estudo nos últimos 30`));
+
+  // ---------- onde o estudo rende mais ----------
+  const cardValor = h("div.card",
+    h("h3", "Onde o estudo rende mais", h("span.dir.mudo", "ganho na chance se o assunto subir ½ logit")),
+    p.valor_estudo.slice(0, 8).map((v) => h("div.valor-linha",
+      h("div", { title: v.a }, v.nome, h("div.barra", { style: { marginTop: "4px" } }, h("i", { style: { width: (v.dominio * 100).toFixed(0) + "%", background: corDominio(v.dominio) } }))),
+      h("div.num", { style: { textAlign: "right", color: v.d_aprov > 0.0005 ? "var(--certo)" : "var(--mudo)" } }, v.d_aprov > 0.0005 ? "+" + pct(v.d_aprov, 1) : sinal(v.d_pontos, 2) + " pt"),
+      h("button.btn.peq", { title: "Treinar este assunto", on: { click: () => iniciarSessao({ modo: "treino", concurso: S.concurso, quantidade: 15, filtro: { assunto: v.a, estado: null } }) } }, "Treinar"))));
+
+  // ---------- mapa do edital ----------
+  const cardMapa = h("div.card.span2",
+    h("h3", "Mapa do edital", h("span.dir.mudo", "cada quadrado é um assunto; cor = chance de acertar questão média")),
+    h("div.grade.g2", { style: { gap: "4px 28px" } }, p.disciplinas.map((d) => h("div.mapa-disc",
+      h("div.cab", h("b", d.nome), h("span.mudo.num", { style: { fontSize: "12px" } }, `${num(d.questoes_prova)} q. · ${pct(d.dominio)} · `, h("span", { style: { color: CORES_FAIXA[d.faixa.nivel] } }, d.faixa.rotulo))),
+      h("div.mapa-celulas", d.assuntos.map((a) => h("i", {
+        title: `${a.nome}\nDomínio: ${pct(a.dominio)} (±${num(a.sd, 2)} logit)\nQuestões esperadas na prova: ${num(a.esperadas, 1)}${a.edital ? "\nEdital: " + a.edital : ""}`,
+        style: { background: corDominio(a.dominio), opacity: a.sd > 0.9 ? 0.45 : 1, width: Math.max(14, Math.min(34, 10 + a.esperadas * 8)) + "px" },
+      })))))),
+    h("div.mudo", { style: { fontSize: "12px", marginTop: "6px" } }, "Quadrado apagado = ainda pouco medido. Largura = peso na prova."));
+
+  // ---------- revisão, metacognição, histórico ----------
+  const rv = p.revisao;
+  const cardRevisao = h("div.card",
+    h("h3", "Revisão (FSRS)"),
+    h("div.linha", { style: { alignItems: "baseline", gap: "18px" } },
+      h("div", h("div.kpi.m.num", num(rv.hoje)), h("div.rotulo", "vencidas hoje")),
+      h("div", h("div.kpi.p.num", { style: { color: rv.importantes ? "var(--errado)" : "" } }, num(rv.importantes)), h("div.rotulo", "erros com certeza")),
+      h("div", h("div.kpi.p.num", num(rv.total)), h("div.rotulo", "na memória"))),
+    h("button.btn" + (rv.hoje ? ".prim" : ""), { style: { marginTop: "12px" }, disabled: !rv.hoje, on: { click: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }) } }, icone("revisao"), rv.hoje ? "Revisar agora" : "Nada vencido"));
+
+  const mc = p.metacognicao;
+  const nomesCz = ["Chute", "Dúvida", "Certeza"];
+  const cardMeta = h("div.card",
+    h("h3", "Você sabe o que sabe?"),
+    mc.por.some((x) => x.n) ? h("div.col", mc.por.map((x, i) => h("div",
+      h("div.linha.entre", h("span", nomesCz[i]), h("span.num.mudo", x.n ? `${pct(x.taxa)} de acerto · ${x.n}` : "—")),
+      h("div.barra", h("i", { style: { width: (x.taxa * 100).toFixed(0) + "%", background: i === 2 && x.taxa < 0.85 && x.n >= 5 ? "var(--errado)" : "var(--ouro)" } }))))) : h("div.mudo", "Marque sua certeza nas questões para medir."),
+    mc.excesso_confianca != null ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "10px" } },
+      mc.excesso_confianca > 0.08 ? "Confiança acima do acerto: desconfie do \"tenho certeza\"." : mc.excesso_confianca < -0.08 ? "Você sabe mais do que acha: confie mais." : "Confiança bem calibrada.") : null,
+    mc.erros_com_certeza ? h("div.chip.errado", { style: { marginTop: "8px" } }, `${mc.erros_com_certeza} erros com certeza (voltam primeiro na revisão)`) : null);
+
+  const hist = (p.historico_rating || []).map((x) => ({ x: x.t, y: x.r }));
+  const cardHist = h("div.card.span2",
+    h("h3", "Evolução do rating"),
+    linha(hist, { faixas: [{ y: 1000, rotulo: "Ouro" }, { y: 1400, rotulo: "Esmeralda" }, { y: 1800, rotulo: "Mestre" }, { y: 2200, rotulo: "Desafiante" }] }));
+
+  const aud = p.numeros.auditoria;
+  const cardNumeros = h("div.card",
+    h("h3", "Números"),
+    h("div.grade.g2", { style: { gap: "12px" } },
+      h("div", h("div.kpi.p.num", num(p.numeros.respondidas)), h("div.rotulo", "respondidas")),
+      h("div", h("div.kpi.p.num", pct(p.numeros.acerto)), h("div.rotulo", "acerto geral")),
+      h("div", h("div.kpi.p.num", num(p.numeros.disponiveis_ineditas)), h("div.rotulo", "inéditas p/ você")),
+      h("div", h("div.kpi.p.num", aud ? num(aud.brier, 3) : "—"), h("div.rotulo", { title: "Erro de Brier das previsões do próprio modelo (menor é melhor; 0,25 = chute)" }, "auditoria do modelo"))));
+
+  el.append(
+    h("div.heroi", cardRating, cardChance, cardNota),
+    h("div.grade.g3", { style: { marginTop: "16px" } }, h("div.span2", cardPlano), cardRevisao),
+    h("div.grade.g3", { style: { marginTop: "16px" } }, cardMapa, cardValor),
+    h("div.grade.g3", { style: { marginTop: "16px" } }, cardHist, cardMeta),
+    h("div.grade.g3", { style: { marginTop: "16px" } }, cardNumeros));
+}

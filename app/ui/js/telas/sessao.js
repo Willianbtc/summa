@@ -1,0 +1,298 @@
+// SESSÃO — o tabuleiro: uma questão por vez (avulsa/treino) ou a prova inteira (simulado).
+import { api, h, icone, limpar, texto, pct, num, sinal, duracao, erro, toast, copiar, confirmar, modal } from "../lib/base.js";
+import { emblema, CORES_FAIXA } from "../lib/graficos.js";
+import { S, ir, atualizarTopo } from "../app.js";
+
+const NOMES_MODO = { simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno" };
+const CAUSAS = [["nao-sabia", "Não sabia o conteúdo"], ["li-errado", "Li errado / pulei palavra"], ["conta", "Erro de conta"], ["pegadinha", "Caí na pegadinha"], ["tempo", "Pressa / tempo"], ["troquei", "Troquei a certa no fim"], ["chute", "Chutei"]];
+const ORIGEM = { oficial: ["Oficial", "ouro"], professor: ["Professor", "info"], ia: ["IA", ""], adaptada: ["Adaptada", ""] };
+
+export async function render(el, params) {
+  let s = params.sessao || (await api("sessao", { sessao: params.id }));
+  const imediato = s.feedback_imediato;
+  let idx = Math.max(0, s.itens.findIndex((q) => !q.resposta?.id));
+  if (idx < 0 || (imediato && idx === -1)) idx = 0;
+  if (!imediato) idx = 0;
+  const escolha = {};     // questao -> letra
+  const certeza = {};     // questao -> 0/1/2
+  const riscadas = {};    // questao -> Set(letras)
+  const chute = {};       // questao -> bool (simulado)
+  for (const q of s.itens) {
+    if (q.resposta?.marcada) escolha[q.id] = q.resposta.marcada;
+    if (q.resposta?.certeza != null) { certeza[q.id] = q.resposta.certeza; chute[q.id] = q.resposta.certeza === 0; }
+  }
+  let inicioQ = Date.now();
+  const inicioSessao = s.inicio;
+  const fim = s.duracao_min && !imediato ? s.inicio + s.duracao_min * 60000 : null;
+
+  const relogio = h("div.relogio.num");
+  const progresso = h("div.progresso-q", h("div.barra", h("i")));
+  const contador = h("span.mudo.num");
+  const corpo = h("div.sessao-corpo");
+  const lado = h("div");
+  const btnFim = h("button.btn" + (imediato ? "" : ".prim"), { on: { click: () => encerrar() } }, imediato ? "Encerrar" : "Finalizar prova");
+  el.append(h("div.sessao",
+    h("div.sessao-topo",
+      h("button.btn.fantasma.peq", { title: "Sair (a sessão continua salva)", on: { click: () => ir("painel") } }, icone("voltar")),
+      h("div", h("div", { style: { fontWeight: 600 } }, NOMES_MODO[s.modo] || s.modo), h("div.mudo", { style: { fontSize: "12px" } }, s.ranqueada ? "ranqueada · só a 1ª resposta a cada questão conta" : "não altera o rating")),
+      progresso, contador, h("div", { style: { flex: 1 } }), relogio, btnFim),
+    corpo));
+
+  const tique = setInterval(() => {
+    if (!document.body.contains(relogio)) return clearInterval(tique);
+    if (fim) {
+      const resta = fim - Date.now();
+      relogio.textContent = duracao(Math.max(0, resta));
+      relogio.classList.toggle("alerta", resta < 15 * 60000);
+      if (resta <= 0) { clearInterval(tique); toast("Tempo esgotado: prova entregue."); finalizar(); }
+    } else relogio.textContent = duracao(Date.now() - inicioSessao);
+  }, 500);
+
+  function atualizarProgresso() {
+    const feitas = s.itens.filter((q) => q.resposta?.id || escolha[q.id]).length;
+    progresso.querySelector("i").style.width = ((feitas / Math.max(1, s.itens.length)) * 100).toFixed(1) + "%";
+    contador.textContent = s.modo === "avulsa" ? `${feitas} respondidas` : `${idx + 1} / ${s.itens.length}`;
+  }
+
+  function metaQuestao(q) {
+    const o = ORIGEM[q.origem] || [q.origem || "?", ""];
+    return h("div.meta-q",
+      h("span.chip" + (o[1] ? "." + o[1] : ""), o[0]),
+      q.banca ? h("span.chip", q.banca) : null,
+      q.ano ? h("span.chip.num", String(q.ano)) : null,
+      q.origem === "oficial" && q.cargo ? h("span.chip", { title: q.cargo }, q.cargo.length > 60 ? q.cargo.slice(0, 58) + "…" : q.cargo) : null,
+      q.disciplina_nome ? h("span.chip", q.disciplina_nome) : null,
+      q.taxon_caminho?.length ? h("span.chip", { title: q.taxon_caminho.join(" › ") }, q.taxon_caminho.slice(1).join(" › ") || q.taxon_caminho[0]) : q.assunto_nome ? h("span.chip", q.assunto_nome) : null,
+      h("span.chip", "dificuldade " + (q.dificuldade || "—")),
+      q.desatualizada ? h("span.chip.errado", { title: q.desatualizada }, "desatualizada") : null,
+      q.anulada ? h("span.chip.errado", "anulada") : null);
+  }
+
+  function desenhar() {
+    const q = s.itens[idx];
+    if (!q) return;
+    atualizarProgresso();
+    inicioQ = Date.now();
+    const respondida = !!q.resposta?.id && imediato;
+    const revelada = respondida || s.estado === "finalizada";
+    const comTexto = !!q.texto?.conteudo;
+    const colQ = h("div");
+    const wrap = h("div.questao-wrap" + (comTexto ? ".com-texto" : ""));
+    if (comTexto) wrap.append(h("div.texto-base", q.texto.titulo ? h("h4", q.texto.titulo) : null, texto(q.texto.conteudo, { numerar: true }), q.texto.fonte ? h("div.mudo", { style: { fontSize: "12px" } }, q.texto.fonte) : null));
+    wrap.append(colQ);
+    colQ.append(metaQuestao(q), h("div.enunciado", texto(q.enunciado)));
+
+    if (q.tipo === "me" || q.tipo === "ce") {
+      const letras = q.tipo === "ce" ? [["C", "Certo"], ["E", "Errado"]] : Object.entries(q.alternativas || {});
+      const alts = h("div.alts");
+      for (const [L, txt] of letras) {
+        const cls = ["alt"];
+        if (escolha[q.id] === L) cls.push("sel");
+        if (riscadas[q.id]?.has(L)) cls.push("riscada");
+        if (revelada) {
+          cls.push("trava");
+          if (L === q.correta) cls.push("certa");
+          else if (escolha[q.id] === L) cls.push("errada");
+        }
+        alts.append(h("button." + cls.join("."), {
+          title: revelada ? "" : "Clique para marcar · botão direito para riscar",
+          on: {
+            click: () => { if (!revelada) marcar(q, L); },
+            contextmenu: (e) => { e.preventDefault(); if (revelada) return; (riscadas[q.id] ||= new Set()).has(L) ? riscadas[q.id].delete(L) : riscadas[q.id].add(L); desenhar(); },
+          },
+        }, h("span.letra", L), h("span", texto(txt))));
+      }
+      colQ.append(alts);
+    } else {
+      colQ.append(blocoDiscursiva(q));
+    }
+
+    // ações
+    if (q.tipo === "me" || q.tipo === "ce") {
+      if (imediato && !respondida) {
+        const cz = h("div.certeza", ["Chute", "Dúvida", "Certeza"].map((t, k) => h("button" + (certeza[q.id] === k ? ".sel" : ""), { title: `Tecla ${k + 1}`, on: { click: () => { certeza[q.id] = k; desenhar(); } } }, t)));
+        const pronto = escolha[q.id] && certeza[q.id] != null;
+        colQ.append(h("div.acoes-q",
+          h("span.rotulo", "Certeza"), cz,
+          h("button.btn.prim", { disabled: !pronto, on: { click: () => confirmarResposta(q) } }, pronto ? "Confirmar" : escolha[q.id] ? "Marque a certeza" : "Escolha uma alternativa", h("span.tecla", "Enter")),
+          h("button.btn.fantasma.peq", { on: { click: () => estudar(q) } }, icone("ia"), "Estudar com a IA")));
+      } else if (!imediato && s.estado !== "finalizada") {
+        colQ.append(h("div.acoes-q",
+          h("button.btn.peq" + (chute[q.id] ? ".prim" : ""), { title: "Marque se chutou (tecla K): o modelo pesa menos esse acerto", on: { click: () => { chute[q.id] = !chute[q.id]; if (escolha[q.id]) salvarSimulado(q); desenhar(); } } }, chute[q.id] ? "Marquei no chute ✓" : "Marquei no chute"),
+          escolha[q.id] ? h("button.btn.peq.fantasma", { on: { click: () => { delete escolha[q.id]; salvarSimulado(q, true); desenhar(); } } }, "Deixar em branco") : null,
+          h("div", { style: { flex: 1 } }),
+          h("button.btn.peq", { disabled: idx === 0, on: { click: () => { idx--; desenhar(); } } }, icone("voltar"), "Anterior"),
+          h("button.btn.peq", { disabled: idx === s.itens.length - 1, on: { click: () => { idx++; desenhar(); } } }, "Próxima", icone("seta"))));
+      }
+      if (revelada) colQ.append(blocoFeedback(q));
+    }
+    limpar(corpo, wrap);
+    if (!imediato) {
+      limpar(lado, h("div.card", { style: { marginTop: "18px" } }, h("h3", "Questões"),
+        h("div.navgrade", s.itens.map((x, i) => {
+          const cls = [];
+          if (escolha[x.id]) cls.push("resp");
+          if (chute[x.id]) cls.push("chute");
+          if (i === idx) cls.push("atual");
+          if (s.estado === "finalizada") cls.push(x.resposta?.y === 1 ? "c" : x.resposta?.marcada ? "e" : "");
+          return h("button" + (cls.filter(Boolean).length ? "." + cls.filter(Boolean).join(".") : ""), { on: { click: () => { idx = i; desenhar(); } } }, String(i + 1));
+        }))));
+      colQ.append(lado);
+    }
+    corpo.scrollTop = 0;
+  }
+
+  async function marcar(q, L) {
+    escolha[q.id] = L;
+    if (!imediato) await salvarSimulado(q);
+    desenhar();
+  }
+
+  async function salvarSimulado(q, branco = false) {
+    const ms = Date.now() - inicioQ;
+    inicioQ = Date.now();
+    try {
+      const r = await api("responder", { sessao: s.id, questao: q.id, resposta: branco ? null : escolha[q.id], certeza: chute[q.id] ? 0 : null, ms });
+      q.resposta = { ...(q.resposta || {}), id: r.resposta, marcada: branco ? null : escolha[q.id] };
+    } catch (e) { erro(e); }
+  }
+
+  async function confirmarResposta(q) {
+    const ms = Date.now() - inicioQ;
+    try {
+      const r = await api("responder", { sessao: s.id, questao: q.id, resposta: escolha[q.id], certeza: certeza[q.id], ms });
+      q.resposta = { id: r.resposta, marcada: escolha[q.id], y: r.y, certeza: certeza[q.id] };
+      q.correta = r.correta; q.comentario = r.comentario; q.base = r.base;
+      q._fb = r;
+      if (r.rating) atualizarTopo();
+      desenhar();
+    } catch (e) { erro(e); }
+  }
+
+  function blocoFeedback(q) {
+    const fb = q._fb || {};
+    const y = q.resposta?.y;
+    const acertou = y === 1;
+    const branco = !q.resposta?.marcada;
+    const box = h("div.feedback" + (acertou ? ".ok" : ".nok"),
+      h("div.linha.entre",
+        h("div.veredito", { style: { color: acertou ? "var(--certo)" : "var(--errado)" } }, acertou ? "Certa" : branco ? "Em branco" : "Errada", h("span.mudo", { style: { fontSize: "14px", fontWeight: 500, marginLeft: "10px" } }, "gabarito: " + (q.correta || "—"))),
+        h("div.linha",
+          fb.previsto != null ? h("span.chip", { title: "Chance que o modelo dava de você acertar, antes de responder" }, "previsto " + pct(fb.previsto)) : null,
+          fb.rating ? h("span.linha", emblema(fb.rating.faixa.nivel, 26, fb.rating.provisorio), h("span.delta.num." + (fb.rating.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.delta)), h("span.num.mudo", num(fb.rating.depois))) : null,
+          fb.contou_no_rating === false && s.ranqueada ? h("span.chip", { title: "Você já tinha visto esta questão" }, "não contou (repetida)") : null)),
+      q.comentario ? h("div.comentario", q.comentario) : null,
+      q.base ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px" } }, "Base: " + q.base) : null);
+    if (!acertou && q.resposta?.id) {
+      const causa = h("div.linha", { style: { flexWrap: "wrap", marginTop: "12px", gap: "6px" } }, h("span.rotulo", "Por que errou?"),
+        CAUSAS.map(([k, t]) => h("span.chip.clicavel" + (q.resposta.causa === k ? ".sel" : ""), { on: { click: async () => { await api("marcar_causa", { resposta: q.resposta.id, causa: k }); q.resposta.causa = k; desenhar(); } } }, t)));
+      box.append(causa);
+    }
+    box.append(h("div.acoes-q",
+      h("button.btn.prim", { on: { click: () => proxima() } }, s.modo === "avulsa" ? "Próxima questão" : idx < s.itens.length - 1 ? "Próxima" : "Concluir", h("span.tecla", "→")),
+      h("button.btn", { on: { click: () => estudar(q) } }, icone("ia"), "Engenharia reversa com a IA"),
+      h("button.btn.fantasma.peq", { on: { click: () => adicionarCaderno(q) } }, icone("caderno"), "Caderno")));
+    return box;
+  }
+
+  function blocoDiscursiva(q) {
+    const extra = q.extra || {};
+    const caixa = h("div");
+    if (q.resposta?.id) {
+      const colar = h("textarea", { rows: 6, placeholder: "Cole aqui a resposta inteira da sua IA (com o bloco <<<SUMMA … SUMMA>>>)" });
+      caixa.append(
+        h("div.feedback", h("div.veredito", "Resposta enviada"), h("div.mudo", "Agora a correção: copie o prompt, cole na sua IA e traga a resposta de volta."),
+          h("div.acoes-q",
+            h("button.btn.prim", { on: { click: async () => { const r = await api("prompt_correcao", { resposta: q.resposta.id }); copiar(r.texto, "Prompt de correção copiado. Cole na sua IA."); } } }, icone("copiar"), "Copiar prompt de correção")),
+          h("div", { style: { marginTop: "12px" } }, colar),
+          h("div.acoes-q",
+            h("button.btn", { on: { click: async () => {
+              try { const r = await api("colar_correcao", { texto: colar.value }); toast(`Correção registrada: ${num(r.correcao.nota, 1)} de ${num(r.correcao.max)}`); mostrarCorrecao(caixa, r.correcao); } catch (e) { erro(e); }
+            } } }, "Ler correção"),
+            h("button.btn.fantasma", { on: { click: () => proxima() } }, "Seguir sem corrigir"))));
+      return caixa;
+    }
+    const ta = h("textarea.folha", { placeholder: q.tipo === "red" ? "Escreva sua redação…" : "Escreva sua resposta…", rows: extra.linhas || 20, spellcheck: false });
+    const cont = h("span.mudo.num", { style: { fontSize: "12px" } }, "0 palavras");
+    ta.addEventListener("input", () => { cont.textContent = `${ta.value.trim().split(/\s+/).filter(Boolean).length} palavras · ${ta.value.split("\n").length} linhas`; });
+    caixa.append(extra.max ? h("div.mudo", { style: { marginBottom: "8px" } }, `Vale ${extra.max} pontos${extra.linhas ? ` · até ${extra.linhas} linhas` : ""}`) : null, ta,
+      h("div.acoes-q", h("button.btn.prim", { on: { click: async () => {
+        if (!ta.value.trim()) return toast("Escreva a resposta antes de enviar.", "erro");
+        const r = await api("responder", { sessao: s.id, questao: q.id, resposta: ta.value, ms: Date.now() - inicioQ });
+        q.resposta = { id: r.resposta, marcada: ta.value };
+        desenhar();
+      } } }, "Enviar resposta"), cont));
+    return caixa;
+  }
+
+  function mostrarCorrecao(caixa, c) {
+    caixa.append(h("div.feedback.ok", h("div.veredito", `Nota ${num(c.nota, 1)} de ${num(c.max)}`),
+      (c.criterios || []).map((k) => h("div.linha.entre", { style: { marginTop: "6px" } }, h("span", k.nome), h("span.num", `${num(k.nota, 1)} / ${num(k.max, 1)}`))),
+      c.metas?.length ? h("div", { style: { marginTop: "10px" } }, h("div.rotulo", "Metas para a próxima"), h("ol", c.metas.map((m) => h("li", m)))) : null,
+      h("div.acoes-q", h("button.btn.prim", { on: { click: () => proxima() } }, "Próxima"))));
+  }
+
+  async function estudar(q) {
+    try { const r = await api("prompt_estudo", { questao: q.id, usuario: S.usuario.id }); copiar(r.texto, "Aula de engenharia reversa copiada. Cole na sua IA (Claude Code)."); } catch (e) { erro(e); }
+  }
+
+  async function adicionarCaderno(q) {
+    const cads = await api("cadernos", { usuario: S.usuario.id });
+    const nome = h("input", { type: "text", placeholder: "Nome do caderno novo" });
+    const m = modal([h("h2", "Adicionar ao caderno"),
+      cads.length ? h("div.col", cads.map((c) => h("button.btn", { on: { click: async () => { await api("adicionar_caderno", { caderno: c.id, questao: q.id }); toast("Adicionada a " + c.nome); m.fechar(); } } }, c.nome, h("span.mudo.num", `${c.questoes}`)))) : null,
+      h("div.linha", { style: { marginTop: "12px" } }, nome, h("button.btn.prim", { on: { click: async () => { if (!nome.value.trim()) return; await api("criar_caderno", { usuario: S.usuario.id, nome: nome.value.trim(), ids: [q.id] }); toast("Caderno criado"); m.fechar(); } } }, "Criar"))]);
+  }
+
+  async function proxima() {
+    if (s.modo === "avulsa") {
+      try {
+        s = await api("avancar_avulsa", { sessao: s.id });
+        idx = s.itens.length - 1;
+        desenhar();
+      } catch (e) { erro(e); }
+      return;
+    }
+    if (idx < s.itens.length - 1) { idx++; desenhar(); }
+    else finalizar();
+  }
+
+  async function encerrar() {
+    if (!imediato) {
+      const brancas = s.itens.filter((q) => !escolha[q.id] && (q.tipo === "me" || q.tipo === "ce")).length;
+      const ok = await confirmar("Finalizar a prova?", brancas ? `Você deixou ${brancas} questões em branco. Depois de finalizar não dá para mudar.` : "Depois de finalizar não dá para mudar as respostas.", "Finalizar");
+      if (!ok) return;
+    }
+    finalizar();
+  }
+
+  async function finalizar() {
+    clearInterval(tique);
+    try {
+      const fimS = await api("finalizar", { sessao: s.id });
+      atualizarTopo();
+      ir("resultado", { sessao: fimS.id, dados: fimS });
+    } catch (e) { erro(e); }
+  }
+
+  // teclado: A–E marca, 1/2/3 certeza, Enter confirma, setas navegam, K chute
+  const tecla = (e) => {
+    if (!document.body.contains(corpo)) return document.removeEventListener("keydown", tecla);
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    const q = s.itens[idx];
+    if (!q) return;
+    const respondida = !!q.resposta?.id && imediato;
+    const k = e.key.toUpperCase();
+    if (!respondida && s.estado !== "finalizada" && (q.tipo === "me" || q.tipo === "ce")) {
+      const validas = q.tipo === "ce" ? ["C", "E"] : Object.keys(q.alternativas || {});
+      if (validas.includes(k)) { marcar(q, k); return; }
+      if (imediato && ["1", "2", "3"].includes(e.key)) { certeza[q.id] = +e.key - 1; desenhar(); return; }
+      if (imediato && e.key === "Enter" && escolha[q.id] && certeza[q.id] != null) { confirmarResposta(q); return; }
+      if (!imediato && k === "K") { chute[q.id] = !chute[q.id]; if (escolha[q.id]) salvarSimulado(q); desenhar(); return; }
+    }
+    if (e.key === "ArrowRight" || (respondida && e.key === "Enter")) { if (imediato ? respondida : idx < s.itens.length - 1) { imediato ? proxima() : (idx++, desenhar()); } }
+    if (e.key === "ArrowLeft" && !imediato && idx > 0) { idx--; desenhar(); }
+  };
+  document.addEventListener("keydown", tecla);
+  desenhar();
+}

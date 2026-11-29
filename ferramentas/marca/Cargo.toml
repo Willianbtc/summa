@@ -1,0 +1,12 @@
+[package]
+name = "summa-ferramenta-marca"
+description = "Gera os PNG e o ICO da marca a partir dos SVG de marca/ (fonte única)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+resvg = "0.50"
+ico = "0.6"
+anyhow.workspace = true

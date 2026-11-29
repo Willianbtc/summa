@@ -1,0 +1,59 @@
+# Roteiro do Summa (marcar `[x]` com a data ao concluir)
+
+Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técnica nova vai para
+`decisoes/DECISOES.md`.
+
+## F0 — Fundação (29/11/2026) ✅
+- [x] Pasta do projeto, Git, workspace Rust, marca (Σ + diamante), ícones gerados dos SVG.
+- [x] Motor: TRI + Kalman por nó da taxonomia, rating justo (Ferro → Summa), FSRS-6 com dia D, Monte Carlo do edital, valor do estudo, horizonte com data fictícia conservadora, projeção, metacognição, curva de cansaço. 25 testes.
+- [x] Núcleo: pasta do atleta, SQLite, importador (pacote Summa, cadernos do Órbita, specs, correções, pasta `entrada/`), sessões (simulado, sob medida, avulsa adaptativa, treino, pontos fracos, revisão, caderno), painel, prompts da IA. 6 testes de fluxo completo.
+- [x] Banco do Órbita importado: 6.388 questões, 60 provas, 4 concursos, 248 nós de taxonomia, 1.412 imagens.
+- [x] Linha de comando `summa` para a IA + `summa servir` (telas no navegador).
+- [x] App de Windows (Tauri 2) com 11 telas: painel, jogar, sessão, resultado, ranqueado, revisão, banco/cadernos, histórico, foco (pomodoro, respiração, meditação), IA e pasta, configurações.
+- [x] Pasta do atleta com CLAUDE.md, FORMATOS.md e 5 habilidades (treinador, gerar questões, corrigir, aula, novo concurso).
+
+## F1 — Uso diário sem atrito (próximo)
+- [ ] Instalador NSIS + atalho no menu Iniciar; `summa.exe` no PATH do usuário (opção do instalador).
+- [ ] **Reportar questão** (gabarito errado, desatualizada, enunciado) → anular/suspender e replay do rating sem ela.
+- [ ] **Editor de questão** no app: criar/editar com colar imagem (Ctrl+V → `midia/coladas/`, a API `salvar_midia` já existe), discursiva com rubrica e espelho.
+- [ ] Tela **Aulas**: lista os HTML de `aulas/` (feitos pela IA) e abre numa janela do próprio app.
+- [ ] Simulado: pausa explícita, folha de respostas (marcar no fim), alerta de ritmo por bloco.
+- [ ] Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
+- [ ] Exportar/importar os dados de um usuário (levar para outro PC).
+- [ ] PIN opcional por usuário (privacidade entre irmãos).
+
+## F2 — Ciência
+- [ ] **Limiar ótimo de resposta no Cebraspe** a partir da calibração de certeza do próprio atleta (quando deixar em branco).
+- [ ] Calibração dos itens com os dados locais (máxima verossimilhança conjunta, só 1ª resposta) + **prior hierárquico por nó** da taxonomia.
+- [ ] Otimizar os 21 parâmetros do FSRS por usuário com 400+ revisões (crate `fsrs` do open-spaced-repetition).
+- [ ] Curva de cansaço na tela de resultado + ordem ótima de resolver os blocos ("acertos por minuto").
+- [ ] **Ensaio geral** no horário real da prova (horário na spec) com folha de respostas.
+- [ ] Pontos por hora: valor do estudo × velocidade com que o atleta melhora em cada assunto.
+- [ ] Validação da projeção para o dia da prova (backtest com os dados acumulados).
+- [ ] TRI 2PL quando houver centenas de respostas por item (provável só com o site/rede).
+
+## F3 — Comissão técnica de IA
+- [ ] **Dossiê da banca** (só oficiais): assinatura de cada banca por assunto, distratores, verbos de comando.
+- [ ] Gerador por lacuna (assunto do edital com < 10 questões) com verificação em duas passagens.
+- [ ] Âncoras oficiais em simulados inéditos (equalização).
+- [ ] **Ensinar de volta** (o atleta explica, a IA corrige) com registro no Summa.
+- [ ] Servidor **MCP** do Summa (`summa mcp`): a IA chama ferramentas tipadas em vez da linha de comando.
+- [ ] Relatório semanal gerado pelo treinador em `saida/` e mostrado no painel.
+- [ ] Rotina pré-prova guiada (escrita expressiva, reavaliação da ativação, respiração).
+
+## F4 — Universal
+- [ ] Editor de spec no app (concurso novo sem escrever JSON).
+- [ ] Banco de discursivas e temas de redação por banca; progresso por critério.
+- [ ] Taxonomias para outras áreas (saúde, jurídica, fiscal, militar) e outros países.
+- [ ] Interface em inglês/espanhol.
+
+## F5 — Código aberto
+- [ ] Texto oficial da licença (AGPL-3.0) em `LICENSE` — **decisão do dono** (ver D-017).
+- [ ] Repositório no GitHub do dono; CI com `cargo test`; releases com instalador assinado.
+- [ ] Guia de contribuição e de "faça a sua versão com Claude Code".
+
+## Tarefas que dependem do humano
+- Baixar provas oficiais e editais de sites que bloqueiam automação (a IA organiza depois).
+- Trazer resultados oficiais (nota de corte, 1º lugar) para recalibrar a chance de aprovação.
+- Decidir a licença e quando publicar no GitHub.
+- Testar com a irmã (2º usuário) e anotar o que atrapalha.

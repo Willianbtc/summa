@@ -1,0 +1,57 @@
+// JOGAR — escolha do modo: ranqueada, simulado, sob medida, pontos fracos, treino, revisão.
+import { api, h, icone, num, erro, limpar } from "../lib/base.js";
+import { S, ir } from "../app.js";
+
+export async function iniciarSessao(opcoes) {
+  try {
+    const s = await api("iniciar_sessao", { usuario: S.usuario.id, opcoes });
+    ir("sessao", { sessao: s });
+  } catch (e) { erro(e); }
+}
+
+export async function render(el, params = {}) {
+  const c = S.concurso;
+  const modos = [
+    { ic: "raio", t: "Ranqueada", tag: h("span.chip.ouro", "conta no rating"), d: "Uma questão inédita por vez, escolhida na dificuldade que mais mede o seu nível e sorteada pela composição do edital. O rating muda na hora.", f: () => iniciarSessao({ modo: "avulsa", concurso: c }) },
+    { ic: "prova", t: "Simulado", tag: h("span.chip.ouro", "conta no rating"), d: "Prova completa com relógio, sem gabarito até o fim. Correção pela regra da banca: mínimos, eliminatórias, nota de corte.", f: () => abrirSimulados() },
+    { ic: "alvo", t: "Pontos fracos", tag: h("span.chip", "treino"), d: "Os assuntos onde estudar mais aumenta a sua chance de aprovação, na dificuldade desejável (≈75% de acerto).", f: () => iniciarSessao({ modo: "fracos", concurso: c, quantidade: 20 }) },
+    { ic: "revisao", t: "Revisão do dia", tag: h("span.chip", "treino"), d: "FSRS: as questões que você está prestes a esquecer. Erros com certeza vêm primeiro. Antes da prova, tudo é puxado para 2 dias antes.", f: () => iniciarSessao({ modo: "revisao", concurso: c }) },
+    { ic: "filtro", t: "Treino livre", tag: h("span.chip", "treino"), d: "Monte o seu treino com o super filtro: disciplina, assunto, banca, ano, origem, dificuldade, erradas, não resolvidas.", f: () => ir("banco") },
+    { ic: "livro", t: "Sob medida", tag: h("span.chip.ouro", "conta no rating"), d: "Prova montada na hora pela composição do edital, com questões inéditas para você. Escolha o tamanho.", f: () => sobMedida() },
+  ];
+  const corpo = h("div");
+  el.append(h("div.modos", modos.map((m) => h("div.modo", { on: { click: m.f } }, m.tag ? h("div.tag", m.tag) : null, h("div.ic", icone(m.ic)), h("h4", m.t), h("p", m.d)))), corpo);
+
+  async function abrirSimulados() {
+    const provas = await api("provas", { concurso: c, usuario: S.usuario.id });
+    limpar(corpo, h("div.card", { style: { marginTop: "18px" } },
+      h("h3", "Simulados deste concurso", h("span.dir.mudo", `${provas.length} provas`)),
+      provas.length ? h("table.tabela",
+        h("tr", h("th", "Prova"), h("th", "Questões"), h("th", "Duração"), h("th", "Sua nota"), h("th", "")),
+        provas.map((p) => h("tr",
+          h("td", h("div", { style: { fontWeight: 600 } }, p.titulo), p.descricao ? h("div.mudo", { style: { fontSize: "12px" } }, p.descricao) : null),
+          h("td.num", num(p.questoes)),
+          h("td.num", p.duracao_min ? Math.floor(p.duracao_min / 60) + "h" + String(Math.round(p.duracao_min % 60)).padStart(2, "0") : "—"),
+          h("td.num", p.feita?.nota ? h("span", { style: { color: p.feita.nota.aprovado ? "var(--certo)" : "var(--errado)" } }, `${num(p.feita.nota.pontos, 1)} / ${num(p.feita.nota.max)}`) : h("span.mudo", "—")),
+          h("td", { style: { textAlign: "right" } },
+            p.feita ? h("button.btn.peq.fantasma", { on: { click: () => ir("resultado", { sessao: p.feita.sessao }) } }, "Ver correção") : null,
+            h("button.btn.peq" + (p.feita ? "" : ".prim"), { on: { click: () => iniciarSessao({ modo: "simulado", prova: p.id, concurso: c }) } }, p.feita ? "Refazer" : "Iniciar"))))) : h("div.vazio", "Nenhum simulado fixo. Use \"Sob medida\" ou peça à sua IA um simulado inédito."),
+      h("div.mudo", { style: { fontSize: "12.5px", marginTop: "10px" } }, "No simulado, só as questões que você nunca viu contam para o rating (refazer mede memória, não habilidade).")));
+    corpo.scrollIntoView({ behavior: "smooth" });
+  }
+
+  function sobMedida() {
+    const opts = [["Prova completa", null], ["Meia prova", 0.5], ["Rápida (20 questões)", 20]];
+    limpar(corpo, h("div.card", { style: { marginTop: "18px" } },
+      h("h3", "Simulado sob medida"),
+      h("p.mudo", "Montado agora pela composição do edital; prioriza questões que você nunca viu."),
+      h("div.linha", opts.map(([t, q]) => h("button.btn", { on: { click: async () => {
+        let quantidade = null;
+        if (q === 0.5) { const sp = await api("spec", { concurso: c }); quantidade = Math.round(sp.disciplinas.reduce((s, d) => s + (d.questoes || 0), 0) / 2); }
+        else if (q) quantidade = q;
+        iniciarSessao({ modo: "sob-medida", concurso: c, quantidade });
+      } } }, t)))));
+  }
+
+  if (params.aba === "simulados") abrirSimulados();
+}

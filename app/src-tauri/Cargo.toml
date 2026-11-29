@@ -1,0 +1,19 @@
+[package]
+name = "summa-app"
+description = "Summa para Windows: treino por questões para concurso público."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "summa-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+summa-nucleo = { path = "../../crates/nucleo" }
+serde_json.workspace = true

@@ -5,6 +5,7 @@
 //! comando `summa` (usada pela IA do estudante) chamam as MESMAS funções daqui.
 
 pub mod analise;
+pub mod api;
 pub mod banco;
 pub mod esquema;
 pub mod importar;

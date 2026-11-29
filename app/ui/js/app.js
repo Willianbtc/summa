@@ -1,0 +1,181 @@
+// Casca do Summa: estado global, navegação, barra lateral, topo e a pasta de entrada.
+import { api, h, limpar, icone, local, erro, toast, nativo, num } from "./lib/base.js";
+import { emblema } from "./lib/graficos.js";
+
+export const S = {
+  estado: null,     // pasta, usuários, concursos, estatísticas
+  usuario: null,    // objeto do usuário atual
+  concurso: null,   // id do concurso ativo
+  painel: null,     // último painel calculado
+  tela: null,
+};
+
+const TELAS = {
+  painel: { nome: "Painel", icone: "painel", mod: () => import("./telas/painel.js") },
+  jogar: { nome: "Jogar", icone: "jogar", mod: () => import("./telas/jogar.js") },
+  revisao: { nome: "Revisão", icone: "revisao", mod: () => import("./telas/revisao.js") },
+  banco: { nome: "Banco de questões", icone: "banco", mod: () => import("./telas/banco.js") },
+  ranqueado: { nome: "Ranqueado", icone: "ranqueado", mod: () => import("./telas/ranqueado.js") },
+  historico: { nome: "Histórico", icone: "prova", mod: () => import("./telas/historico.js") },
+  foco: { nome: "Foco", icone: "foco", mod: () => import("./telas/foco.js") },
+  ia: { nome: "IA e pasta", icone: "ia", mod: () => import("./telas/ia.js") },
+  config: { nome: "Configurações", icone: "config", mod: () => import("./telas/config.js") },
+  sessao: { nome: "Sessão", oculta: true, cheia: true, mod: () => import("./telas/sessao.js") },
+  resultado: { nome: "Resultado", oculta: true, mod: () => import("./telas/resultado.js") },
+};
+
+const raiz = document.getElementById("app");
+let conteudo, titulo, topoDir, lateral;
+
+export async function recarregarEstado() {
+  S.estado = await api("estado");
+  return S.estado;
+}
+
+/** Navega para uma tela. */
+export async function ir(tela, params = {}) {
+  const def = TELAS[tela];
+  if (!def) return;
+  S.tela = tela;
+  for (const b of lateral.querySelectorAll(".nav")) b.classList.toggle("ativo", b.dataset.tela === tela);
+  document.querySelector(".casca").classList.toggle("modo-sessao", !!def.cheia);
+  titulo.textContent = def.nome;
+  conteudo.className = "conteudo" + (def.cheia ? " cheio" : "");
+  limpar(conteudo, h("div.vazio", "Carregando…"));
+  try {
+    const m = await def.mod();
+    limpar(conteudo);
+    await m.render(conteudo, params);
+  } catch (e) {
+    limpar(conteudo, h("div.erro-caixa", String(e?.message || e)));
+    erro(e);
+  }
+}
+
+/** Atualiza o chip de rating e a contagem do topo. */
+export async function atualizarTopo() {
+  limpar(topoDir);
+  if (!S.usuario) return;
+  const concursos = S.estado?.concursos || [];
+  const sel = h("select.seletor-concurso", { on: { change: async (e) => {
+    S.concurso = e.target.value;
+    local.gravar("concurso:" + S.usuario.id, S.concurso);
+    await api("definir_concurso", { usuario: S.usuario.id, concurso: S.concurso });
+    S.painel = null;
+    atualizarTopo();
+    ir(S.tela === "sessao" ? "painel" : S.tela || "painel");
+  } } }, concursos.map((c) => h("option", { value: c.id, selected: c.id === S.concurso }, c.curto || c.nome || c.id)));
+  topoDir.append(sel);
+  if (!S.concurso) return;
+  try {
+    const r = await api("rating", { usuario: S.usuario.id, concurso: S.concurso });
+    const c = concursos.find((x) => x.id === S.concurso);
+    if (c?.data_prova) {
+      const dias = Math.ceil((new Date(c.data_prova + "T08:00:00") - Date.now()) / 86400000);
+      if (dias >= 0) topoDir.append(h("div.contagem", { title: "Dias até a prova (data oficial)" }, h("span", "D−"), h("b", String(dias)), h("span", new Date(c.data_prova + "T12:00:00").toLocaleDateString("pt-BR"))));
+    }
+    topoDir.append(h("div.rating-chip", { title: "Seu rating ranqueado neste concurso", on: { click: () => ir("ranqueado") } },
+      emblema(r.faixa.nivel, 28, r.provisorio), h("b.num", num(r.r)), h("span", r.provisorio ? "em classificação" : r.faixa.rotulo)));
+  } catch (e) { /* concurso sem spec válida */ }
+  topoDir.append(h("button.btn.fantasma.peq", { title: "Tela cheia (F11)", on: { click: () => nativo.telaCheia() } }, icone("cheia")));
+}
+
+function montarCasca() {
+  lateral = h("nav.lateral",
+    h("a.logo", { on: { click: () => ir("painel") } }, h("img", { src: "img/summa-logo.svg", alt: "Summa" })),
+    Object.entries(TELAS).filter(([, d]) => !d.oculta).map(([k, d]) =>
+      h("button.nav", { "data-tela": k, on: { click: () => ir(k) } }, icone(d.icone), d.nome)),
+    h("div.espaco"),
+    h("div.perfil-chip", { title: "Trocar de usuário", on: { click: () => telaPerfis() } },
+      h("div.avatar", { style: { background: S.usuario.cor || "#D9A441" } }, (S.usuario.nome[0] || "?").toUpperCase()),
+      h("div", { style: { minWidth: 0 } }, h("div", { style: { fontWeight: 600 } }, S.usuario.nome), h("div.mudo", { style: { fontSize: "12px" } }, "trocar usuário"))));
+  titulo = h("div.titulo-tela");
+  topoDir = h("div.linha");
+  conteudo = h("main.conteudo");
+  limpar(raiz, h("div.casca", lateral, h("div.principal", h("header.topo", titulo, h("div.espaco"), topoDir), conteudo)));
+}
+
+// ---------------- início: pasta, perfis ----------------
+async function telaPasta() {
+  const st = S.estado;
+  const campo = h("input", { type: "text", value: st.pasta_padrao, style: { width: "100%" } });
+  limpar(raiz, h("div.boas-vindas", h("div.caixa",
+    h("img.logo-grande", { src: "img/summa-simbolo.svg", alt: "" }),
+    h("h1", "Bem-vindo ao Summa"),
+    h("p", "Primeiro, a ", h("b", "pasta do atleta"), ": onde ficam suas respostas, as questões e tudo o que a sua IA criar. Pode ser qualquer pasta (dá para mudar depois)."),
+    h("div.linha", { style: { margin: "22px 0 10px" } }, campo,
+      h("button.btn", { on: { click: async () => { const p = await nativo.escolherPasta(); if (p) campo.value = p; } } }, icone("pasta"), "Procurar")),
+    h("button.btn.prim.grande", { on: { click: async () => {
+      try { S.estado = await api("escolher_pasta", { pasta: campo.value.trim() }); iniciar(); } catch (e) { erro(e); }
+    } } }, "Usar esta pasta"))));
+}
+
+async function telaPerfis() {
+  await recarregarEstado();
+  const us = S.estado.usuarios || [];
+  const cores = ["#D9A441", "#5BA7E8", "#3DBE84", "#B07BF0", "#F06B54", "#4FC2B5"];
+  const nome = h("input", { type: "text", placeholder: "Seu nome", maxlength: 40 });
+  const criar = async () => {
+    if (!nome.value.trim()) return nome.focus();
+    try {
+      const { id } = await api("criar_usuario", { nome: nome.value.trim(), cor: cores[us.length % cores.length] });
+      await recarregarEstado();
+      entrar(S.estado.usuarios.find((u) => u.id === id));
+    } catch (e) { erro(e); }
+  };
+  nome.addEventListener("keydown", (e) => e.key === "Enter" && criar());
+  limpar(raiz, h("div.boas-vindas", h("div.caixa",
+    h("img.logo-grande", { src: "img/summa-simbolo.svg", alt: "", style: { height: "84px" } }),
+    h("h1", us.length ? "Quem vai treinar?" : "Crie o seu perfil de atleta"),
+    us.length ? h("div.perfis", us.map((u) => h("div.perfil", { on: { click: () => entrar(u) } },
+      h("div.avatar", { style: { background: u.cor || "#D9A441" } }, u.nome[0].toUpperCase()), h("div", { style: { fontWeight: 600 } }, u.nome)))) : null,
+    h("div.linha", { style: { justifyContent: "center", marginTop: "18px" } }, nome, h("button.btn" + (us.length ? "" : ".prim"), { on: { click: criar } }, us.length ? "Novo usuário" : "Criar")),
+    h("p.mudo", { style: { fontSize: "12.5px", marginTop: "18px" } }, "Cada usuário tem o seu rating, as suas respostas e a sua revisão. As questões são compartilhadas."))));
+  setTimeout(() => !us.length && nome.focus(), 50);
+}
+
+async function entrar(u) {
+  S.usuario = u;
+  local.gravar("usuario", u.id);
+  const concursos = S.estado.concursos || [];
+  S.concurso = u.concurso_ativo || local.ler("concurso:" + u.id) || concursos.find((c) => c.questoes > 0)?.id || concursos[0]?.id || null;
+  if (S.concurso && S.concurso !== u.concurso_ativo) api("definir_concurso", { usuario: u.id, concurso: S.concurso }).catch(() => {});
+  montarCasca();
+  atualizarTopo();
+  ir(concursos.length ? "painel" : "ia");
+}
+
+export async function iniciar() {
+  try {
+    await recarregarEstado();
+  } catch (e) {
+    limpar(raiz, h("div.erro-caixa", "Não consegui falar com o núcleo do Summa: " + e));
+    return;
+  }
+  if (!S.estado.pasta) return telaPasta();
+  const us = S.estado.usuarios || [];
+  const ultimo = local.ler("usuario");
+  if (us.length === 1) return entrar(us[0]);
+  if (us.length > 1 && ultimo && us.find((u) => u.id === ultimo) && local.ler("lembrar", true) === "sempre") return entrar(us.find((u) => u.id === ultimo));
+  return telaPerfis();
+}
+
+// pasta de entrada: a IA solta arquivos, o Summa importa sozinho
+setInterval(async () => {
+  if (!S.estado?.pasta || S.tela === "sessao") return;
+  try {
+    const r = await api("processar_entrada");
+    for (const x of r) {
+      if (x.ok) toast(`Importado: ${x.arquivo} — ${x.resultado.questoes_novas} questões novas, ${x.resultado.questoes_atualizadas} atualizadas${x.resultado.correcoes ? ", correção registrada" : ""}`);
+      else toast(`Recusado: ${x.arquivo} — ${x.resultado}`, "erro");
+    }
+    if (r.length) { await recarregarEstado(); S.painel = null; }
+  } catch { /* silencioso */ }
+}, 5000);
+
+// atalhos globais
+document.addEventListener("keydown", (e) => {
+  if (e.key === "F11") { e.preventDefault(); nativo.telaCheia(); }
+});
+
+iniciar();

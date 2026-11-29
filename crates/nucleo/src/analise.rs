@@ -376,7 +376,11 @@ fn plano_do_dia(
         let nomes: Vec<String> = valor.iter().take(3).map(|v| v.nome.clone()).collect();
         tarefas.push(json!({"tipo": "fracos", "titulo": format!("Treino de pontos fracos: {n_fracos} questões"),
             "detalhe": nomes.join(" · "),
-            "porque": format!("São os assuntos onde estudar mais aumenta a chance de aprovação (o 1º vale +{:.1} ponto percentual por meio logit).", top.d_aprov * 100.0)}));
+            "porque": if top.d_aprov >= 0.0005 {
+                format!("São os assuntos onde estudar mais aumenta a chance de aprovação (o 1º vale +{:.1} ponto percentual por meio logit).", top.d_aprov * 100.0)
+            } else {
+                format!("São os assuntos que mais somam nota esperada (+{:.2} ponto no 1º) e mais reduzem o risco de eliminação.", top.d_pontos)
+            }}));
     }
     if ineditas > 0 {
         tarefas.push(json!({"tipo": "avulsa", "titulo": format!("{n_avulsas} questões ranqueadas"),

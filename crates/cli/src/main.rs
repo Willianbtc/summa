@@ -31,6 +31,7 @@ USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUM
   buscar [--concurso X] [--texto T] [--taxon T] [--limite N]
   questao <id>                           questão com gabarito (cuidado: revela a resposta)
   backup                                 cópia do banco em backups/
+  servir [--porta 8790] [--ui app/ui]    servidor local das telas (desenvolvimento e testes no navegador)
 "#;
 
 struct Args {
@@ -221,6 +222,12 @@ fn rodar() -> Result<()> {
             imprimir(&b.buscar(&f)?);
         }
         "questao" => imprimir(&b.questao_tela(a.pos.get(1).ok_or_else(|| anyhow!("uso: summa questao <id>"))?, true)?),
+        "servir" => {
+            drop(b);
+            let porta: u16 = a.opts.get("porta").and_then(|x| x.parse().ok()).unwrap_or(8790);
+            let ui = PathBuf::from(a.opts.get("ui").cloned().unwrap_or_else(|| "app/ui".into()));
+            servir(&dir, &ui, porta)?;
+        }
         "backup" => {
             drop(b);
             match pasta::backup_diario(&dir)? {
@@ -229,6 +236,71 @@ fn rodar() -> Result<()> {
             }
         }
         outro => bail!("comando '{outro}' desconhecido. Veja: summa ajuda"),
+    }
+    Ok(())
+}
+
+/// Servidor HTTP mínimo (só 127.0.0.1): arquivos de `ui/` + POST /api {acao, args}.
+/// Serve para testar as telas no navegador com o mesmo núcleo do app.
+fn servir(dir: &std::path::Path, ui: &std::path::Path, porta: u16) -> Result<()> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    std::env::set_var("SUMMA_PASTA", dir);
+    let mut estado = summa_nucleo::api::Estado::iniciar();
+    let l = std::net::TcpListener::bind(("127.0.0.1", porta))?;
+    eprintln!("Summa em http://127.0.0.1:{porta}  (pasta {})", dir.display());
+    for conn in l.incoming() {
+        let Ok(mut c) = conn else { continue };
+        let mut r = BufReader::new(c.try_clone()?);
+        let mut linha = String::new();
+        if r.read_line(&mut linha).is_err() {
+            continue;
+        }
+        let partes: Vec<&str> = linha.split_whitespace().collect();
+        if partes.len() < 2 {
+            continue;
+        }
+        let (metodo, caminho) = (partes[0].to_string(), partes[1].split('?').next().unwrap_or("/").to_string());
+        let mut tam = 0usize;
+        loop {
+            let mut h = String::new();
+            if r.read_line(&mut h).is_err() || h.trim().is_empty() {
+                break;
+            }
+            if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                tam = v.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut corpo = vec![0u8; tam];
+        let _ = r.read_exact(&mut corpo);
+        let (status, tipo, saida): (&str, &str, Vec<u8>) = if metodo == "POST" && caminho == "/api" {
+            let v: Value = serde_json::from_slice(&corpo).unwrap_or(Value::Null);
+            let acao = v["acao"].as_str().unwrap_or("").to_string();
+            let res = summa_nucleo::api::despachar(&mut estado, &acao, &v["args"]);
+            let j = match res {
+                Ok(x) => json!({"ok": x}),
+                Err(e) => json!({"erro": format!("{e:#}")}),
+            };
+            ("200 OK", "application/json; charset=utf-8", j.to_string().into_bytes())
+        } else {
+            let rel = if caminho == "/" { "index.html".to_string() } else { caminho.trim_start_matches('/').to_string() };
+            let p = ui.join(&rel);
+            if rel.contains("..") || !p.is_file() {
+                ("404 Not Found", "text/plain", b"nao encontrado".to_vec())
+            } else {
+                let tipo = match p.extension().and_then(|x| x.to_str()).unwrap_or("") {
+                    "html" => "text/html; charset=utf-8",
+                    "css" => "text/css; charset=utf-8",
+                    "js" => "text/javascript; charset=utf-8",
+                    "svg" => "image/svg+xml",
+                    "png" => "image/png",
+                    "ico" => "image/x-icon",
+                    _ => "application/octet-stream",
+                };
+                ("200 OK", tipo, std::fs::read(&p).unwrap_or_default())
+            }
+        };
+        let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: {tipo}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", saida.len());
+        let _ = c.write_all(&saida);
     }
     Ok(())
 }

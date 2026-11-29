@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 656 200" width="656" height="200">
+  <title>Summa — logo horizontal</title>
+  <defs>
+    <linearGradient id="ouro" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F6D27A"/><stop offset=".55" stop-color="#D9A441"/><stop offset="1" stop-color="#A8741F"/>
+    </linearGradient>
+    <linearGradient id="aco" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9C5BC"/>
+    </linearGradient>
+    <radialGradient id="fundo" cx=".3" cy=".2" r="1">
+      <stop offset="0" stop-color="#1D2026"/><stop offset=".6" stop-color="#101216"/><stop offset="1" stop-color="#08090B"/>
+    </radialGradient>
+  </defs>
+  
+  <g transform="translate(40 24) scale(.5) translate(-120 -104)">
+    <path d="M120 104 H392 L372 160 H209 L305 256 L209 352 H372 L392 408 H120 V362 L226 256 L120 150 Z" fill="url(#aco)"/>
+    <path d="M362 222 L396 256 L362 290 L328 256 Z" fill="url(#ouro)"/>
+  </g>
+    <path transform="translate(222.00 44) scale(0.78)" d="M64 7.5 H18 Q7.5 7.5 7.5 18 V40 Q7.5 50 18 50 H46 Q56.5 50 56.5 60 V82 Q56.5 92.5 46 92.5 H0" fill="none" stroke="#F2EFE8" stroke-width="15" stroke-miterlimit="10"/>
+  <path transform="translate(300.00 44) scale(0.78)" d="M7.5 0 V82 Q7.5 92.5 18 92.5 H46 Q56.5 92.5 56.5 82 V0" fill="none" stroke="#F2EFE8" stroke-width="15" stroke-miterlimit="10"/>
+  <path transform="translate(378.00 44) scale(0.78)" d="M7.5 100 V7.5 L40 55 L72.5 7.5 V100" fill="none" stroke="#F2EFE8" stroke-width="15" stroke-miterlimit="10"/>
+  <path transform="translate(468.48 44) scale(0.78)" d="M7.5 100 V7.5 L40 55 L72.5 7.5 V100" fill="none" stroke="#F2EFE8" stroke-width="15" stroke-miterlimit="10"/>
+  <path transform="translate(558.96 44) scale(0.78)" d="M7.5 100 V18 Q7.5 7.5 18 7.5 H46 Q56.5 7.5 56.5 18 V100 M7.5 58 H56.5" fill="none" stroke="#F2EFE8" stroke-width="15" stroke-miterlimit="10"/>
+  <text x="223" y="164" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="15.5" letter-spacing="5.1" fill="#8E939C">CONCURSO PÚBLICO · NOTA MÁXIMA</text>
+</svg>

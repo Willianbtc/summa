@@ -1,0 +1,82 @@
+// RESULTADO de uma sessão: nota pela regra da banca, rating antes/depois, desempenho e correção.
+import { api, h, icone, num, pct, sinal, duracao, dataHora, erro } from "../lib/base.js";
+import { emblema, CORES_FAIXA } from "../lib/graficos.js";
+import { S, ir } from "../app.js";
+import { iniciarSessao } from "./jogar.js";
+
+export async function render(el, params) {
+  const s = params.dados || (await api("sessao", { sessao: params.sessao }));
+  const itens = s.itens || [];
+  const obj = itens.filter((q) => q.tipo === "me" || q.tipo === "ce");
+  const certas = obj.filter((q) => q.resposta?.y === 1).length;
+  const erradas = obj.filter((q) => q.resposta?.marcada && q.resposta?.y === 0).length;
+  const brancas = obj.length - certas - erradas;
+  const tempo = itens.reduce((t, q) => t + (q.resposta?.ms || 0), 0);
+  const n = s.nota;
+  let ratingNovo = null;
+  try { if (s.concurso) ratingNovo = await api("rating", { usuario: S.usuario.id, concurso: s.concurso }); } catch {}
+  const delta = s.rating_depois != null && s.rating_antes != null ? s.rating_depois - s.rating_antes : null;
+
+  const topo = h("div.grade.g3",
+    h("div.card",
+      h("h3", n ? "Nota (regra da banca)" : "Resultado"),
+      n ? h("div", h("div.linha", { style: { alignItems: "baseline", gap: "10px" } }, h("div.kpi.num", num(n.final_ ?? n.pontos, 2)), h("span.mudo", "de " + num(n.max, 0))),
+        h("div", { style: { marginTop: "6px", fontWeight: 600, color: n.aprovado ? "var(--certo)" : "var(--errado)" } }, n.aprovado ? (n.pendente ? "Habilitado na objetiva (redação pendente)" : "Habilitado") : "Eliminado"),
+        (n.motivos || []).map((m) => h("div.mudo", { style: { fontSize: "12.5px" } }, "· " + m)))
+        : h("div.kpi.num", `${certas}/${obj.length}`),
+      h("div.linha", { style: { marginTop: "12px", gap: "14px" } },
+        h("span.certo.num", `✓ ${certas}`), h("span.errado.num", `✗ ${erradas}`), h("span.mudo.num", `○ ${brancas} em branco`), h("span.mudo.num", `⏱ ${duracao(tempo)}`))),
+    h("div.card",
+      h("h3", "Rating"),
+      ratingNovo ? h("div.linha", { style: { gap: "16px" } }, emblema(ratingNovo.faixa.nivel, 84, ratingNovo.provisorio),
+        h("div", h("div.kpi.m.num", num(ratingNovo.r)), delta != null ? h("div.delta.num." + (delta >= 0 ? "pos" : "neg"), sinal(delta) + " nesta sessão") : null,
+          h("div", { style: { color: CORES_FAIXA[ratingNovo.faixa.nivel], fontWeight: 600 } }, ratingNovo.faixa.rotulo))) : h("div.mudo", "—"),
+      s.desempenho != null ? h("div.mudo", { style: { marginTop: "10px", fontSize: "12.5px" } }, `Rating de desempenho só desta partida: `, h("b.num", { style: { color: "var(--texto)" } }, num(s.desempenho))) : null),
+    h("div.card",
+      h("h3", "Próximo passo"),
+      h("div.col",
+        erradas + brancas > 0 ? h("button.btn.prim", { on: { click: () => criarRevisao() } }, icone("revisao"), `Treinar as ${erradas + brancas} que errou`) : null,
+        h("button.btn", { on: { click: () => ir("painel") } }, icone("painel"), "Voltar ao painel"),
+        h("button.btn.fantasma", { on: { click: () => ir("jogar") } }, icone("jogar"), "Jogar de novo")),
+      h("div.mudo", { style: { fontSize: "12px", marginTop: "10px" } }, "As erradas já entraram na revisão FSRS: voltam no momento certo.")));
+
+  async function criarRevisao() {
+    const ids = obj.filter((q) => q.resposta?.y !== 1).map((q) => q.id);
+    try {
+      const c = await api("criar_caderno", { usuario: S.usuario.id, nome: `Erros — sessão ${s.id} (${dataHora(s.inicio)})`, ids });
+      iniciarSessao({ modo: "caderno", caderno: c.id, concurso: s.concurso });
+    } catch (e) { erro(e); }
+  }
+
+  const discs = n ? Object.entries(n.por_disc || {}) : [];
+  const nomeDisc = Object.fromEntries(itens.filter((q) => q.disciplina).map((q) => [q.disciplina, q.disciplina_nome || q.disciplina]));
+  const tabelaDisc = discs.length ? h("div.card", { style: { marginTop: "16px" } },
+    h("h3", "Por disciplina"),
+    h("table.tabela", h("tr", h("th", "Disciplina"), h("th", "Pontos"), h("th", "Acertos"), h("th", "Erros"), h("th", "Branco"), h("th", "Aproveitamento")),
+      discs.map(([d, x]) => h("tr", h("td", nomeDisc[d] || d), h("td.num", `${num(x.pontos, 1)} / ${num(x.max)}`), h("td.num.certo", x.acertos), h("td.num.errado", x.erros), h("td.num.mudo", x.brancos),
+        h("td", { style: { width: "28%" } }, h("div.barra", h("i", { style: { width: pct(Math.max(0, x.pontos) / Math.max(1, x.max)).replace(",", "."), background: "var(--ouro)" } })))))),
+    (n.blocos || []).length ? h("div.linha", { style: { marginTop: "10px", flexWrap: "wrap" } }, n.blocos.map((b) => h("span.chip." + (b.ok ? "certo" : "errado"), `${b.nome}: ${num(b.pontos, 1)} (mín. ${num(b.minimo, 1)})`))) : null) : null;
+
+  const lista = h("div.card", { style: { marginTop: "16px" } },
+    h("h3", "Correção questão a questão"),
+    h("table.tabela", h("tr", h("th", "#"), h("th", "Assunto"), h("th", "Sua"), h("th", "Gabarito"), h("th", "Tempo"), h("th", "")),
+      itens.map((q, i) => h("tr.clicavel", { on: { click: () => verQuestao(q) } },
+        h("td.num", i + 1),
+        h("td", q.assunto_nome || q.taxon_caminho?.slice(-1)[0] || "—"),
+        h("td.num", { style: { color: q.resposta?.y === 1 ? "var(--certo)" : q.resposta?.marcada ? "var(--errado)" : "var(--mudo)" } }, q.tipo === "disc" || q.tipo === "red" ? "texto" : q.resposta?.marcada || "—"),
+        h("td.num", q.correta || "—"),
+        h("td.num.mudo", q.resposta?.ms ? duracao(q.resposta.ms) : "—"),
+        h("td", q.resposta?.certeza === 0 ? h("span.chip", "chute") : null)))));
+
+  function verQuestao(q) {
+    import("../lib/base.js").then(({ modal, texto }) => {
+      modal([h("div.mudo", { style: { fontSize: "12px" } }, [q.banca, q.ano, q.disciplina_nome].filter(Boolean).join(" · ")),
+        q.texto?.conteudo ? h("details", h("summary.mudo", "Texto-base"), h("div.texto-base", { style: { maxHeight: "260px", position: "static" } }, texto(q.texto.conteudo, { numerar: true }))) : null,
+        h("div.enunciado", { style: { marginTop: "10px" } }, texto(q.enunciado)),
+        q.alternativas ? h("div.alts", Object.entries(q.alternativas).map(([L, t]) => h("div.alt.trava" + (L === q.correta ? ".certa" : L === q.resposta?.marcada ? ".errada" : ""), h("span.letra", L), h("span", texto(t))))) : null,
+        q.comentario ? h("div.feedback", h("div.comentario", q.comentario), q.base ? h("div.mudo", { style: { fontSize: "12px" } }, "Base: " + q.base) : null) : null]);
+    });
+  }
+
+  el.append(topo, tabelaDisc, lista);
+}
