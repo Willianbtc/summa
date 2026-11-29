@@ -266,3 +266,7 @@ label.campo { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px
   .heroi > :last-child { grid-column: span 2; }
   .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* aviso de versão nova (atualização automática pelo GitHub) */
+.atualizacao { position: fixed; right: 20px; top: 72px; z-index: 60; width: min(380px, calc(100vw - 40px)); display: flex; flex-direction: column; gap: 10px; background: var(--painel-3); border: 1px solid var(--borda-2); border-left: 3px solid var(--ouro); border-radius: var(--raio-p); padding: 14px 16px; box-shadow: var(--sombra); animation: entra .2s ease-out; }
+.atualizacao span, .atualizacao p { color: var(--texto-2); font-size: 13px; margin: 0; white-space: pre-line; }

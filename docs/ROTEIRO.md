@@ -19,6 +19,8 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (29/11) Tela **Aulas**: lista os HTML de `aulas/` (feitos pela IA) e abre no navegador padrão. Falta: abrir numa janela do próprio app.
 - [ ] Simulado: pausa explícita, folha de respostas (marcar no fim), alerta de ritmo por bloco.
 - [ ] Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
+- [x] (29/11) Importar os pacotes baixados do site Órbita (taxonomia + imagens embutidas no mesmo .json).
+- [x] (29/11) **Atualização automática** do app (plugin updater do Tauri lendo o GitHub Releases, instalador assinado). Receita: `docs/PUBLICAR-VERSAO.md`.
 - [ ] Exportar/importar os dados de um usuário (levar para outro PC).
 - [ ] PIN opcional por usuário (privacidade entre quem divide o computador).
 

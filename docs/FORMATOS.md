@@ -63,6 +63,12 @@ Regras gerais:
 `provas` cria simulados fixos (a ordem da lista é a numeração). Também é aceito o formato de
 caderno do site Órbita (`{"id", "concurso", "tipo": "prova"|"banco", "questoes": [...]}`).
 
+Dois tipos auxiliares, usados nos pacotes que o site Órbita oferece para baixar (uma lista
+`[taxonomia, spec, midias, cadernos...]` num arquivo só):
+- `{"summa": 1, "tipo": "taxonomia", "nos": [{"id", "pai", "nome", "nivel"}]}`: árvore canônica de assuntos.
+- `{"summa": 1, "tipo": "midias", "arquivos": {"midia/<pasta>/<arquivo>.png": "<base64>"}}`: imagens
+  embutidas, gravadas na pasta do atleta. Só caminhos dentro de `midia/` e só png, jpg, gif ou webp.
+
 ## 2. Spec de concurso (o edital como dado)
 
 Um arquivo com `id` e `disciplinas` (e sem `questoes`). Modelo completo: qualquer arquivo em

@@ -18,7 +18,11 @@ agendar, gerar questões, corrigir discursivas e dar aula.
 - **Foco**: pomodoro, respiração (suspiro cíclico, quadrada, 4-7-8), meditação, tela cheia.
 - **Local e privado**: tudo num SQLite na sua pasta, com backup diário. Vários usuários no mesmo computador.
 
-## Começar
+## Baixar
+- **Programa (Windows 10 e 11):** o instalador `Summa_x.y.z_x64-setup.exe` está em [Releases](https://github.com/Willianbtc/summa/releases/latest). Para saber das versões novas, use *Watch → Custom → Releases* aqui no GitHub.
+- **Questões:** pacotes prontos (provas oficiais e questões inéditas) na página de [simulados do site Órbita](https://wmec.willian300801.workers.dev/simulados.html#summa). No Summa: *IA e pasta → Importar arquivo .json*.
+
+## Começar (código)
 ```powershell
 cargo run --release -p summa-app          # o app
 cargo run --release -p summa-cli -- ajuda # a linha de comando

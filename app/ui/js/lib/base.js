@@ -32,6 +32,15 @@ export const nativo = {
   async abrir(caminho) {
     if (T) return T.core.invoke("abrir_no_explorer", { caminho });
   },
+  /** Versão nova no GitHub? {versao, atual, notas} ou null (fora do app: sempre null). */
+  async verificarAtualizacao() {
+    if (T) return T.core.invoke("verificar_atualizacao");
+    return null;
+  },
+  /** Baixa, confere a assinatura, instala e reabre o app. */
+  async instalarAtualizacao() {
+    if (T) return T.core.invoke("instalar_atualizacao");
+  },
 };
 
 /** h("div.classe#id", {atributos, on: {click}}, ...filhos) */

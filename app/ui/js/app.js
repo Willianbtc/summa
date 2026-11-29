@@ -174,6 +174,25 @@ setInterval(async () => {
   } catch { /* silencioso */ }
 }, 5000);
 
+// atualização automática: 8 s depois de abrir, pergunta ao GitHub se há versão nova (só no app)
+async function verificarAtualizacao() {
+  if (!nativo.temApp) return;
+  let a;
+  try { a = await nativo.verificarAtualizacao(); } catch { return; } // sem internet: silencioso
+  if (!a || document.querySelector(".atualizacao")) return;
+  const botao = h("button.btn.prim", { on: { click: async () => {
+    botao.disabled = true;
+    botao.textContent = "Baixando…";
+    try { await nativo.instalarAtualizacao(); } catch (x) { botao.disabled = false; botao.textContent = "Tentar de novo"; erro(x); }
+  } } }, "Atualizar e reabrir");
+  const caixa = h("div.atualizacao",
+    h("div", h("b", `Summa ${a.versao} disponível`), h("span", ` (você usa a ${a.atual})`)),
+    a.notas ? h("p", String(a.notas).slice(0, 280)) : null,
+    h("div.linha", botao, h("button.btn.fantasma", { on: { click: () => caixa.remove() } }, "Depois")));
+  document.body.append(caixa);
+}
+setTimeout(verificarAtualizacao, 8000);
+
 // atalhos globais
 document.addEventListener("keydown", (e) => {
   if (e.key === "F11") { e.preventDefault(); nativo.telaCheia(); }

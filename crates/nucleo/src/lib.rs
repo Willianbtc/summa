@@ -156,4 +156,38 @@ mod testes {
         assert_eq!(r.questoes_novas, 0);
         assert_eq!(r.erros.len(), 1);
     }
+
+    #[test]
+    fn pacote_do_orbita_com_taxonomia_e_imagens() {
+        let dir = std::env::temp_dir().join(format!("summa-teste-midias-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut b = Banco::em_memoria().unwrap();
+        b.pasta = dir.clone();
+        let png = api::base64(&[137, 80, 78, 71, 13, 10, 26, 10]);
+        let r = b
+            .importar_valor(
+                &json!([
+                    {"summa": 1, "tipo": "taxonomia", "nos": [{"id": "lp", "pai": null, "nome": "Português", "nivel": 0}, {"id": "lp.crase", "pai": "lp", "nome": "Crase", "nivel": 1}]},
+                    {"summa": 1, "tipo": "midias", "arquivos": {
+                        "midia/orbita/x/a.png": png,
+                        "midia/../fora.png": png,
+                        "C:/fora.png": png,
+                        "midia/orbita/x/script.exe": png
+                    }},
+                    {"summa": 1, "tipo": "pacote", "id": "p", "questoes": [{"id": "q1", "enunciado": "[[img:midia/orbita/x/a.png]]\nE?", "alternativas": {"A": "1", "B": "2"}, "correta": "A", "taxon": "lp.crase", "origem": "oficial"}]}
+                ]),
+                "lista",
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap();
+        assert_eq!(r.taxon, 2);
+        assert_eq!(r.midias, 1, "só a imagem dentro de midia/ entra");
+        assert_eq!(r.erros.len(), 3, "caminhos perigosos recusados");
+        assert_eq!(r.questoes_novas, 1);
+        assert_eq!(std::fs::read(dir.join("midia/orbita/x/a.png")).unwrap()[..4], [137, 80, 78, 71]);
+        assert!(!dir.join("fora.png").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

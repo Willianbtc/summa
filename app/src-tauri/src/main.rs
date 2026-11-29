@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use summa_nucleo::api::{despachar, Estado};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::UpdaterExt;
 
 struct App(Mutex<Estado>);
 
@@ -61,9 +62,30 @@ fn abrir_no_explorer(caminho: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Atualização automática: o app lê `latest.json` da última versão no GitHub (Releases).
+/// O instalador novo só é aceito com a assinatura da chave do projeto (pubkey no tauri.conf.json).
+#[tauri::command]
+async fn verificar_atualizacao(app: tauri::AppHandle) -> Result<Option<Value>, String> {
+    let atualizador = app.updater().map_err(|e| e.to_string())?;
+    match atualizador.check().await.map_err(|e| e.to_string())? {
+        Some(a) => Ok(Some(serde_json::json!({"versao": a.version, "atual": a.current_version, "notas": a.body}))),
+        None => Ok(None),
+    }
+}
+
+/// Baixa, confere a assinatura, instala (instalador do Windows em modo rápido) e reabre o app.
+#[tauri::command]
+async fn instalar_atualizacao(app: tauri::AppHandle) -> Result<(), String> {
+    let atualizador = app.updater().map_err(|e| e.to_string())?;
+    let Some(a) = atualizador.check().await.map_err(|e| e.to_string())? else { return Ok(()) };
+    a.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    app.restart()
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let estado = Estado::iniciar();
             if let Some(b) = &estado.banco {
@@ -72,7 +94,7 @@ fn main() {
             app.manage(App(Mutex::new(estado)));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![summa, escolher_pasta, escolher_arquivo, tela_cheia, abrir_no_explorer])
+        .invoke_handler(tauri::generate_handler![summa, escolher_pasta, escolher_arquivo, tela_cheia, abrir_no_explorer, verificar_atualizacao, instalar_atualizacao])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Summa");
 }

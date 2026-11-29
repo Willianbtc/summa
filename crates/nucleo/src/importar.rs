@@ -45,8 +45,8 @@ impl Relatorio {
     }
     pub fn resumo(&self) -> String {
         format!(
-            "{} questões novas, {} atualizadas, {} textos, {} provas, {} concursos, {} correções, {} erros",
-            self.questoes_novas, self.questoes_atualizadas, self.textos, self.provas, self.concursos, self.correcoes, self.erros.len()
+            "{} questões novas, {} atualizadas, {} textos, {} provas, {} concursos, {} correções, {} imagens, {} erros",
+            self.questoes_novas, self.questoes_atualizadas, self.textos, self.provas, self.concursos, self.correcoes, self.midias, self.erros.len()
         )
     }
 }
@@ -152,6 +152,11 @@ impl Banco {
         if v.get("summa_correcao").is_some() {
             return self.importar_correcao(v);
         }
+        match v.get("tipo").and_then(|x| x.as_str()) {
+            Some("taxonomia") if v.get("nos").is_some() => return self.importar_taxonomia(v),
+            Some("midias") if v.get("arquivos").is_some() => return self.importar_midias(v),
+            _ => {}
+        }
         if v.get("disciplinas").is_some() && v.get("questoes").is_none() {
             return self.importar_spec(v);
         }
@@ -159,6 +164,62 @@ impl Banco {
             return self.importar_pacote(v, nome, enr, textos_enr);
         }
         bail!("formato não reconhecido (esperado: pacote de questões, spec de concurso ou correção)")
+    }
+
+    /// Taxonomia canônica `{"summa": 1, "tipo": "taxonomia", "nos": [{"id", "pai", "nome", "nivel"}]}`
+    /// (vem nos pacotes baixados do site Órbita).
+    pub fn importar_taxonomia(&mut self, v: &Value) -> Result<Relatorio> {
+        let mut rel = Relatorio::default();
+        let Some(Value::Array(nos)) = v.get("nos") else { bail!("taxonomia sem 'nos'") };
+        let tx = self.c.transaction()?;
+        for n in nos {
+            let Some(id) = s(n, "id").filter(|x| id_valido(x)) else { continue };
+            tx.execute(
+                "INSERT OR REPLACE INTO taxon (id, pai, nome, nivel) VALUES (?1, ?2, ?3, ?4)",
+                params![id, s(n, "pai"), s(n, "nome").unwrap_or_default(), n.get("nivel").and_then(|x| x.as_i64()).unwrap_or(0)],
+            )?;
+            rel.taxon += 1;
+        }
+        tx.commit()?;
+        self.limpar_cache();
+        Ok(rel)
+    }
+
+    /// Imagens embutidas `{"summa": 1, "tipo": "midias", "arquivos": {"midia/<pasta>/<arq>.png": "<base64>"}}`:
+    /// gravadas na pasta do atleta, só dentro de `midia/` e só imagens.
+    pub fn importar_midias(&mut self, v: &Value) -> Result<Relatorio> {
+        let mut rel = Relatorio::default();
+        let Some(Value::Object(arqs)) = v.get("arquivos") else { bail!("midias sem 'arquivos'") };
+        for (caminho, dados) in arqs {
+            let ok_caminho = caminho.starts_with("midia/")
+                && !caminho.contains("..")
+                && !caminho.contains('\\')
+                && !caminho.contains(':')
+                && caminho.split('/').all(|p| !p.is_empty())
+                && matches!(
+                    caminho.rsplit('.').next().map(|e| e.to_lowercase()).as_deref(),
+                    Some("png" | "jpg" | "jpeg" | "gif" | "webp")
+                );
+            if !ok_caminho {
+                rel.erros.push(format!("imagem recusada (caminho inválido): {caminho}"));
+                continue;
+            }
+            let Some(b64) = dados.as_str() else { continue };
+            let bytes = match crate::api::de_base64(b64) {
+                Ok(b) => b,
+                Err(e) => {
+                    rel.erros.push(format!("{caminho}: {e}"));
+                    continue;
+                }
+            };
+            let destino = self.pasta.join(caminho);
+            if let Some(dir) = destino.parent() {
+                fs::create_dir_all(dir)?;
+            }
+            fs::write(&destino, bytes)?;
+            rel.midias += 1;
+        }
+        Ok(rel)
     }
 
     pub fn importar_spec(&mut self, v: &Value) -> Result<Relatorio> {
