@@ -29,6 +29,7 @@ summa importar <arquivo.json>                importa na hora (ou solte em entrad
 summa validar <arquivo.json>                 confere sem importar
 summa esquema                                exemplo de pacote de questões
 summa prompt-estudo <questao> [--usuario 1]  aula de engenharia reversa de uma questão
+summa reportes                               questões que o atleta reportou: confira, corrija e reimporte o MESMO id (volta ao jogo)
 ```
 
 ## Habilidades

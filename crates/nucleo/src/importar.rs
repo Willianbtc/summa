@@ -269,7 +269,7 @@ impl Banco {
                         origem=excluded.origem, autor=excluded.autor, banca=excluded.banca, ano=excluded.ano, orgao=excluded.orgao,
                         cargo=excluded.cargo, prova=excluded.prova, dificuldade=excluded.dificuldade, b0=excluded.b0,
                         anulada=excluded.anulada, desatualizada=excluded.desatualizada, hash=excluded.hash, dup_de=excluded.dup_de,
-                        pacote=excluded.pacote, extra=excluded.extra",
+                        pacote=excluded.pacote, extra=excluded.extra, suspensa=0",
                     params![
                         id,
                         concurso,
@@ -302,6 +302,8 @@ impl Banco {
                     ],
                 )?;
                 if existe {
+                    // questão corrigida e reimportada: reportes abertos ficam resolvidos
+                    tx.execute("UPDATE reportes SET estado = 'resolvido' WHERE questao = ?1 AND estado = 'aberto'", [&id])?;
                     rel.questoes_atualizadas += 1;
                 } else {
                     rel.questoes_novas += 1;

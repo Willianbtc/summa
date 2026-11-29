@@ -31,6 +31,7 @@ USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUM
   prompt-correcao <resposta>             prompt de correção de discursiva/redação
   buscar [--concurso X] [--texto T] [--taxon T] [--limite N]
   questao <id>                           questão com gabarito (cuidado: revela a resposta)
+  reportes [--todos]                     questões reportadas pelo atleta (corrija e reimporte o mesmo id)
   backup                                 cópia do banco em backups/
   servir [--porta 8790] [--ui app/ui]    servidor local das telas (desenvolvimento e testes no navegador)
 "#;
@@ -229,6 +230,7 @@ fn rodar() -> Result<()> {
             };
             imprimir(&b.buscar(&f)?);
         }
+        "reportes" => imprimir(&json!(b.listar_reportes(!a.opts.contains_key("todos"))?)),
         "questao" => imprimir(&b.questao_tela(a.pos.get(1).ok_or_else(|| anyhow!("uso: summa questao <id>"))?, true)?),
         "servir" => {
             drop(b);

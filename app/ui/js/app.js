@@ -17,6 +17,7 @@ const TELAS = {
   banco: { nome: "Banco de questões", icone: "banco", mod: () => import("./telas/banco.js") },
   ranqueado: { nome: "Ranqueado", icone: "ranqueado", mod: () => import("./telas/ranqueado.js") },
   historico: { nome: "Histórico", icone: "prova", mod: () => import("./telas/historico.js") },
+  aulas: { nome: "Aulas", icone: "livro", mod: () => import("./telas/aulas.js") },
   foco: { nome: "Foco", icone: "foco", mod: () => import("./telas/foco.js") },
   ia: { nome: "IA e pasta", icone: "ia", mod: () => import("./telas/ia.js") },
   config: { nome: "Configurações", icone: "config", mod: () => import("./telas/config.js") },

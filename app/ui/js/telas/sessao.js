@@ -191,7 +191,8 @@ export async function render(el, params) {
     box.append(h("div.acoes-q",
       h("button.btn.prim", { on: { click: () => proxima() } }, s.modo === "avulsa" ? "Próxima questão" : idx < s.itens.length - 1 ? "Próxima" : "Concluir", h("span.tecla", "→")),
       h("button.btn", { on: { click: () => estudar(q) } }, icone("ia"), "Engenharia reversa com a IA"),
-      h("button.btn.fantasma.peq", { on: { click: () => adicionarCaderno(q) } }, icone("caderno"), "Caderno")));
+      h("button.btn.fantasma.peq", { on: { click: () => adicionarCaderno(q) } }, icone("caderno"), "Caderno"),
+      h("button.btn.fantasma.peq", { on: { click: () => reportar(q) } }, "Reportar")));
     return box;
   }
 
@@ -242,6 +243,23 @@ export async function render(el, params) {
     const m = modal([h("h2", "Adicionar ao caderno"),
       cads.length ? h("div.col", cads.map((c) => h("button.btn", { on: { click: async () => { await api("adicionar_caderno", { caderno: c.id, questao: q.id }); toast("Adicionada a " + c.nome); m.fechar(); } } }, c.nome, h("span.mudo.num", `${c.questoes}`)))) : null,
       h("div.linha", { style: { marginTop: "12px" } }, nome, h("button.btn.prim", { on: { click: async () => { if (!nome.value.trim()) return; await api("criar_caderno", { usuario: S.usuario.id, nome: nome.value.trim(), ids: [q.id] }); toast("Caderno criado"); m.fechar(); } } }, "Criar"))]);
+  }
+
+  function reportar(q) {
+    const motivos = [["gabarito", "Gabarito errado"], ["desatualizada", "Lei/edital mudou"], ["enunciado", "Enunciado com erro"], ["classificacao", "Assunto errado"], ["outro", "Outro"]];
+    let motivo = "gabarito";
+    const chips = h("div.linha", { style: { flexWrap: "wrap", gap: "6px" } });
+    const desenhaChips = () => { chips.replaceChildren(...motivos.map(([k, t]) => h("span.chip.clicavel" + (k === motivo ? ".sel" : ""), { on: { click: () => { motivo = k; desenhaChips(); } } }, t))); };
+    desenhaChips();
+    const txt = h("textarea", { rows: 3, placeholder: "O que está errado? (ex.: a correta é B porque o art. 37 diz…)" });
+    const susp = h("input", { type: "checkbox", checked: true });
+    const m = modal([h("h2", "Reportar questão"), h("p.mudo", { style: { fontSize: "12.5px" } }, q.id), chips, h("div", { style: { margin: "10px 0" } }, txt),
+      h("label.linha", { style: { fontSize: "13px", color: "var(--texto-2)" } }, susp, "Tirar do treino e do rating até a IA corrigir (o rating é recalculado sem ela)"),
+      h("div.linha", { style: { justifyContent: "flex-end", marginTop: "14px" } },
+        h("button.btn.fantasma", { on: { click: () => m.fechar() } }, "Cancelar"),
+        h("button.btn.prim", { on: { click: async () => {
+          try { await api("reportar", { usuario: S.usuario.id, questao: q.id, motivo, texto: txt.value.trim() || null, suspender: susp.checked }); toast("Reporte registrado. Peça à sua IA: \"corrija os reportes do Summa\" (summa reportes)."); m.fechar(); if (susp.checked) atualizarTopo(); } catch (e) { erro(e); }
+        } } }, "Reportar"))]);
   }
 
   async function proxima() {

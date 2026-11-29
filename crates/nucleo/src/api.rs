@@ -209,6 +209,13 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             Ok(json!({"caminho": format!("midia/coladas/{nome}")}))
         }
         "estatisticas" => e.b()?.estatisticas(),
+        "reportar" => {
+            let susp = a.get("suspender").and_then(|x| x.as_bool()).unwrap_or(false);
+            let id = e.b()?.reportar(i(a, "usuario")?, s(a, "questao")?, s(a, "motivo")?, so(a, "texto"), susp)?;
+            Ok(json!({"id": id}))
+        }
+        "reportes" => Ok(json!(e.b()?.listar_reportes(a.get("abertos").and_then(|x| x.as_bool()).unwrap_or(true))?)),
+        "aulas" => Ok(json!(e.b()?.listar_aulas()?)),
         outro => bail!("ação '{outro}' desconhecida"),
     }
 }

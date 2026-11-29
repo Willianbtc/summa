@@ -23,3 +23,5 @@ Uma linha de decisão + o porquê. Numeração permanente (nunca reaproveitar n�
 | D-017 | 29/11/2026 | Licença proposta: **AGPL-3.0-or-later** (pendente de confirmação do dono) | "presente para a humanidade": qualquer um pode modificar, mas ninguém pode fechar o código e vender (nem como serviço web). Alternativa se o dono preferir liberdade total: MIT |
 | D-018 | 29/11/2026 | Pasta `target` do Rust fora do vault (`C:\summa-ferramentas\alvo`, via `.cargo/config.toml` local) | caminho curto, não pesa no Obsidian |
 | D-019 | 29/11/2026 | Backups diários automáticos do banco (14 mais recentes) em `backups/` | proteção sem nuvem, coerente com a escolha do dono |
+| D-020 | 29/11/2026 | Reportar questão pode **suspender** na hora; reimportar o mesmo id tira a suspensão e resolve os reportes | questão de IA com gabarito errado não pode contaminar o rating; o conserto é da IA, o atleta só aponta |
+| D-021 | 29/11/2026 | `summa.exe` vai embutido no instalador e o app copia para a pasta do atleta; a CLI usa a pasta atual se houver `summa.db` | a IA do estudante trabalha na pasta dele sem configurar PATH |

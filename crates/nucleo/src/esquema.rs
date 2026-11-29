@@ -208,6 +208,20 @@ const MIGRACOES: &[&str] = &[
         resumo TEXT
     );
     "#,
+    // v2 — reportes de questão (gabarito errado, desatualizada, enunciado, classificação)
+    r#"
+    CREATE TABLE reportes (
+        id INTEGER PRIMARY KEY,
+        usuario INTEGER NOT NULL,
+        questao TEXT NOT NULL,
+        motivo TEXT NOT NULL,
+        texto TEXT,
+        suspendeu INTEGER NOT NULL DEFAULT 0,
+        estado TEXT NOT NULL DEFAULT 'aberto',
+        t INTEGER NOT NULL
+    );
+    CREATE INDEX reportes_estado ON reportes(estado, t);
+    "#,
 ];
 
 pub fn migrar(c: &Connection) -> Result<u32> {

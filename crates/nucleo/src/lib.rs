@@ -124,6 +124,25 @@ mod testes {
     }
 
     #[test]
+    fn reporte_suspende_e_reimportar_volta() {
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.reportar(u, "tc-q00", "gabarito", Some("a certa é B"), true).unwrap();
+        assert!(b.itens().unwrap()["tc-q00"].anulada, "suspensa sai do modelo");
+        assert_eq!(b.listar_reportes(true).unwrap().len(), 1);
+        b.importar_valor(
+            &json!({"summa": 1, "id": "fix", "concurso": "tc", "questoes": [{"id": "tc-q00", "disciplina": "lp", "assunto": "lp-a",
+                "enunciado": "Questão 0 corrigida", "alternativas": {"A": "a", "B": "b"}, "correta": "B", "comentario": "corrigida"}]}),
+            "fix",
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        assert!(!b.itens().unwrap()["tc-q00"].anulada, "reimportada volta ao jogo");
+        assert_eq!(b.listar_reportes(true).unwrap().len(), 0, "reporte resolvido");
+    }
+
+    #[test]
     fn valida_questao_ruim() {
         let mut b = Banco::em_memoria().unwrap();
         let r = b

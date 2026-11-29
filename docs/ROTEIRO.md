@@ -13,10 +13,10 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] Pasta do atleta com CLAUDE.md, FORMATOS.md e 5 habilidades (treinador, gerar questões, corrigir, aula, novo concurso).
 
 ## F1 — Uso diário sem atrito (próximo)
-- [ ] Instalador NSIS + atalho no menu Iniciar; `summa.exe` no PATH do usuário (opção do instalador).
-- [ ] **Reportar questão** (gabarito errado, desatualizada, enunciado) → anular/suspender e replay do rating sem ela.
+- [x] (29/11) Instalador NSIS (3,6 MB) + atalho no menu Iniciar; `summa.exe` embutido e copiado para a pasta do atleta (a IA roda `./summa.exe`, sem mexer no PATH).
+- [x] (29/11) **Reportar questão** (5 motivos) com opção de suspender: sai do treino e do rating (replay); `summa reportes` para a IA; reimportar o mesmo id resolve e devolve ao jogo.
 - [ ] **Editor de questão** no app: criar/editar com colar imagem (Ctrl+V → `midia/coladas/`, a API `salvar_midia` já existe), discursiva com rubrica e espelho.
-- [ ] Tela **Aulas**: lista os HTML de `aulas/` (feitos pela IA) e abre numa janela do próprio app.
+- [x] (29/11) Tela **Aulas**: lista os HTML de `aulas/` (feitos pela IA) e abre no navegador padrão. Falta: abrir numa janela do próprio app.
 - [ ] Simulado: pausa explícita, folha de respostas (marcar no fim), alerta de ritmo por bloco.
 - [ ] Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
 - [ ] Exportar/importar os dados de um usuário (levar para outro PC).

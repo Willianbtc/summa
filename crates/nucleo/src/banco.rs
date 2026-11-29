@@ -576,6 +576,54 @@ impl Banco {
         Ok(())
     }
 
+    // ------------------------------------------------------------------ reportes
+    /// Reporta uma questão. Com `suspender`, ela sai do treino e do rating (replay) até ser
+    /// corrigida e reimportada (a IA lê os reportes com `summa reportes`).
+    pub fn reportar(&self, usuario: i64, questao: &str, motivo: &str, texto: Option<&str>, suspender: bool) -> Result<i64> {
+        self.c.execute(
+            "INSERT INTO reportes (usuario, questao, motivo, texto, suspendeu, t) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![usuario, questao, motivo, texto, suspender as i32, agora()],
+        )?;
+        if suspender {
+            self.c.execute("UPDATE questoes SET suspensa = 1 WHERE id = ?1", [questao])?;
+            self.limpar_cache();
+        }
+        Ok(self.c.last_insert_rowid())
+    }
+
+    pub fn listar_reportes(&self, so_abertos: bool) -> Result<Vec<Value>> {
+        let mut st = self.c.prepare(
+            "SELECT r.id, r.usuario, r.questao, r.motivo, r.texto, r.suspendeu, r.estado, r.t, q.correta, substr(q.enunciado, 1, 300)
+             FROM reportes r LEFT JOIN questoes q ON q.id = r.questao WHERE (?1 = 0 OR r.estado = 'aberto') ORDER BY r.t DESC",
+        )?;
+        let v = st
+            .query_map([so_abertos as i32], |r| {
+                Ok(json!({"id": r.get::<_, i64>(0)?, "usuario": r.get::<_, i64>(1)?, "questao": r.get::<_, String>(2)?, "motivo": r.get::<_, String>(3)?,
+                    "texto": r.get::<_, Option<String>>(4)?, "suspendeu": r.get::<_, i64>(5)? != 0, "estado": r.get::<_, String>(6)?, "t": r.get::<_, i64>(7)?,
+                    "gabarito_atual": r.get::<_, Option<String>>(8)?, "trecho": r.get::<_, Option<String>>(9)?}))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
+    /// Aulas criadas pela IA (`aulas/*.html`), mais recentes primeiro.
+    pub fn listar_aulas(&self) -> Result<Vec<Value>> {
+        let dir = self.pasta.join("aulas");
+        let mut v: Vec<(std::time::SystemTime, Value)> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().map_or(false, |x| x == "html" || x == "htm") {
+                    let m = e.metadata().ok().and_then(|m| m.modified().ok()).unwrap_or(std::time::UNIX_EPOCH);
+                    let ms = m.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+                    v.push((m, json!({"nome": p.file_stem().map(|x| x.to_string_lossy().to_string()), "caminho": p.to_string_lossy(), "modificado": ms})));
+                }
+            }
+        }
+        v.sort_by(|a, b| b.0.cmp(&a.0));
+        Ok(v.into_iter().map(|x| x.1).collect())
+    }
+
     // ------------------------------------------------------------------ cadernos
     pub fn criar_caderno(&self, usuario: i64, nome: &str, ids: &[String], filtro: Option<&Value>) -> Result<i64> {
         self.c.execute(
