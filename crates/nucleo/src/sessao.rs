@@ -418,6 +418,12 @@ impl Banco {
         }
         let mut out = s;
         out["itens"] = json!(itens);
+        // não alcançadas (D-028): em branco na nota, fora do modelo
+        out["nao_alcancadas"] = json!(self.c.query_row(
+            "SELECT COUNT(*) FROM respostas r WHERE r.sessao = ?1 AND r.id IN (SELECT id FROM respostas_nao_alcancadas)",
+            [sid],
+            |r| r.get::<_, i64>(0)
+        )?);
         out["feedback_imediato"] = json!(feedback_imediato(&modo));
         Ok(out)
     }
@@ -481,9 +487,15 @@ impl Banco {
             return Ok(json!({"ok": true, "resposta": rid}));
         }
         let q = self.questao_tela(questao, true)?;
+        // a armadilha em que caiu (se a questão descreve o equívoco da alternativa marcada)
+        let armadilha = match (y, resposta) {
+            (Some(v), Some(m)) if v < 0.5 => crate::analise::rotulo_distrator(&q["extra"], m),
+            _ => None,
+        };
         let mut out = json!({
             "ok": true, "resposta": rid, "y": y, "correta": q["correta"], "comentario": q["comentario"], "base": q["base"],
             "previsto": previsto, "contou_no_rating": conta, "primeira": primeira,
+            "armadilha": armadilha, "distratores": q["extra"]["distratores"],
         });
         if let (Some(antes), Some(c)) = (rating_antes, concurso.as_deref()) {
             let depois = self.registrar_rating(usuario, c, Some(sid))?;
@@ -529,7 +541,9 @@ impl Banco {
                     .collect();
                 let nota = aplicar_redacao(&cc, pontuar(&cc, &corrigidos), redacao_nota);
                 nota_json = serde_json::to_value(&nota)?;
-                // questões não respondidas viram "em branco" registradas (contam no rating se inéditas)
+                // questões não respondidas viram "em branco" registradas. As omitidas (antes da
+                // última tocada) contam como "não sabia" se inéditas; as não alcançadas (depois
+                // dela) ficam só na nota da partida (visão `respostas_nao_alcancadas`, D-028).
                 let t = agora();
                 for (q, _, rid) in &linhas {
                     if rid.is_none() {
@@ -573,6 +587,20 @@ impl Banco {
         self.recalcular_primeiras(usuario, Some(sid))?;
         self.novo_ponto_rating(usuario)?;
         Ok(json!({"ok": true, "sessao": sid}))
+    }
+
+    /// Refaz as marcas de todos os usuários (depois de uma migração que muda o que conta).
+    pub(crate) fn refazer_marcas_de_todos(&mut self) -> Result<()> {
+        let us: Vec<i64> = {
+            let mut st = self.c.prepare("SELECT id FROM usuarios")?;
+            let v = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            v
+        };
+        for u in us {
+            self.recalcular_primeiras(u, None)?;
+            self.novo_ponto_rating(u)?;
+        }
+        Ok(())
     }
 
     /// Depois de mudar o que conta, o gráfico do rating ganha um ponto com o valor certo.
@@ -627,8 +655,12 @@ impl Banco {
         };
         let tx = self.c.transaction()?;
         {
+            // não alcançada (D-028) se comporta como em branco de partida descartada: não torna
+            // a questão vista nem conta em nada.
             let mut st = tx.prepare(
-                "SELECT r.id, r.resposta IS NOT NULL, s.descartada IS NOT NULL, COALESCE(s.ranqueada, 0), r.sessao IS NULL, r.ranqueada
+                "SELECT r.id, r.resposta IS NOT NULL,
+                        s.descartada IS NOT NULL OR r.id IN (SELECT id FROM respostas_nao_alcancadas),
+                        COALESCE(s.ranqueada, 0), r.sessao IS NULL, r.ranqueada
                  FROM respostas r LEFT JOIN sessoes s ON s.id = r.sessao WHERE r.usuario = ?1 AND r.questao = ?2 ORDER BY r.t, r.id",
             )?;
             let mut up = tx.prepare("UPDATE respostas SET primeira = ?1, ranqueada = ?2 WHERE id = ?3")?;

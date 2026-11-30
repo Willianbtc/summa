@@ -19,7 +19,7 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (29/11) Tela **Aulas**: lista os HTML de `aulas/` (feitos pela IA) e abre no navegador padrão. Falta: abrir numa janela do próprio app.
 - [x] (29/11) **Biblioteca de aulas** (D-024): bloco `summa-aula` dentro da aula liga a questões, assuntos e concursos; filtros por concurso, assunto (árvore), questão, texto e estado; "Continuar com a IA"; na sessão, "Esta questão tem N aula(s)" só depois de responder; `summa aulas`, `summa prompt-aula`; `prompt-estudo` avisa quando já existe aula.
 - [x] (30/11) **Fórmulas desenhadas e aulas bonitas** (D-025): escrita `\( \)`/`\[ \]` vira MathML nativo (frações empilhadas, contas alinhadas no "=") em enunciado, alternativas e comentário (`app/ui/js/lib/mat.js`, sem biblioteca); comentário em parágrafos com tipografia de leitura; modelo de aula (`summa-aula/modelo.html`) com padrão visual obrigatório; prompts pedem a forma; habilidades não editadas se atualizam sozinhas (manifesto).
-- [ ] Simulado: pausa explícita, folha de respostas (marcar no fim), alerta de ritmo por bloco.
+- [ ] Simulado: pausa explícita, folha de respostas (marcar no fim), **alerta de ritmo por bloco** (orçamento de tempo a partir de `ms`; menos questões não alcançadas, AVALIACAO 4.6).
 - [ ] Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
 - [x] (29/11) Importar os pacotes baixados do site Órbita (taxonomia + imagens embutidas no mesmo .json).
 - [x] (29/11) **Atualização automática** do app (plugin updater do Tauri lendo o GitHub Releases, instalador assinado). Receita: `docs/PUBLICAR-VERSAO.md`.
@@ -27,6 +27,10 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] PIN opcional por usuário (privacidade entre quem divide o computador).
 
 ## F2 — Ciência
+- [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
+- [ ] **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (AVALIACAO 4.3).
+- [ ] **Revisão com questão irmã**: o FSRS decide quando; a questão servida é uma inédita do mesmo nó/armadilha (AVALIACAO 4.2).
+- [ ] **Dificuldade pela IA com protocolo** (âncoras oficiais do mesmo nó), experimento num assunto com auditoria (AVALIACAO 4.1).
 - [ ] **Limiar ótimo de resposta no Cebraspe** a partir da calibração de certeza do próprio atleta (quando deixar em branco).
 - [ ] Calibração dos itens com os dados locais (máxima verossimilhança conjunta, só 1ª resposta) + **prior hierárquico por nó** da taxonomia.
 - [ ] Otimizar os 21 parâmetros do FSRS por usuário com 400+ revisões (crate `fsrs` do open-spaced-repetition).
@@ -54,7 +58,7 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 ## F5 — Código aberto
 - [x] (29/11) Licença **AGPL-3.0-or-later** confirmada pelo dono; texto oficial em `LICENSE`.
 - [x] (29/11) Repositório público: https://github.com/Willianbtc/summa
-- [ ] CI com `cargo test`; releases com instalador assinado.
+- [ ] CI com `cargo test`; releases com instalador assinado; checagem pós-publicação (o `summa.exe` da pasta do atleta é o publicado?).
 - [ ] Guia de contribuição e de "faça a sua versão com Claude Code".
 
 ## Tarefas que dependem do humano

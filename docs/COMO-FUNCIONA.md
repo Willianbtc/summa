@@ -1,0 +1,272 @@
+---
+resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para uma IA que abre o projeto sem contexto. Cada algoritmo com fórmula, parâmetros, arquivo e limitação; dados, telas, relatório da IA e glossário. Leia antes de mexer no programa ou de analisar o desempenho do atleta.
+---
+
+# Como o Summa funciona (guia para a IA, versão 0.2.2 + D-028 a D-031)
+
+> **Para quem é:** uma IA (ou pessoa) que abre o Summa sem saber nada. Leia isto inteiro uma
+> vez; depois use os links. Estado medido em **30/11/2026**. Avaliação crítica e o que fazer
+> depois: [`pesquisa/AVALIACAO.md`](pesquisa/AVALIACAO.md). Princípios que não se quebram:
+> [`VISAO.md`](VISAO.md).
+
+## 0. Em 60 segundos
+- **O que é:** um programa de Windows de treino por **questões** para concurso público. O
+  estudante ("atleta") resolve, revisa e simula; o Summa mede, prevê e agenda; a IA do
+  estudante (Claude Code aberto na pasta do atleta) gera questões, corrige discursivas, dá aula
+  e monta o plano.
+- **Onde está:** código em `04 Projetos/Summa` (Rust + telas em HTML/JS puro); dados na
+  **pasta do atleta** (`summa.db` SQLite + `entrada/`, `saida/`, `aulas/`, `midia/`). Público no
+  GitHub (`Willianbtc/summa`, AGPL).
+- **A ideia central:** cada resposta é um duelo pessoa × questão (Teoria de Resposta ao Item). O
+  Summa estima a habilidade do atleta em cada nó de uma taxonomia de assuntos, com incerteza, e
+  usa isso para quatro coisas: **rating** justo, **chance de aprovação** (Monte Carlo da prova),
+  **onde estudar** (valor do estudo) e **quando rever** (FSRS).
+- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (45 testes) · `summa ajuda` ·
+  `summa versao` · `summa servir --porta 8790 --ui app/ui --pasta <pasta de TESTE>`.
+
+## 1. O caminho de uma resposta
+```
+atleta clica  →  api.rs "responder"  →  tabela respostas (y, certeza, ms, primeira, ranqueada)
+                                              │
+             ┌────────────────────────────────┼─────────────────────────────────┐
+     visão respostas_validas            visão respostas_vistas         visão respostas_nao_alcancadas
+     (entra nos modelos)                (torna a questão "já vista")   (simulado: depois da última tocada)
+             │
+   analise.rs: monta Evento(t, nó, y, certeza, c, b, peso) para o motor
+             │
+   motor: Modelo::replay (TRI + Kalman)  ──►  liga (rating) · previsao (Monte Carlo)
+                                         ──►  estudo (valor, dificuldade-alvo, projeção)
+   fsrs::agenda (por questão)            ──►  fila de revisão
+             │
+   painel (tela) e saida/desempenho-*.json (IA)
+```
+Tudo é **recalculado do zero** a cada painel (replay de todas as respostas válidas). Não há
+estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso existe
+`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **3**).
+
+## 2. Mapa do código (o essencial; detalhes em [`ARQUITETURA.md`](ARQUITETURA.md))
+| Arquivo | Faz |
+|---|---|
+| `crates/motor/src/medida.rs` | TRI 3PL + filtro de Kalman em 3 camadas, esquecimento, detector de mudança de nível, auditoria prequencial |
+| `crates/motor/src/liga.rs` | rating (θ − 1σ), faixas Ferro → Summa, provisório, travamento de elite, rating de desempenho da partida |
+| `crates/motor/src/spec.rs` | o edital como dado, composição da prova (incidência), mapa assunto → nós |
+| `crates/motor/src/regras.rs` | pontuação da banca, mínimos, eliminatórias, anuladas, redação |
+| `crates/motor/src/previsao.rs` | Monte Carlo da prova |
+| `crates/motor/src/estudo.rs` | valor do estudo, ganho marginal, dificuldade-alvo, horizonte, projeção |
+| `crates/motor/src/fsrs.rs` | FSRS-6 por questão com dia D |
+| `crates/motor/src/meta.rs` | metacognição (certeza × acerto), curva de cansaço |
+| `crates/nucleo/src/esquema.rs` | tabelas e visões do SQLite (migrações só por acréscimo; hoje esquema **5**) |
+| `crates/nucleo/src/banco.rs` | questões, concursos, busca, `questao_tela` (gabarito só com `revelar`) |
+| `crates/nucleo/src/sessao.rs` | sessões, `responder`, `finalizar`, seleção adaptativa, `ordenar_por_valor`, descartar |
+| `crates/nucleo/src/analise.rs` | modelos do usuário, painel, armadilhas, plano do dia, relatório da IA |
+| `crates/nucleo/src/importar.rs` | pacotes JSON, specs, correções, Órbita, pasta `entrada/` |
+| `crates/nucleo/src/api.rs` | **API única** das telas (`despachar(ação, args)`) |
+| `crates/cli/src/main.rs` | `summa.exe` (comandos da IA) e `summa servir` |
+| `app/ui/js/telas/*.js` | telas; `painel.js`, `sessao.js`, `resultado.js` são as centrais |
+| `modelos/pasta-do-atleta/` | `CLAUDE.md` e as 5 habilidades da IA do estudante (atualizam sozinhas, D-025) |
+
+## 3. Dados
+**Questão** (`questoes`): id estável, concurso, disciplina, assunto (da spec), `taxon` (nó
+canônico, ex. `lp.sintaxe.crase`), tipo (`me`, `ce`, `disc`, `red`), enunciado, alternativas,
+correta, comentário, origem (`oficial`, `professor`, `ia`, `adaptada`), `dificuldade`
+(rótulo), `b0` (dificuldade a priori vinda do Órbita), `b`/`b_n` (colunas da calibração
+empírica, **ainda nunca preenchidas**), `extra` (JSON: rubrica, espelho, `distratores`,
+`edital_item`…). Questão nunca se apaga: `anulada`, `desatualizada`, `suspensa`.
+
+**Resposta** (`respostas`): usuário, sessão, questão, `resposta` (letra/texto ou NULL = em
+branco), `y` (1, 0, fração da discursiva, NULL), `certeza` (0 chute, 1 dúvida, 2 certeza), `ms`,
+`ordem` na sessão, `primeira` (1ª vez que vê a questão), `ranqueada` (conta no rating), `modo`.
+
+**Visões (a regra do que conta):**
+| Visão | Regra | Usada em |
+|---|---|---|
+| `respostas_nao_alcancadas` | em branco, sem tempo (`ms` 0), em simulado/sob medida, **depois da última questão tocada** (D-028) | excluída das outras duas |
+| `respostas_validas` | fora de partida descartada (D-027) e não alcançada | modelos, revisão, estatísticas |
+| `respostas_vistas` | resposta de verdade, ou qualquer uma fora de partida descartada, menos as não alcançadas | "já vista" (rating justo, inéditas) |
+
+**Spec** (`concursos/*.json`, [`FORMATOS.md`](FORMATOS.md) §2): disciplinas com nº de
+questões, formato, peso, assuntos (`questoes` do edital, `historico` de provas, `taxon`),
+pontuação (certa/errada/branco), blocos com mínimo, eliminatórias, classificação (corte, 1º
+lugar, vagas imediatas, com desvio), `peso_historico`, `ajuste_dificuldade`, `data_prova`.
+
+## 4. Os algoritmos, um por um
+
+### 4.1 Medida: TRI 3PL + filtro de Kalman (`medida.rs`)
+```
+P(acerto) = c + (1 − c) · σ(θ_geral + δ_disciplina + δ_nó − b)
+```
+- `c` = acaso do formato (1/k na múltipla escolha; ½ no certo/errado; 0 na discursiva). `b` =
+  dificuldade do item em logits: `dificuldade` facil/media/dificil → −1/0/+1, ou `b0`.
+  Incerteza do item `vb` = 0,35.
+- **Três camadas** de habilidade, cada uma com média e variância: geral (V0 = 1,0), disciplina
+  (VD = 0,30), nó (VA = 0,45). A camada de cima transfere o que se aprende: errar porcentagem
+  baixa um pouco toda a matemática.
+- **Atualização** por resposta: Kalman estendido linearizado (equivale a um Glicko em camadas):
+  ganho `k = v·dp/S` em cada camada, com `S = dp²·(Σv + vb) + r`, `r = p(1−p)/peso`. Covariância
+  tratada como diagonal (aproximação padrão).
+- **Pesos da observação**: acerto no chute 0,25, com dúvida 0,7, com certeza 1,0; erro 1,0;
+  em branco = "não sabia" (y = 0, c = 0) com peso 0,7; questão repetida × 0,35.
+- **Esquecimento**: a variância cresce por dia (QG 0,0004, QD 0,001, QA 0,003) e o desvio da
+  disciplina/nó volta à média com meia-vida de 150 dias. Piso de variância 0,004.
+- **Detector de mudança de nível** (D-027): média móvel (α 0,08) da surpresa padronizada das
+  respostas inéditas; acima de 2 desvios, a camada geral ganha variância 0,01 × excesso² (teto
+  0,5). Quem melhora de verdade é acompanhado em dias.
+- **Probabilidade integrada na incerteza**: aproximação probit de MacKay
+  `σ((m − b)/√(1 + π(v + vb)/8))`.
+- **Auditoria prequencial**: antes de aprender com cada resposta **inédita** binária, registra o
+  erro de Brier e o log-loss da previsão e 10 faixas de calibração (`numeros.auditoria` no
+  painel, a partir de 20). Desde D-028 só inéditas: repetida media memória do gabarito.
+- **Domínio de um assunto** (`dominio`): chance de acertar uma questão média do banco daquele
+  assunto, com a incerteza (`p`) e sem o acaso (`saber`).
+- Teste-chave: `recupera_habilidade_de_alunos_sinteticos` (300 alunos com θ conhecido:
+  correlação > 0,93) e `acompanha_mudanca_de_nivel_sem_ficar_nervoso`.
+
+### 4.2 Dois modelos por usuário (`analise.rs`)
+| | Conhecimento | Ranqueado |
+|---|---|---|
+| Entra | todas as respostas válidas (repetida pesa 0,35) | só a 1ª resposta a cada questão, em sessão ranqueada (avulsa, simulado, sob medida) |
+| Serve | painel, chance de aprovação, pontos fracos, dificuldade-alvo | rating e faixa |
+
+### 4.3 Rating e liga (`liga.rs`, [`RANQUEADO.md`](RANQUEADO.md))
+- θ equivalente na prova: a habilidade uniforme que daria a mesma nota esperada no edital
+  inteiro. **Rating = rating(θ − 1σ)**, limite inferior de ~84%.
+- Faixas ancoradas em acerto real numa questão média de 5 alternativas: Ferro 400 (28%),
+  Bronze 600, Prata 800, Ouro 1000 (60%), Platina, Esmeralda, Diamante 1600 (82%), Mestre 1800,
+  Grão-Mestre, Desafiante 2200 (95%), **Summa** 2400 (98%). Divisões IV–I de 50 pontos até
+  Diamante; PDL = rating escrito de outro jeito.
+- Provisório enquanto σ > 0,42 ou < 30 respostas ranqueadas. Mestre+ exige simulado completo
+  nos últimos 21 dias (senão trava em 1799).
+- Rating de desempenho da partida: máxima verossimilhança só com as respostas dela.
+- Sem mecânica de vício (série de promoção, bônus de sequência, MMR escondido): é princípio.
+
+### 4.4 Composição da prova e incidência (`spec.rs::composicao`)
+Cada disciplina tem N questões fixas; a chance de cada assunto cair é
+`(1 − λ)·edital + λ·histórico + ε`, com `λ = peso_historico` e `ε = 0,15 / nº de assuntos`. A
+incidência por amostra de provas oficiais é estudada em
+[`pesquisa/INCIDENCIA.md`](pesquisa/INCIDENCIA.md) (paliativo ativo: `historico` da spec
+Transpetro reescrito pela incidência calculada da banca).
+
+### 4.5 Chance de aprovação: Monte Carlo da prova (`previsao.rs`)
+4.000 provas simuladas. Em cada uma: sorteia θ geral, de disciplina e de nó dentro da
+incerteza; um desvio de dificuldade da prova inteira `N(ajuste_dificuldade, 0,25²)`; para cada
+questão, o assunto pela composição e a dificuldade do item pelo banco daquele assunto; "sabe" com
+`σ(θ − b)`; se não sabe, chuta (múltipla escolha sem desconto) ou deixa em branco (certo/errado
+com errada valendo −1: deixa em branco com chance β = 0,6). Aplica `regras.rs` (mínimos,
+eliminatórias) e compara com corte, vagas imediatas e 1º lugar sorteados da spec. Saída: 4
+desfechos (eliminado, habilitado fora da lista, reserva, vaga imediata), 1º lugar, gabaritar,
+quantis e histograma, causa da eliminação. "Dia da prova" = mesma conta com o ganho projetado
+(4.8).
+
+### 4.6 Onde o estudo rende mais (`estudo.rs`, `sessao.rs::ordenar_por_valor`, D-026)
+- `valor_do_estudo`: refaz o Monte Carlo (800 provas) com cada assunto ½ logit melhor, com os
+  mesmos números aleatórios; ordena por `Δaprovação + 0,5·Δeliminação + 0,004·Δpontos +
+  0,2·Δ1º lugar`.
+- `ganho_marginal`: a derivada exata da nota esperada por assunto (sem ruído).
+- `ordenar_por_valor` (todas as listas de estudo: pontos fracos, treino filtrado, caderno,
+  banco): valor do assunto (75% ganho marginal + 20% simulado + 5% piso) × encaixe na
+  dificuldade (alvo ~75% de acerto) × novidade (inédita 1, errada 0,8, acertada 0,25), com
+  retorno decrescente de 0,7 por questão do mesmo assunto.
+- **Limite:** sem respostas, "valor" é só o peso do edital × domínio do candidato médio. Desde
+  D-030 o painel e o relatório dizem isso.
+
+### 4.7 Seleção adaptativa da ranqueada (`sessao.rs::proxima_avulsa`)
+Sorteia o assunto pela composição do edital (mistura real da prova); entre as inéditas do
+concurso nesse assunto, pega uma das 5 mais perto da dificuldade que dá ~65% de acerto previsto
+(máxima informação com acaso). **Limite:** as dificuldades do banco são quase todas iguais
+(ver AVALIACAO), então na prática é um sorteio dentro do assunto.
+
+### 4.8 Data da prova e projeção (`estudo.rs`)
+- Sem data oficial: **data fictícia conservadora** = 90 dias depois de escolher o concurso, nunca
+  menos de 45 dias à frente (D-009). Fases: base > 90 dias, construção 31–90, reta final 8–30,
+  semana da prova 2–7, véspera ≤ 1.
+- Projeção: regressão do θ semanal no tempo, encolhida para zero (prior 0,01 logit/dia),
+  retorno decrescente (metade do ganho linear em ~120 dias), limitada a [−1; +1,5]. Precisa de
+  3+ semanas de dados.
+
+### 4.9 Revisão espaçada: FSRS-6 por questão (`fsrs.rs`)
+`R(t) = (1 + F·t/S)^(−w20)`; estabilidade S, dificuldade D, 21 parâmetros padrão. Nota da
+resposta: erro/branco 1, acerto no chute 2, com dúvida 3, com certeza 4. Retenção-alvo 90%;
+**erro com certeza** 95% e topo da fila (hipercorreção); **dia D**: revisão que cairia depois de
+2 dias antes da prova, com lembrança na prova abaixo de 95%, é puxada para 2 dias antes.
+
+### 4.10 Metacognição e cansaço (`meta.rs`)
+Acerto por nível de certeza; confiabilidade do "certeza" (deveria passar de 90%); excesso de
+confiança; resolução (acerto com certeza − acerto no chute); erros com certeza. Curva de
+cansaço: queda de acerto ao longo de uma prova longa.
+
+### 4.11 Armadilhas (D-029, novo em 30/11/2026)
+Questões podem trazer `distratores`: o equívoco que cada alternativa errada representa. Depois
+de responder errado, a tela mostra "a armadilha em que você caiu"; o painel e o relatório
+somam as armadilhas que se repetem (mesmo rótulo, mesmo nó), com quantas foram com certeza.
+Antes de responder, os distratores nunca saem do núcleo (`questao_tela` sem `revelar`).
+
+### 4.12 Plano do dia (`analise.rs::plano_do_dia`)
+Véspera: descanso. Com **menos de 40 respostas inéditas medidas**, a 1ª tarefa é um **simulado
+diagnóstico** (prova anterior completa, no tempo da prova) e os "pontos fracos" passam a se
+chamar "onde a nota mais rende" (D-030). Depois: revisões vencidas (erros com certeza primeiro),
+treino dos 3 assuntos de maior valor, ranqueadas, simulado conforme a fase.
+
+### 4.13 Como uma partida termina (`sessao.rs::finalizar`)
+Nota pela regra da banca com tudo o que foi entregue (em branco = em branco). Questões sem
+resposta viram linhas em branco; as **omitidas** (antes da última tocada) contam como "não
+sabia" se inéditas; as **não alcançadas** (depois dela) ficam só na nota (D-028). Partida pode
+ser **descartada** e restaurada (D-027): sai de tudo, nada se apaga.
+
+## 5. As telas e o que cada número quer dizer
+| Tela | Número | De onde vem |
+|---|---|---|
+| Painel | Rating, faixa, ± | 4.3, modelo ranqueado |
+| Painel | Chance hoje / dia da prova, 1º lugar, gabaritar, desfechos | 4.5 (modelo de conhecimento). Com < 10 inéditas medidas mostra "—" e "medindo X de 30"; com < 30 fica apagado e com aviso (D-030) |
+| Painel | Nota provável e histograma | quantis do Monte Carlo |
+| Painel | Plano de hoje | 4.12 |
+| Painel | Onde o estudo rende mais | 4.6 (`valor_estudo`) |
+| Painel | Mapa do edital | domínio por assunto; apagado = pouco medido (σ > 0,9) |
+| Painel | Revisão, "Você sabe o que sabe?", Armadilhas, auditoria | 4.9, 4.10, 4.11, 4.1 |
+| Sessão | "previsto 53%" | chance do modelo antes de responder |
+| Sessão | +12/−9 | rating antes/depois (só avulsa ranqueada) |
+| Resultado | nota, desempenho da partida, não alcançadas | 4.13 |
+
+## 6. A IA do estudante
+- **Pasta do atleta**: `CLAUDE.md` + `FORMATOS.md` + 5 habilidades em `.claude/skills/`
+  (treinador, gerar questões, corrigir, aula, novo concurso). O Summa atualiza esses arquivos
+  sozinho enquanto o estudante não os editar (manifesto de hashes).
+- **`summa.exe`** na pasta do atleta, copiado pelo app ao abrir (por conteúdo, desde D-031).
+  Programa mais antigo que o banco **se recusa a abrir** (D-031): antes, um `summa.exe` velho
+  ignorava as partidas descartadas e o relatório dizia rating 314 e 99,7% de eliminação.
+- **Relatório** `saida/desempenho-<usuario>-<concurso>.json` (`summa desempenho`): `versao`,
+  `como_ler` (lista de avisos de leitura), `horizonte`, `rating`, `previsao_hoje`,
+  `previsao_dia_da_prova`, `projecao`, `valor_estudo`, `disciplinas` (domínio por assunto),
+  `revisao`, `numeros` (`respondidas`, `medidas` = inéditas, `auditoria`), `metacognicao`,
+  `armadilhas`, `erros_recentes` (com `marcou`, `correta`, `armadilha`, certeza, causa),
+  `causas_do_erro`, `plano` (com `diagnostico`), `historico_rating`.
+- **Entrada**: a IA escreve JSON em `entrada/`; o app importa em até 5 s (move para
+  `importados/` ou `com-erro/` com o motivo). O Summa **não chama IA** (D-012).
+
+## 7. Números do banco em 30/11/2026 (para dimensionar)
+6.585 questões (2.926 oficiais, 3.103 de professor, 556 de IA), 67 provas, 4 concursos
+(Transpetro 2026 com prova em 06/12/2026, BB Escriturário, Caixa TBN, INSS Técnico), 248 nós
+de taxonomia. Dificuldade a priori `b0`: média −0,01, desvio **0,17**; 80% exatamente 0.
+Nenhuma questão ainda tem `distratores`.
+
+## 8. Limitações conhecidas (resumo; análise em [`pesquisa/AVALIACAO.md`](pesquisa/AVALIACAO.md))
+1. Dificuldade dos itens quase plana: a TRI vira, na prática, proporção de acerto com prior.
+2. Calibração empírica dos itens (`b`, `b_n`) ainda não existe; com um usuário só, não há como.
+3. Incidência com amostra pequena e sem incerteza propagada.
+4. Revisão FSRS repete a mesma questão (risco de decorar o gabarito em vez do conceito).
+5. A ranqueada só usa questões do próprio concurso, mesmo quando outro concurso da mesma banca
+   tem questões do mesmo nó.
+6. Tempo de resposta (`ms`) é gravado e não entra em nenhum modelo.
+
+## 9. Glossário
+| Termo | Quer dizer |
+|---|---|
+| logit | escala da TRI; +1 logit ≈ passar de 50% para 73% de saber |
+| θ (teta) | habilidade; `b` dificuldade; `c` acaso |
+| σ (sigma) | desvio (incerteza) da habilidade; também a função logística σ(x) = 1/(1+e^−x) |
+| Kalman | filtro bayesiano que atualiza média e incerteza a cada observação |
+| prequencial | prever antes de ver a resposta e só depois aprender; a auditoria honesta |
+| Brier | erro quadrático médio da probabilidade prevista (0,25 = chutar 50%) |
+| FSRS: S, D, R | estabilidade (dias até 90% de lembrança), dificuldade (1–10), chance de lembrar |
+| inédita / medida | 1ª resposta do atleta àquela questão; só ela mede habilidade |
+| omitida / não alcançada | em branco antes / depois da última questão tocada no simulado |
+| distrator / armadilha | alternativa errada / o equívoco que leva a ela |

@@ -232,3 +232,13 @@ function trecho(txt) {
   }
   return frag;
 }
+
+// ARMADILHA: o equívoco que a alternativa errada marcada representa (campo `distratores` da
+// questão). Só aparece depois de responder: revelaria o gabarito.
+export function rotuloArmadilha(distratores, letra) {
+  const d = letra && distratores ? distratores[letra] : null;
+  return (typeof d === "string" ? d : d?.rotulo || "").trim() || null;
+}
+export function caixaArmadilha(rotulo) {
+  return rotulo ? h("div.armadilha", h("span.rotulo", "A armadilha em que você caiu"), h("div", texto(rotulo))) : null;
+}

@@ -252,12 +252,63 @@ const MIGRACOES: &[&str] = &[
         WHERE r.resposta IS NOT NULL OR r.sessao IS NULL
            OR NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = r.sessao AND s.descartada IS NOT NULL);
     "#,
+    // v5 — questões NÃO ALCANÇADAS (D-028). Na psicometria, questão omitida (a pessoa viu e
+    // pulou) é diferente de questão não alcançada (o tempo acabou ou a pessoa parou antes de
+    // chegar nela): a não alcançada não diz nada sobre o que a pessoa sabe e é tratada como
+    // não aplicada (Lord 1980; Ludlow & O'Leary 1999). No simulado, as que ficaram sem resposta
+    // DEPOIS da última questão tocada viram "não alcançadas": contam na nota da partida (em
+    // branco, como na prova real), mas não entram nos modelos, na revisão nem no "já vista"
+    // (voltam a ser inéditas). As omitidas no meio continuam contando como "não sabia".
+    r#"
+    DROP VIEW respostas_validas;
+    DROP VIEW respostas_vistas;
+    CREATE VIEW respostas_nao_alcancadas AS
+        SELECT r.id FROM respostas r
+        WHERE r.sessao IS NOT NULL AND r.resposta IS NULL AND r.y IS NULL AND COALESCE(r.ms, 0) = 0
+          AND r.modo IN ('simulado', 'sob-medida')
+          AND COALESCE(r.ordem, 0) > COALESCE((SELECT MAX(r2.ordem) FROM respostas r2 WHERE r2.sessao = r.sessao
+                AND (r2.resposta IS NOT NULL OR r2.y IS NOT NULL OR COALESCE(r2.ms, 0) > 0)), -1);
+    CREATE VIEW respostas_validas AS
+        SELECT r.* FROM respostas r
+        WHERE (r.sessao IS NULL OR NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = r.sessao AND s.descartada IS NOT NULL))
+          AND r.id NOT IN (SELECT id FROM respostas_nao_alcancadas);
+    CREATE VIEW respostas_vistas AS
+        SELECT r.* FROM respostas r
+        WHERE (r.resposta IS NOT NULL OR r.sessao IS NULL
+               OR NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = r.sessao AND s.descartada IS NOT NULL))
+          AND r.id NOT IN (SELECT id FROM respostas_nao_alcancadas);
+    "#,
 ];
+
+/// Versão do esquema que este programa conhece.
+pub fn versao_conhecida() -> u32 {
+    MIGRACOES.len() as u32
+}
+
+/// Versão do esquema gravada no banco.
+pub fn versao_do_banco(c: &Connection) -> Result<u32> {
+    Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+/// Um programa mais antigo que o banco leria tabelas e visões que não conhece e mostraria
+/// números errados sem avisar (aconteceu: um `summa.exe` velho na pasta do atleta ignorava as
+/// partidas descartadas). Por isso ele se recusa a abrir e diz como resolver.
+pub fn conferir_versao(c: &Connection) -> Result<()> {
+    let v = versao_do_banco(c)?;
+    if v > versao_conhecida() {
+        anyhow::bail!(
+            "este programa é mais antigo que o banco (esquema {v}, ele conhece até {}). Abra o app do Summa (ele atualiza o summa.exe da pasta) ou instale a versão mais nova",
+            versao_conhecida()
+        );
+    }
+    Ok(())
+}
 
 pub fn migrar(c: &Connection) -> Result<u32> {
     c.pragma_update(None, "journal_mode", "WAL")?;
     c.pragma_update(None, "foreign_keys", "ON")?;
     c.pragma_update(None, "synchronous", "NORMAL")?;
+    conferir_versao(c)?;
     let v: u32 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     for (i, sql) in MIGRACOES.iter().enumerate() {
         let alvo = i as u32 + 1;
@@ -288,5 +339,14 @@ mod testes {
         c.execute("INSERT INTO aulas (arquivo, mtime, tamanho, indexado) VALUES ('a.html', 1, 2, 3)", []).unwrap();
         // rodar de novo não refaz nada
         assert_eq!(migrar(&c).unwrap(), MIGRACOES.len() as u32);
+    }
+
+    #[test]
+    fn programa_velho_nao_abre_banco_novo() {
+        let c = Connection::open_in_memory().unwrap();
+        migrar(&c).unwrap();
+        c.pragma_update(None, "user_version", versao_conhecida() + 1).unwrap();
+        let e = migrar(&c).unwrap_err().to_string();
+        assert!(e.contains("mais antigo que o banco"), "{e}");
     }
 }

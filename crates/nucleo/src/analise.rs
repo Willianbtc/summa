@@ -238,7 +238,9 @@ impl Banco {
             |r| r.get(0),
         )?;
         let historico = self.historico_rating(usuario, concurso)?;
-        let plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje);
+        // Quanto o modelo já MEDIU: só a 1ª resposta a cada questão é medida limpa.
+        let medidas = resps.iter().filter(|r| r.primeira).count();
+        let plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje, medidas);
 
         Ok(json!({
             "concurso": {"id": cc.id(), "nome": cc.spec.nome, "curto": cc.spec.curto, "banca": cc.spec.banca, "cargo": cc.spec.cargo,
@@ -252,9 +254,10 @@ impl Banco {
             "valor_estudo": valor.iter().take(10).collect::<Vec<_>>(),
             "disciplinas": disciplinas,
             "revisao": {"hoje": fila.len(), "importantes": importantes, "total": agenda.len()},
-            "numeros": {"respondidas": resps.len(), "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
+            "numeros": {"respondidas": resps.len(), "medidas": medidas, "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
                         "disponiveis_ineditas": disponiveis, "auditoria": auditoria(&mk)},
             "metacognicao": mc,
+            "armadilhas": self.armadilhas(&resps, &itens)?,
             "historico_rating": historico,
             "plano": plano,
         }))
@@ -305,7 +308,8 @@ impl Banco {
         let u = self.usuario(usuario)?;
         let itens = self.itens()?;
         let resps = self.respostas_usuario(usuario)?;
-        // erros recentes com causa e certeza (para a IA gerar questões contra eles)
+        // erros recentes com causa, certeza, a alternativa marcada e a armadilha em que caiu
+        // (para a IA diagnosticar o equívoco e gerar questões contra ele)
         let erros: Vec<Value> = resps
             .iter()
             .rev()
@@ -313,7 +317,9 @@ impl Banco {
             .take(80)
             .filter_map(|r| {
                 let it = itens.get(&r.questao)?;
-                Some(json!({"questao": r.questao, "assunto": it.assunto, "taxon": it.taxon, "certeza": r.certeza, "causa": r.causa, "t": r.t}))
+                let armadilha = r.resposta.as_deref().and_then(|m| self.armadilha(&r.questao, m));
+                Some(json!({"questao": r.questao, "assunto": it.assunto, "taxon": it.taxon, "marcou": r.resposta, "correta": it.correta,
+                    "armadilha": armadilha, "certeza": r.certeza, "causa": r.causa, "t": r.t}))
             })
             .collect();
         let causas = {
@@ -325,16 +331,87 @@ impl Banco {
             }
             m
         };
+        let medidas = p["numeros"]["medidas"].as_u64().unwrap_or(0) as usize;
+        let mut leitura = vec![
+            "rating = limite inferior de 84% de confiança; dominio = chance de acertar questão média do banco; valor_estudo = ganho na chance de aprovação se o assunto subir meio logit.".to_string(),
+            "Só a 1ª resposta a cada questão é medida limpa (numeros.medidas). Questões não alcançadas no simulado (depois da última tocada) contam na nota da partida, mas não entram no modelo.".to_string(),
+        ];
+        if medidas < MEDIDAS_DIAGNOSTICO {
+            leitura.push(format!(
+                "ATENÇÃO: só {medidas} respostas medidas. Chance de aprovação e valor_estudo ainda são quase só o edital (prior do candidato médio): não chame de ponto fraco o que não foi medido; recomende um simulado completo antes de tudo."
+            ));
+        }
+        if p["armadilhas"].as_array().map_or(false, |a| !a.is_empty()) {
+            leitura.push("armadilhas = equívocos em que o atleta caiu (rótulo do distrator marcado, campo `distratores` da questão). Gere questões cujos distratores repitam essas armadilhas com roupa nova.".to_string());
+        }
+        p["versao"] = crate::versao();
         p["usuario"] = json!({"id": u.id, "nome": u.nome});
         p["erros_recentes"] = json!(erros);
         p["causas_do_erro"] = json!(causas);
         p["gerado_em"] = json!(chrono::Local::now().to_rfc3339());
-        p["como_ler"] = json!("Gerado pelo Summa. rating = limite inferior de 84% de confiança; dominio = chance de acertar questão média do banco; valor_estudo = ganho na chance de aprovação se o assunto subir meio logit. Use para decidir o que estudar e que questões gerar.");
+        p["como_ler"] = json!(leitura);
         let dir = self.pasta.join("saida");
         let _ = std::fs::create_dir_all(&dir);
         let nome = format!("desempenho-{}-{}.json", u.id, concurso);
         std::fs::write(dir.join(&nome), serde_json::to_string_pretty(&p)?)?;
         Ok(p)
+    }
+}
+
+/// Rótulo do equívoco de uma alternativa errada: `distratores: {"B": "rótulo"}` ou
+/// `{"B": {"rotulo": "...", "explica": "..."}}`.
+pub fn rotulo_distrator(extra: &Value, letra: &str) -> Option<String> {
+    let d = extra.get("distratores")?.get(letra)?;
+    let s = d.as_str().map(String::from).or_else(|| d.get("rotulo").and_then(|x| x.as_str()).map(String::from))?;
+    let s = s.trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+impl Banco {
+    fn extra_da_questao(&self, questao: &str) -> Option<Value> {
+        let s: Option<String> = self.c.query_row("SELECT extra FROM questoes WHERE id = ?1", [questao], |r| r.get(0)).ok().flatten();
+        s.and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    /// A armadilha em que a pessoa caiu ao marcar `marcou` (se a questão a descreve).
+    pub fn armadilha(&self, questao: &str, marcou: &str) -> Option<String> {
+        let e = self.extra_da_questao(questao)?;
+        rotulo_distrator(&e, marcou).or_else(|| e.get("armadilha").and_then(|x| x.as_str()).map(String::from))
+    }
+
+    /// Armadilhas recorrentes: o mesmo equívoco (rótulo do distrator marcado), por nó, em todas
+    /// as respostas válidas erradas. É o diagnóstico de concepção errada que o acerto/erro
+    /// sozinho não mostra (análise de distratores; Gierl, Bulut, Guo & Zhang 2017).
+    pub fn armadilhas(&self, resps: &[Resp], itens: &HashMap<String, ItemInfo>) -> Result<Vec<Value>> {
+        struct Ac {
+            no: Option<String>,
+            vezes: u32,
+            com_certeza: u32,
+            ultima: i64,
+            questoes: Vec<String>,
+        }
+        let mut cache: HashMap<String, Option<Value>> = HashMap::new();
+        let mut por: HashMap<(String, String), Ac> = HashMap::new();
+        for r in resps.iter().filter(|r| r.y.map_or(false, |y| y < 0.5)) {
+            let Some(m) = r.resposta.as_deref() else { continue };
+            let e = cache.entry(r.questao.clone()).or_insert_with(|| self.extra_da_questao(&r.questao));
+            let Some(rot) = e.as_ref().and_then(|e| rotulo_distrator(e, m)) else { continue };
+            let it = itens.get(&r.questao);
+            let no = it.and_then(|i| i.taxon.clone().or_else(|| i.assunto.clone()));
+            let a = por.entry((no.clone().unwrap_or_default(), rot)).or_insert(Ac { no, vezes: 0, com_certeza: 0, ultima: 0, questoes: vec![] });
+            a.vezes += 1;
+            a.com_certeza += (r.certeza == Some(2)) as u32;
+            a.ultima = a.ultima.max(r.t);
+            if a.questoes.len() < 5 && !a.questoes.contains(&r.questao) {
+                a.questoes.push(r.questao.clone());
+            }
+        }
+        let mut v: Vec<((String, String), Ac)> = por.into_iter().collect();
+        v.sort_by(|a, b| (b.1.vezes, b.1.com_certeza, b.1.ultima).cmp(&(a.1.vezes, a.1.com_certeza, a.1.ultima)));
+        Ok(v.into_iter()
+            .take(20)
+            .map(|((_, rot), a)| json!({"armadilha": rot, "no": a.no, "vezes": a.vezes, "com_certeza": a.com_certeza, "ultima": a.ultima, "questoes": a.questoes}))
+            .collect())
     }
 }
 
@@ -347,6 +424,10 @@ fn auditoria(m: &Modelo) -> Value {
            "faixas": m.preq.faixas.iter().map(|f| if f[0] > 0.0 { json!([f[0], f[1] / f[0]]) } else { json!([0, null]) }).collect::<Vec<_>>()})
 }
 
+/// Abaixo disto o modelo ainda não conhece o atleta: o plano começa por uma prova completa.
+/// (Uma prova de 60 questões basta; o rating sai da classificação com 30 ranqueadas.)
+pub const MEDIDAS_DIAGNOSTICO: usize = 40;
+
 /// Plano do dia: a comissão técnica decide, o atleta executa.
 fn plano_do_dia(
     hz: &Horizonte,
@@ -355,12 +436,21 @@ fn plano_do_dia(
     ineditas: i64,
     valor: &[summa_motor::estudo::ValorAssunto],
     feitas_hoje: usize,
+    medidas: usize,
 ) -> Value {
     let mut tarefas = Vec::new();
     if hz.fase == "vespera" {
         tarefas.push(json!({"tipo": "descanso", "titulo": "Véspera: descanso ativo",
             "porque": "Sono consolida a memória (Walker 2017; Diekelmann & Born 2010). Revisão leve de 20 min no máximo, material da prova separado, dormir cedo."}));
         return json!({"fase": hz.fase, "tarefas": tarefas});
+    }
+    // Sem medida, "pontos fracos" e "chance de aprovação" são quase só o edital: o passo de
+    // maior valor de informação é uma prova completa, que mede todas as disciplinas de uma vez.
+    let diagnostico = medidas < MEDIDAS_DIAGNOSTICO;
+    if diagnostico {
+        tarefas.push(json!({"tipo": "diagnostico", "titulo": "Simulado diagnóstico: uma prova anterior completa, no tempo da prova",
+            "detalhe": format!("O Summa mediu {medidas} respostas inéditas; precisa de pelo menos {MEDIDAS_DIAGNOSTICO} para conhecer você."),
+            "porque": "Sem medida, a chance de aprovação parte do candidato médio e os \"pontos fracos\" são só o peso do edital. Uma prova completa mede todas as disciplinas de uma vez, treina o ritmo e destrava o resto do plano. Se parar no meio, as questões que você não alcançou não contam contra você."}));
     }
     if revisoes > 0 {
         tarefas.push(json!({"tipo": "revisao", "titulo": format!("Revisar {} questões vencidas", revisoes.min(80)),
@@ -375,9 +465,12 @@ fn plano_do_dia(
     };
     if let Some(top) = valor.first() {
         let nomes: Vec<String> = valor.iter().take(3).map(|v| v.nome.clone()).collect();
-        tarefas.push(json!({"tipo": "fracos", "titulo": format!("Treino de pontos fracos: {n_fracos} questões"),
+        tarefas.push(json!({"tipo": "fracos",
+            "titulo": if diagnostico { format!("Treino onde a nota mais rende: {n_fracos} questões") } else { format!("Treino de pontos fracos: {n_fracos} questões") },
             "detalhe": nomes.join(" · "),
-            "porque": if top.d_aprov >= 0.0005 {
+            "porque": if diagnostico {
+                "Por enquanto a ordem vem do peso de cada assunto na prova (edital e incidência da banca), não de fraquezas medidas. Depois do diagnóstico ela passa a mirar os seus pontos fracos de verdade.".to_string()
+            } else if top.d_aprov >= 0.0005 {
                 format!("São os assuntos onde estudar mais aumenta a chance de aprovação (o 1º vale +{:.1} ponto percentual por meio logit).", top.d_aprov * 100.0)
             } else {
                 format!("São os assuntos que mais somam nota esperada (+{:.2} ponto no 1º) e mais reduzem o risco de eliminação.", top.d_pontos)
@@ -387,9 +480,11 @@ fn plano_do_dia(
         tarefas.push(json!({"tipo": "avulsa", "titulo": format!("{n_avulsas} questões ranqueadas"),
             "porque": "Medida limpa do seu nível: questão inédita, escolhida na dificuldade que mais informa."}));
     }
-    tarefas.push(json!({"tipo": "simulado", "titulo": "Simulado", "detalhe": simulado,
-        "porque": "Prova completa treina ritmo, resistência e estratégia; é o que a previsão mais precisa para ser confiável."}));
-    json!({"fase": hz.fase, "dias": hz.dias, "oficial": hz.oficial, "feitas_hoje": feitas_hoje, "tarefas": tarefas})
+    if !diagnostico {
+        tarefas.push(json!({"tipo": "simulado", "titulo": "Simulado", "detalhe": simulado,
+            "porque": "Prova completa treina ritmo, resistência e estratégia; é o que a previsão mais precisa para ser confiável."}));
+    }
+    json!({"fase": hz.fase, "dias": hz.dias, "oficial": hz.oficial, "feitas_hoje": feitas_hoje, "medidas": medidas, "diagnostico": diagnostico, "tarefas": tarefas})
 }
 
 pub fn data_ms(d: &str) -> Option<i64> {

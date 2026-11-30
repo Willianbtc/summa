@@ -21,6 +21,7 @@ questões); a logística é sua.
 ## Linha de comando (`summa.exe` fica nesta pasta: rode `./summa.exe <comando>`; o app atualiza a cópia sozinho)
 ```
 summa info                                   visão geral (usuários, concursos, questões)
+summa versao                                 versão do programa (confira se o relatório parecer estranho)
 summa concursos                              concursos e ids
 summa spec <concurso>                        spec completa (disciplinas, assuntos, regras)
 summa taxonomia                              árvore canônica de assuntos

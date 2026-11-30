@@ -121,6 +121,23 @@ pub fn validar_questao(q: &Value) -> Result<String> {
         "disc" | "red" => {}
         outro => bail!("{id}: tipo '{outro}' desconhecido (me, ce, disc, red)"),
     }
+    // distratores (opcional): o equívoco que cada alternativa ERRADA representa
+    if let Some(d) = q.get("distratores").filter(|d| !d.is_null()) {
+        let d = d.as_object().ok_or_else(|| anyhow!("{id}: 'distratores' deve ser um objeto {{\"A\": \"equívoco\"}}"))?;
+        let correta = s(q, "correta");
+        let alts = q.get("alternativas").and_then(|a| a.as_object());
+        for (letra, v) in d {
+            if Some(letra) == correta.as_ref() {
+                bail!("{id}: 'distratores' descreve a alternativa correta ({letra}); só as erradas têm armadilha");
+            }
+            if tipo == "me" && alts.map_or(false, |a| !a.contains_key(letra)) {
+                bail!("{id}: 'distratores' cita a alternativa {letra}, que não existe");
+            }
+            if v.as_str().map(str::trim).map_or(true, str::is_empty) && v.get("rotulo").and_then(|x| x.as_str()).is_none() {
+                bail!("{id}: distrator {letra} sem rótulo do equívoco");
+            }
+        }
+    }
     Ok(tipo)
 }
 
@@ -310,7 +327,7 @@ impl Banco {
                 let anulada = q.get("anulada").and_then(|x| x.as_bool()).unwrap_or(false);
                 let hash = hash_questao(&enunciado, alternativas.as_ref());
                 let mut extra = Map::new();
-                for k in ["rubrica", "espelho", "max", "linhas", "proposta", "tags", "habilidade", "armadilha", "normas", "edital_item"] {
+                for k in ["rubrica", "espelho", "max", "linhas", "proposta", "tags", "habilidade", "armadilha", "distratores", "normas", "edital_item"] {
                     if let Some(x) = q.get(k) {
                         extra.insert(k.into(), x.clone());
                     }

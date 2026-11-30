@@ -56,7 +56,7 @@ impl Banco {
     /// Sem gabarito se o estudante ainda não respondeu.
     pub fn prompt_estudo(&self, questao: &str, usuario: Option<i64>) -> Result<String> {
         let respondeu = match usuario {
-            Some(u) => self.c.query_row("SELECT COUNT(*) FROM respostas WHERE usuario = ?1 AND questao = ?2", params![u, questao], |r| r.get::<_, i64>(0))? > 0,
+            Some(u) => self.c.query_row("SELECT COUNT(*) FROM respostas_vistas WHERE usuario = ?1 AND questao = ?2", params![u, questao], |r| r.get::<_, i64>(0))? > 0,
             None => false,
         };
         let q = self.questao_tela(questao, respondeu)?;

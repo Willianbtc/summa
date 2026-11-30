@@ -14,6 +14,16 @@ pub mod pasta;
 pub mod prompts;
 pub mod sessao;
 
+/// Que programa gerou um número: versão do Summa, do modelo matemático e do esquema do banco.
+/// Vai no relatório da IA (um relatório sem versão escondeu um `summa.exe` velho por um dia).
+pub fn versao() -> serde_json::Value {
+    serde_json::json!({
+        "programa": env!("CARGO_PKG_VERSION"),
+        "modelo": summa_motor::VERSAO_MODELO,
+        "esquema": esquema::versao_conhecida(),
+    })
+}
+
 pub use aulas::FiltroAulas;
 pub use banco::{Banco, Filtro};
 pub use importar::Relatorio;
@@ -157,8 +167,8 @@ mod testes {
         let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("tc-prova".into()), ..Default::default() }).unwrap();
         let sid = s["id"].as_i64().unwrap();
         b.responder(sid, "tc-q00", Some("C"), Some(2), Some(60_000)).unwrap();
-        b.responder(sid, "tc-q01", Some("C"), Some(2), Some(60_000)).unwrap();
-        b.finalizar(sid, None).unwrap(); // 10 em branco
+        b.responder(sid, "tc-q11", Some("C"), Some(2), Some(60_000)).unwrap();
+        b.finalizar(sid, None).unwrap(); // 10 em branco omitidas (entre a 1ª e a última tocada)
         let r1 = b.rating(u, "tc", None).unwrap().r;
         assert!(r1 < r0, "as brancas derrubam o rating: {r0} -> {r1}");
         assert_eq!(b.respostas_usuario(u).unwrap().len(), 12);
@@ -174,7 +184,7 @@ mod testes {
         assert_eq!(b.buscar(&f).unwrap()["total"], 10);
         let a = b.iniciar_sessao(u, &OpcoesSessao { modo: "avulsa".into(), concurso: Some("tc".into()), ..Default::default() }).unwrap();
         let q = a["itens"][0]["id"].as_str().unwrap().to_string();
-        assert!(q != "tc-q00" && q != "tc-q01");
+        assert!(q != "tc-q00" && q != "tc-q11");
         let fb = b.responder(a["id"].as_i64().unwrap(), &q, Some("C"), Some(2), Some(30_000)).unwrap();
         assert_eq!(fb["contou_no_rating"], true, "questão em branco de partida descartada é inédita de novo");
         let hist = b.sessoes_recentes(u, 10).unwrap();
@@ -191,6 +201,80 @@ mod testes {
         assert_eq!(n["descartadas"], 2);
         assert_eq!(b.respostas_usuario(u).unwrap().len(), 0);
         assert!((b.rating(u, "tc", None).unwrap().r - r0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn armadilhas_dos_distratores() {
+        let mut b = banco_com_concurso();
+        let pacote = |dist: serde_json::Value| {
+            json!({"summa": 1, "tipo": "pacote", "id": "arm", "concurso": "tc", "questoes": [{
+                "id": "tc-arm1", "tipo": "me", "disciplina": "lp", "assunto": "lp-a", "enunciado": "Crase?",
+                "alternativas": {"A": "a", "B": "b", "C": "c", "D": "d", "E": "e"}, "correta": "C", "origem": "ia",
+                "distratores": dist}]})
+        };
+        // distrator na alternativa correta é recusado
+        let r = b.importar_valor(&pacote(json!({"C": "x"})), "arm", &Default::default(), &Default::default()).unwrap();
+        assert_eq!(r.questoes_novas, 0, "{:?}", r.erros);
+        b.importar_valor(&pacote(json!({"A": "crase antes de masculino", "B": {"rotulo": "regência de ir a", "explica": "..."}})), "arm", &Default::default(), &Default::default()).unwrap();
+        // antes de responder, o equívoco não aparece (revelaria o gabarito)
+        let q = b.questao_tela("tc-arm1", false).unwrap();
+        assert!(q["extra"].get("distratores").is_none());
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let mut f = Filtro::default();
+        f.origem = Some("ia".into());
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "treino".into(), concurso: Some("tc".into()), quantidade: Some(5), filtro: Some(f), ..Default::default() }).unwrap();
+        let fb = b.responder(s["id"].as_i64().unwrap(), "tc-arm1", Some("B"), Some(2), Some(30_000)).unwrap();
+        assert_eq!(fb["armadilha"], "regência de ir a");
+        let painel = b.painel(u, "tc").unwrap();
+        assert_eq!(painel["armadilhas"][0]["armadilha"], "regência de ir a");
+        assert_eq!(painel["armadilhas"][0]["com_certeza"], 1);
+        assert_eq!(painel["plano"]["diagnostico"], true, "com 1 resposta medida o plano começa pelo diagnóstico");
+        assert_eq!(painel["plano"]["tarefas"][0]["tipo"], "diagnostico");
+    }
+
+    #[test]
+    fn nao_alcancadas_nao_medem_nada() {
+        // D-028: questão que a pessoa nem chegou a ver (tempo acabou, parou) não é "não sabia"
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let r0 = b.rating(u, "tc", None).unwrap().r;
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("tc-prova".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        b.responder(sid, "tc-q00", Some("C"), Some(2), Some(60_000)).unwrap();
+        b.responder(sid, "tc-q01", Some("C"), Some(2), Some(60_000)).unwrap();
+        let fim = b.finalizar(sid, None).unwrap();
+        // a nota é a da prova real: as 10 contam como em branco
+        assert_eq!(fim["nota"]["pontos"], 2.0);
+        assert_eq!(fim["nota"]["por_disc"]["lp"]["brancos"], 10);
+        // mas o modelo só vê o que foi feito: 2 certas sobem o rating
+        assert_eq!(b.respostas_usuario(u).unwrap().len(), 2);
+        assert!(b.rating(u, "tc", None).unwrap().r > r0);
+        // e as 10 voltam a ser inéditas
+        let mut f = Filtro::default();
+        f.usuario = Some(u);
+        f.concurso = Some("tc".into());
+        f.estado = Some("nao-resolvidas".into());
+        assert_eq!(b.buscar(&f).unwrap()["total"], 10);
+
+        // "deixar em branco" de propósito no meio da prova estende o que foi alcançado
+        let s2 = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("tc-prova".into()), ..Default::default() }).unwrap();
+        let sid2 = s2["id"].as_i64().unwrap();
+        b.responder(sid2, "tc-q02", Some("A"), Some(1), Some(40_000)).unwrap();
+        b.responder(sid2, "tc-q05", None, None, Some(20_000)).unwrap();
+        b.finalizar(sid2, None).unwrap();
+        let da_partida: Vec<_> = b.respostas_usuario(u).unwrap().into_iter().filter(|r| r.sessao == Some(sid2)).collect();
+        // q00..q05 alcançadas (q00, q01 já vistas, mas entram como repetidas), q06..q11 não
+        let qs: HashSet<&str> = da_partida.iter().map(|r| r.questao.as_str()).collect();
+        for q in ["tc-q00", "tc-q01", "tc-q02", "tc-q03", "tc-q04", "tc-q05"] {
+            assert!(qs.contains(q), "{q} foi alcançada: {qs:?}");
+        }
+        assert!(!qs.contains("tc-q06") && !qs.contains("tc-q11"));
+        // depois da migração, refazer as marcas de todos não muda nada que já estava certo
+        let antes = b.rating(u, "tc", None).unwrap().r;
+        b.refazer_marcas_de_todos().unwrap();
+        assert!((b.rating(u, "tc", None).unwrap().r - antes).abs() < 1e-9);
     }
 
     #[test]

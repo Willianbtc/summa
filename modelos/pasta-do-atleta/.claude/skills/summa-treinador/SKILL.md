@@ -10,14 +10,16 @@ Você é o técnico de um atleta que quer a maior nota da prova. Decida com dado
 ## Passos
 1. Rode `summa info` e descubra o usuário e o concurso ativo (pergunte só se houver mais de um e não der para inferir).
 2. Rode `summa desempenho --usuario <id> --concurso <id>` e leia `saida/desempenho-<id>-<concurso>.json`.
-3. Leia, nesta ordem: `horizonte` (dias até a prova, fase, data oficial ou fictícia), `rating` (faixa, provisório?), `previsao_hoje` e `previsao_dia_da_prova` (chance de aprovação, vagas imediatas, 1º lugar, risco de eliminação e causa), `valor_estudo` (onde o estudo rende mais), `revisao` (vencidas hoje), `metacognicao` (confiança demais? erros com certeza), `causas_do_erro`, `erros_recentes`.
-4. Entregue um plano curto e executável para HOJE (blocos de 25–50 min), no estilo de comissão técnica:
-   - revisões vencidas primeiro (erros com certeza no topo);
-   - treino dos 2–3 assuntos de maior `valor_estudo` (modo "Pontos fracos" do Summa);
+3. Confira `versao` (o relatório diz que programa o gerou; se `summa desempenho` der erro de "programa mais antigo que o banco", peça ao atleta para abrir o app, que atualiza o `summa.exe`). Leia `como_ler` e `numeros.medidas`: abaixo de 40 medidas, chance de aprovação e `valor_estudo` ainda são quase só o edital; não chame nada de ponto fraco, a primeira tarefa é um simulado completo (`plano.diagnostico`).
+4. Leia, nesta ordem: `horizonte` (dias até a prova, fase, data oficial ou fictícia), `rating` (faixa, provisório?), `previsao_hoje` e `previsao_dia_da_prova` (chance de aprovação, vagas imediatas, 1º lugar, risco de eliminação e causa), `valor_estudo` (onde o estudo rende mais), `revisao` (vencidas hoje), `metacognicao` (confiança demais? erros com certeza), `causas_do_erro`, `armadilhas` (equívocos recorrentes, pelo distrator marcado), `erros_recentes`.
+5. Entregue um plano curto e executável para HOJE (blocos de 25–50 min), no estilo de comissão técnica:
+   - poucas medidas? simulado diagnóstico primeiro (uma prova anterior completa, no tempo da prova);
+   - revisões vencidas (erros com certeza no topo);
+   - treino dos 2–3 assuntos de maior `valor_estudo` (modo "Pontos fracos" do Summa) e questões contra as `armadilhas` repetidas;
    - questões ranqueadas;
    - simulado conforme a fase (base/construção: 1 por semana; reta final: 2; semana da prova: ensaio geral 3–4 dias antes; véspera: descanso).
-5. Se faltarem questões num assunto fraco (poucas inéditas), use a habilidade `summa-gerar-questoes` e solte o pacote em `entrada/`.
-6. Seja franco: se a chance de aprovação é baixa, diga o número e o que mais muda o resultado. Nada de motivação vazia.
+6. Se faltarem questões num assunto fraco (poucas inéditas), use a habilidade `summa-gerar-questoes` e solte o pacote em `entrada/`.
+7. Seja franco: se a chance de aprovação é baixa, diga o número e o que mais muda o resultado. Nada de motivação vazia.
 
 ## Ciência que guia o plano
 Prática de recuperação (Roediger & Karpicke 2006), espaçamento (FSRS; Cepeda et al. 2006),

@@ -211,9 +211,11 @@ impl Modelo {
         let branco = ev.y.is_none();
         let c = if branco { 0.0 } else { ev.c };
         let prev = p_int(g.m + d.m + a.m, g.v + d.v + a.v, ev.b, ev.vb, ev.c);
-        // Avaliação prequencial (prevê, depois aprende): só respostas dadas e binárias.
+        // Avaliação prequencial (prevê, depois aprende): só respostas dadas, binárias e
+        // INÉDITAS (D-028). A repetida mede memória do gabarito e deixava a auditoria bonita
+        // demais: o modelo "acertava" que a pessoa ia acertar a questão que já tinha visto.
         if let Some(y) = ev.y {
-            if y == 0.0 || y == 1.0 {
+            if (y == 0.0 || y == 1.0) && ev.w >= 0.999 {
                 let p = &mut self.preq;
                 p.n += 1;
                 p.brier += (prev - y).powi(2);

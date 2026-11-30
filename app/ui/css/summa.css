@@ -232,6 +232,11 @@ label.campo { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px
 .feedback .veredito { font: 700 18px var(--f-titulo); }
 .feedback .comentario { margin-top: 12px; color: #DAD7D0; font: 15.5px/1.75 var(--f-leitura); max-width: 72ch; }
 .comentario p { margin: 0 0 12px; }
+/* armadilha: o equívoco da alternativa marcada (vermelho discreto, como a caixa .armadilha das aulas) */
+.armadilha { margin-top: 12px; padding: 10px 14px; border-left: 3px solid var(--errado); border-radius: 0 var(--raio-p) var(--raio-p) 0; background: rgba(239,83,80,.07); max-width: 72ch; }
+.armadilha .rotulo { color: #F08F8D; display: block; margin-bottom: 4px; }
+.armadilha > div { color: #EAD9D8; font: 15px/1.6 var(--f-leitura); }
+.armadilha > div p { margin: 0; }
 .comentario p:last-child, .comentario .formula:last-child { margin-bottom: 0; }
 
 /* Fórmulas (lib/mat.js → MathML nativo). Cambria Math vem com o Windows: frações empilhadas,

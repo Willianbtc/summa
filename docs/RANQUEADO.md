@@ -42,7 +42,7 @@ com outro número de alternativas, a tela mostra o acerto equivalente (o acaso m
 
 ## 4. Partidas
 - **Questão avulsa ranqueada**: escolhida para informar ao máximo (acerto previsto ~65%), com o assunto sorteado pela composição do edital (a mistura da prova real). O "+12/−9" aparece na hora.
-- **Simulado e sob medida**: contam só as questões inéditas para você. Em branco conta como "não sabia" (peso 0,7).
+- **Simulado e sob medida**: contam só as questões inéditas para você. Em branco **omitida** (antes da última questão que você tocou) conta como "não sabia" (peso 0,7); em branco **não alcançada** (depois dela: o tempo acabou ou você parou) conta só na nota da partida e volta a ser inédita (D-028).
 - **Rating de desempenho** da partida: máxima verossimilhança só com as respostas dela (o "performance rating" de torneio de xadrez).
 - **Treino, pontos fracos, revisão, caderno**: não mexem no rating (mas alimentam o modelo de conhecimento).
 

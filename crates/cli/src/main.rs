@@ -10,6 +10,7 @@ const AJUDA: &str = r#"summa — linha de comando do Summa (treino por questões
 
 USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUMMA_PASTA, ou a escolhida no app)
 
+  versao                                 versão do programa, do modelo e do esquema do banco
   info                                   visão geral: pasta, usuários, concursos, questões
   usuarios                               lista os usuários
   novo-usuario <nome>                    cria um usuário
@@ -84,6 +85,10 @@ fn rodar() -> Result<()> {
         imprimir(&summa_nucleo::importar::exemplo_pacote());
         return Ok(());
     }
+    if matches!(cmd, "versao" | "--version" | "-V") {
+        imprimir(&summa_nucleo::versao());
+        return Ok(());
+    }
     let dir = a
         .opts
         .get("pasta")
@@ -110,6 +115,7 @@ fn rodar() -> Result<()> {
     match cmd {
         "info" => {
             let mut v = b.estatisticas()?;
+            v["versao"] = summa_nucleo::versao();
             v["pasta"] = json!(dir.to_string_lossy());
             v["usuarios_lista"] = json!(b.listar_usuarios()?);
             v["concursos_lista"] = json!(b.listar_concursos()?);

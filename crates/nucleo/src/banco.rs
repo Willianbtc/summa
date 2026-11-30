@@ -87,10 +87,21 @@ pub struct Banco {
 impl Banco {
     /// Abre (ou cria) a pasta do atleta e o banco.
     pub fn abrir(pasta: &Path) -> Result<Banco> {
-        crate::pasta::preparar(pasta)?;
+        std::fs::create_dir_all(pasta)?;
         let c = Connection::open(pasta.join("summa.db"))?;
+        // Antes de mexer em qualquer arquivo da pasta: um programa mais velho que o banco não
+        // pode nem "atualizar" os modelos (voltaria as habilidades da IA para a versão velha).
+        esquema::conferir_versao(&c)?;
+        crate::pasta::preparar(pasta)?;
+        let antes = esquema::versao_do_banco(&c)?;
         esquema::migrar(&c)?;
-        Ok(Banco { c, pasta: pasta.to_path_buf(), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None) })
+        let mut b = Banco { c, pasta: pasta.to_path_buf(), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None) };
+        if antes > 0 && antes < 5 {
+            // v5 (D-028) mudou o que torna uma questão "já vista": refaz as marcas de 1ª resposta
+            // e grava um ponto novo no gráfico do rating com o valor certo.
+            b.refazer_marcas_de_todos()?;
+        }
+        Ok(b)
     }
 
     /// Banco em memória (testes).
@@ -349,7 +360,10 @@ impl Banco {
                 v[k] = Value::Null;
             }
             if let Some(e) = v.get_mut("extra").and_then(|e| e.as_object_mut()) {
-                e.remove("espelho");
+                // revelam o gabarito: o espelho e o equívoco de cada alternativa errada
+                for k in ["espelho", "distratores", "armadilha"] {
+                    e.remove(k);
+                }
             }
         }
         Ok(v)

@@ -8,11 +8,13 @@ description: Gera questões inéditas de concurso no estilo e nível da banca e 
 ## Antes de escrever
 1. `summa spec <concurso>`: ids de disciplina e assunto, formato (me/ce, nº de alternativas), banca.
 2. `summa taxonomia`: o nó canônico (`taxon`) de cada assunto.
-3. Se houver `saida/desempenho-*.json`, mire nos assuntos de maior `valor_estudo` e nos `erros_recentes` (gere questões contra a armadilha em que ele caiu).
+3. Se houver `saida/desempenho-*.json`, leia `como_ler` primeiro (com poucas `numeros.medidas`, `valor_estudo` ainda é só o peso do edital). Mire nos assuntos de maior `valor_estudo`, nos `erros_recentes` (cada um traz `marcou`, `correta` e a `armadilha`) e nas `armadilhas` recorrentes: gere questões cujos distratores repitam o mesmo equívoco com roupa nova.
 4. Estude o estilo da banca nas questões oficiais do banco (`summa prompt-estudo <id>` mostra uma questão) — verbos de comando, tamanho, tipo de distrator. **Não copie** questões de plataformas/cursinhos (direito autoral); questão oficial de prova pode ser usada como referência de estilo.
 
 ## Escrever (cada questão)
 - Nível da banca ou acima; **nunca fácil**. Distratores plausíveis, cada um explorando um erro real.
+- `distratores`: para **cada alternativa errada**, o equívoco que leva a marcá-la, num rótulo curto e reutilizável (ex.: `{"A": "Aplica juros simples onde o regime é composto", "D": "Esquece de converter a taxa anual para mensal"}`). Use o mesmo rótulo para o mesmo equívoco em questões diferentes: é assim que o Summa conta as armadilhas recorrentes do atleta. A correta nunca entra.
+- `dificuldade`: `facil`, `media` ou `dificil` de verdade, comparando com as oficiais da banca no mesmo assunto (não marque tudo como `media`: o rating usa esse rótulo para pesar acerto em questão difícil).
 - Resolva do zero, **sem olhar o gabarito que você pensou**; depois, numa segunda passagem independente, confira. Se divergir, corrija ou descarte.
 - `comentario`: por que a certa é certa, por que o distrator mais tentador engana, e a base (artigo, regra, conta). 200–600 caracteres, em 2 ou 3 parágrafos curtos (linha em branco entre eles), nunca um bloco só.
 - Fórmulas e contas (enunciado, alternativas e comentário) na escrita LaTeX de `FORMATOS.md` (`\(…\)` na frase, `\[…\]` em destaque, frações com `\frac`): o Summa as desenha como num caderno. Nada de `a/b` ou `x^2` no texto.

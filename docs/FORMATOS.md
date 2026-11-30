@@ -55,8 +55,9 @@ Regras gerais:
 | `taxon` | nó da taxonomia canônica (ex.: `lp.sintaxe.crase`); faz o conhecimento valer para todos os concursos. Lista: `summa taxonomia` |
 | `origem` | `oficial` (prova real da banca) · `professor` (curso/cursinho) · `ia` (gerada por IA) · `adaptada`. **Nunca** chame de oficial o que não é |
 | `banca`, `ano`, `orgao`, `cargo`, `prova` | aparecem durante a questão (nas oficiais, o cargo é obrigatório) |
-| `dificuldade` | `facil` · `media` · `dificil` (ponto de partida; as respostas recalibram) |
+| `dificuldade` | `facil` · `media` · `dificil`: é a dificuldade que o modelo usa (b = −1, 0, +1 logit). Marque de verdade, comparando com as oficiais do assunto; tudo `media` apaga a diferença entre acertar fácil e acertar difícil |
 | `comentario` | obrigatório nas questões de IA: por que a certa é certa, o distrator mais tentador e a base |
+| `distratores` | recomendado nas de IA: o equívoco de **cada alternativa errada**, num rótulo curto e reutilizável: `{"A": "aplica juros simples no regime composto", "D": {"rotulo": "esquece de converter a taxa", "explica": "..."}}`. A correta não entra. Aparece ao atleta só depois de responder ("a armadilha em que você caiu") e o Summa conta as armadilhas que se repetem |
 | `anulada` | `true` = vale ponto para todos (ou é desconsiderada, conforme a spec) |
 | `texto` | id de um texto-base do mesmo pacote |
 | Discursiva/redação | `max` (nota máxima), `rubrica` (critérios da banca), `espelho` (padrão de resposta, só aparece depois de responder), `linhas` |

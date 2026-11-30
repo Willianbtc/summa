@@ -33,10 +33,12 @@ Requisitos: Rust (MSVC) e o WebView2 (já vem no Windows 11).
 ## Documentação
 | | |
 |---|---|
+| [Como funciona](docs/COMO-FUNCIONA.md) | o programa inteiro, algoritmo por algoritmo (comece por aqui) |
 | [Visão e princípios](docs/VISAO.md) | o objetivo e o que não se quebra |
 | [Arquitetura](docs/ARQUITETURA.md) | camadas, fluxos, como acrescentar |
 | [Ranqueado](docs/RANQUEADO.md) | por que o rating é justo |
 | [Ciência](docs/pesquisa/CIENCIA.md) | a evidência por trás de cada recurso |
+| [Avaliação](docs/pesquisa/AVALIACAO.md) | o que está bom, o que falta e em que ordem fazer |
 | [Formatos](docs/FORMATOS.md) | o que entra no Summa (para humanos e IA) |
 | [Roteiro](docs/ROTEIRO.md) | o que está feito e o que vem |
 | [Decisões](docs/decisoes/DECISOES.md) | cada escolha e o porquê |

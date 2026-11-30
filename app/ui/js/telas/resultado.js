@@ -2,6 +2,7 @@
 import { api, h, icone, num, pct, sinal, duracao, dataHora, erro } from "../lib/base.js";
 import { emblema, CORES_FAIXA } from "../lib/graficos.js";
 import { caixaAulasDaQuestao } from "../lib/aulas.js";
+import { caixaArmadilha, rotuloArmadilha } from "../lib/base.js";
 import { S, ir } from "../app.js";
 import { iniciarSessao } from "./jogar.js";
 import { descartarPartida } from "./historico.js";
@@ -27,7 +28,9 @@ export async function render(el, params) {
         (n.motivos || []).map((m) => h("div.mudo", { style: { fontSize: "12.5px" } }, "· " + m)))
         : h("div.kpi.num", `${certas}/${obj.length}`),
       h("div.linha", { style: { marginTop: "12px", gap: "14px" } },
-        h("span.certo.num", `✓ ${certas}`), h("span.errado.num", `✗ ${erradas}`), h("span.mudo.num", `○ ${brancas} em branco`), h("span.mudo.num", `⏱ ${duracao(tempo)}`))),
+        h("span.certo.num", `✓ ${certas}`), h("span.errado.num", `✗ ${erradas}`), h("span.mudo.num", `○ ${brancas} em branco`), h("span.mudo.num", `⏱ ${duracao(tempo)}`)),
+      s.nao_alcancadas ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" }, title: "Na psicometria, questão não alcançada não mede o que você sabe" },
+        `${s.nao_alcancadas} em branco depois da última que você tocou: contam na nota, como na prova real, mas não no rating nem no domínio (você não chegou nelas). Voltam como inéditas.`) : null),
     h("div.card",
       h("h3", "Rating"),
       ratingNovo ? h("div.linha", { style: { gap: "16px" } }, emblema(ratingNovo.faixa.nivel, 84, ratingNovo.provisorio),
@@ -37,7 +40,7 @@ export async function render(el, params) {
     h("div.card",
       h("h3", "Próximo passo"),
       h("div.col",
-        erradas + brancas > 0 ? h("button.btn.prim", { on: { click: () => criarRevisao() } }, icone("revisao"), `Treinar as ${erradas + brancas} que errou`) : null,
+        erradas + brancas > 0 ? h("button.btn.prim", { on: { click: () => criarRevisao() } }, icone("revisao"), `Treinar as ${erradas + brancas} que não acertou`) : null,
         h("button.btn", { on: { click: () => ir("painel") } }, icone("painel"), "Voltar ao painel"),
         h("button.btn.fantasma", { on: { click: () => ir("jogar") } }, icone("jogar"), "Jogar de novo"),
         s.descartada == null ? h("button.btn.fantasma", { title: "Não fez a sério? Tira esta partida de todas as contas", on: { click: async () => { if (await descartarPartida(s.id)) ir("historico"); } } }, "Descartar esta partida") : h("div.mudo", "Partida descartada: não conta em nada.")),
@@ -77,6 +80,7 @@ export async function render(el, params) {
         q.texto?.conteudo ? h("details", h("summary.mudo", "Texto-base"), h("div.texto-base", { style: { maxHeight: "260px", position: "static" } }, texto(q.texto.conteudo, { numerar: true }))) : null,
         h("div.enunciado", { style: { marginTop: "10px" } }, texto(q.enunciado)),
         q.alternativas ? h("div.alts", Object.entries(q.alternativas).map(([L, t]) => h("div.alt.trava" + (L === q.correta ? ".certa" : L === q.resposta?.marcada ? ".errada" : ""), h("span.letra", L), h("span", texto(t))))) : null,
+        caixaArmadilha(rotuloArmadilha(q.extra?.distratores, q.resposta?.y === 0 ? q.resposta?.marcada : null)),
         q.comentario ? h("div.feedback", h("div.comentario", texto(q.comentario)), q.base ? h("div.mudo", { style: { fontSize: "12px" } }, "Base: " + q.base) : null) : null,
         // sessão já finalizada: o gabarito está à mostra, a aula pode aparecer
         caixaAulasDaQuestao(q.id)]);

@@ -34,31 +34,40 @@ export async function render(el) {
     ["Cadastro de reserva", Math.max(0, hoje.p_aprov - hoje.p_imed), "#5BA7E8"],
     ["Vaga imediata", hoje.p_imed, "#3DBE84"],
   ];
-  const poucos = p.numeros.respondidas < 30;
+  // só a 1ª resposta a cada questão mede: repetir questão não deixa a previsão confiável
+  const medidas = p.numeros.medidas ?? p.numeros.respondidas;
+  const poucos = medidas < 30;
+  // com quase nada medido o número seria só o chute inicial do modelo (candidato médio):
+  // não se mostra número que não foi medido (princípio 1 da Visão)
+  const semMedida = medidas < 10;
+  const kp = (v, d = 0) => (semMedida ? "—" : pct(v, d));
   const cardChance = h("div.card" + (poucos ? ".provisoria" : ""),
     h("h3", "Chance de aprovação", h("span.dir.mudo", "Monte Carlo · " + num(hoje.n) + " provas simuladas")),
     h("div.linha", { style: { alignItems: "flex-end", gap: "28px" } },
-      h("div", h("div.rotulo", "Hoje"), h("div.kpi.num", pct(hoje.p_aprov))),
-      h("div", h("div.rotulo", { title: "Projeção pelo seu ritmo de melhora" }, "Dia da prova"), h("div.kpi.m.num", { style: { color: "var(--ouro-claro)" } }, pct(dia.p_aprov))),
-      h("div", h("div.rotulo", "1º lugar"), h("div.kpi.p.num", pct(hoje.p1, 1))),
-      h("div", h("div.rotulo", "Gabaritar"), h("div.kpi.p.num", pct(hoje.p_max, 1)))),
-    h("div.desfechos", faixasDesf.map(([n, v, c]) => h("i", { title: `${n}: ${pct(v, 1)}`, style: { width: (v * 100).toFixed(2) + "%", background: c } }))),
-    h("div.legenda", faixasDesf.map(([n, v, c]) => h("span", { style: { "--c": c } }, `${n} ${pct(v)}`))),
-    poucos ? h("div.aviso", { style: { marginTop: "10px", fontSize: "12.5px" } }, `Previsão provisória: com ${p.numeros.respondidas} respostas o modelo ainda parte do candidato médio. Responda pelo menos 30 questões (o ideal é um simulado completo) para o número valer.`) : null,
+      h("div", h("div.rotulo", "Hoje"), h("div.kpi.num", kp(hoje.p_aprov))),
+      h("div", h("div.rotulo", { title: "Projeção pelo seu ritmo de melhora" }, "Dia da prova"), h("div.kpi.m.num", { style: { color: "var(--ouro-claro)" } }, kp(dia.p_aprov))),
+      h("div", h("div.rotulo", "1º lugar"), h("div.kpi.p.num", kp(hoje.p1, 1))),
+      h("div", h("div.rotulo", "Gabaritar"), h("div.kpi.p.num", kp(hoje.p_max, 1)))),
+    semMedida ? h("div", { style: { marginTop: "12px" } }, h("div.rotulo", `Medindo: ${medidas} de 30 respostas inéditas`),
+      h("div.barra", { style: { marginTop: "6px" } }, h("i", { style: { width: Math.min(100, (medidas / 30) * 100).toFixed(0) + "%", background: "var(--ouro)" } }))) : null,
+    semMedida ? null : h("div.desfechos", faixasDesf.map(([n, v, c]) => h("i", { title: `${n}: ${pct(v, 1)}`, style: { width: (v * 100).toFixed(2) + "%", background: c } }))),
+    semMedida ? null : h("div.legenda", faixasDesf.map(([n, v, c]) => h("span", { style: { "--c": c } }, `${n} ${pct(v)}`))),
+    poucos ? h("div.aviso", { style: { marginTop: "10px", fontSize: "12.5px" } }, `Previsão provisória: com ${medidas} respostas inéditas o modelo ainda parte do candidato médio. Responda pelo menos 30 questões novas (o ideal é um simulado completo) para o número valer.`) : null,
     Object.keys(hoje.elim_por || {}).length ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" } },
       "Maior risco de eliminação: ", Object.entries(hoje.elim_por).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} (${pct(v)})`).join(" · ")) : null);
 
-  const cardNota = h("div.card",
+  const cardNota = h("div.card" + (poucos ? ".provisoria" : ""),
     h("h3", "Nota provável"),
     h("div.linha", { style: { alignItems: "baseline", gap: "10px" } },
-      h("div.kpi.num", num(hoje.quantis.p50, hoje.max > 100 ? 0 : 1)), h("span.mudo", "de " + num(hoje.max))),
-    h("div.mudo", { style: { fontSize: "12.5px" } }, `80% das provas simuladas entre ${num(hoje.quantis.p10, 1)} e ${num(hoje.quantis.p90, 1)}`),
-    histograma(hoje.hist, { corte: hoje.corte, primeiro: hoje.primeiro, max: hoje.max }),
+      h("div.kpi.num", semMedida ? "—" : num(hoje.quantis.p50, hoje.max > 100 ? 0 : 1)), h("span.mudo", "de " + num(hoje.max))),
+    h("div.mudo", { style: { fontSize: "12.5px" } }, semMedida ? "Aparece depois das primeiras respostas inéditas." : `80% das provas simuladas entre ${num(hoje.quantis.p10, 1)} e ${num(hoje.quantis.p90, 1)}`),
+    semMedida ? null : histograma(hoje.hist, { corte: hoje.corte, primeiro: hoje.primeiro, max: hoje.max }),
     h("div.mudo", { style: { fontSize: "12px" } }, `Corte estimado ${num(hoje.corte, 1)} · 1º lugar ${num(hoje.primeiro, 1)} — `, h("span", { title: p.concurso.classificacao?.fonte || "" }, "estimativas da spec")));
 
   // ---------- plano do dia ----------
-  const iconeTarefa = { revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", descanso: "respirar" };
+  const iconeTarefa = { diagnostico: "prova", revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", descanso: "respirar" };
   const acaoTarefa = {
+    diagnostico: () => ir("jogar", { aba: "simulados" }),
     revisao: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }),
     fracos: () => iniciarSessao(opcoesFracos(S.concurso, 20)),
     avulsa: () => iniciarSessao({ modo: "avulsa", concurso: S.concurso }),
@@ -71,12 +80,13 @@ export async function render(el) {
       h("div", h("div.t", t.titulo), t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque),
         t.tipo === "fracos" ? h("div.d", "Questões: " + (ORIGENS_FRACOS.find(([v]) => v === origemFracos())?.[1] || "Todas as origens").toLowerCase() + " · ",
           h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("jogar", { aba: "fracos" }); } } }, "mudar")) : null),
-      acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "revisao" || t.tipo === "fracos" ? ".prim" : ""), { on: { click: acaoTarefa[t.tipo] } }, "Começar") : null)),
+      acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "diagnostico" || t.tipo === "revisao" || (t.tipo === "fracos" && !p.plano.diagnostico) ? ".prim" : ""), { on: { click: acaoTarefa[t.tipo] } }, "Começar") : null)),
     h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, `Hoje: ${p.numeros.hoje} questões · ${p.numeros.dias_ativos_30} dias de estudo nos últimos 30`));
 
   // ---------- onde o estudo rende mais ----------
   const cardValor = h("div.card",
     h("h3", "Onde o estudo rende mais", h("span.dir.mudo", "ganho na chance se o assunto subir ½ logit")),
+    p.plano.diagnostico ? h("div.mudo", { style: { fontSize: "12.5px", marginBottom: "8px" } }, "Por enquanto a ordem vem do peso de cada assunto na prova: o modelo ainda não mediu seus pontos fracos. Faça o simulado diagnóstico.") : null,
     p.valor_estudo.slice(0, 8).map((v) => h("div.valor-linha",
       h("div", { title: v.a }, v.nome, h("div.barra", { style: { marginTop: "4px" } }, h("i", { style: { width: (v.dominio * 100).toFixed(0) + "%", background: corDominio(v.dominio) } }))),
       h("div.num", { style: { textAlign: "right", color: v.d_aprov > 0.0005 ? "var(--certo)" : "var(--mudo)" } }, v.d_aprov > 0.0005 ? "+" + pct(v.d_aprov, 1) : sinal(v.d_pontos, 2) + " pt"),
@@ -128,10 +138,21 @@ export async function render(el) {
       h("div", h("div.kpi.p.num", num(p.numeros.disponiveis_ineditas)), h("div.rotulo", "inéditas p/ você")),
       h("div", h("div.kpi.p.num", aud ? num(aud.brier, 3) : "—"), h("div.rotulo", { title: "Erro de Brier das previsões do próprio modelo (menor é melhor; 0,25 = chute)" }, "auditoria do modelo"))));
 
+  // ---------- armadilhas: o equívoco por trás dos erros ----------
+  const arms = p.armadilhas || [];
+  const cardArmadilhas = arms.length ? h("div.card.span2",
+    h("h3", "Armadilhas em que você cai", h("span.dir.mudo", "o equívoco por trás do erro")),
+    arms.slice(0, 6).map((a) => h("div.linha.entre", { style: { padding: "6px 0", borderBottom: "1px solid var(--borda)" } },
+      h("div", h("div", a.armadilha), h("div.mudo", { style: { fontSize: "12px" } }, a.no || "")),
+      h("div.linha", { style: { gap: "8px" } },
+        a.com_certeza ? h("span.chip.errado", { title: "Vezes em que caiu com certeza" }, `${a.com_certeza} com certeza`) : null,
+        h("span.num", `${a.vezes}×`)))),
+    h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, "Peça à sua IA questões contra estas armadilhas: o relatório da pasta saida/ já as traz.")) : null;
+
   el.append(
     h("div.heroi", cardRating, cardChance, cardNota),
     h("div.grade.g3", { style: { marginTop: "16px" } }, h("div.span2", cardPlano), cardRevisao),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardMapa, cardValor),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardHist, cardMeta),
-    h("div.grade.g3", { style: { marginTop: "16px" } }, cardNumeros));
+    h("div.grade.g3", { style: { marginTop: "16px" } }, cardNumeros, cardArmadilhas));
 }

@@ -4,6 +4,7 @@ Summa: programa de Windows (Rust + Tauri) de treino por questões para concurso 
 pt-BR; comentários e textos de tela em português.
 
 ## Ler antes (nesta ordem, só o necessário)
+0. **`docs/COMO-FUNCIONA.md`** — o programa inteiro explicado para quem chega sem contexto (cada algoritmo com fórmula, parâmetros e arquivo). Para decidir o que melhorar: `docs/pesquisa/AVALIACAO.md` (fila recomendada).
 1. `docs/VISAO.md` — objetivo e princípios que não se quebram.
 2. `docs/ARQUITETURA.md` — mapa das camadas e "como acrescentar".
 3. Mexeu em rating/medida? `docs/RANQUEADO.md` e o topo de `crates/motor/src/medida.rs`/`liga.rs`.
@@ -22,6 +23,7 @@ pt-BR; comentários e textos de tela em português.
 
 ## Comandos
 - Testes: `cargo test -p summa-motor -p summa-nucleo` (rodar antes de terminar qualquer mudança no motor/núcleo).
+- Versão que está rodando: `summa versao` (programa, modelo, esquema). Depois de compilar ou publicar, copie o `summa.exe` novo para a pasta do atleta (o app faz isso ao abrir, mas só o app instalado).
 - App: `cargo run --release -p summa-app`. CLI: `cargo run --release -p summa-cli -- ajuda`.
 - Testar telas no navegador: `summa servir --porta 8790 --ui app/ui --pasta <pasta de teste>` (nunca a pasta real do atleta).
 - Mexeu em `app/ui/js/lib/mat.js` (fórmulas)? `python -X utf8 ferramentas/sincronizar-mat.py` copia para o modelo de aula (o teste `modelo_de_aula_tem_o_mat_atual` avisa).

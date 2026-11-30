@@ -30,8 +30,14 @@ fn copiar_cli(pasta: &std::path::Path) {
     let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) else { return };
     let origem = dir.join("summa.exe");
     let destino = pasta.join("summa.exe");
-    let tam = |p: &std::path::Path| std::fs::metadata(p).map(|m| m.len()).ok();
-    if origem.exists() && tam(&origem) != tam(&destino) {
+    // Compara o conteúdo, não só o tamanho: duas versões podem ter o mesmo tamanho, e um
+    // summa.exe velho na pasta faz a IA ler números errados (o banco o recusa desde o esquema 5).
+    let diferente = match (std::fs::read(&origem), std::fs::read(&destino)) {
+        (Ok(a), Ok(b)) => a != b,
+        (Ok(_), Err(_)) => true,
+        _ => false,
+    };
+    if diferente {
         let _ = std::fs::copy(&origem, &destino);
     }
 }
