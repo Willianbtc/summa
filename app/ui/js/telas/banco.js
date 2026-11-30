@@ -1,5 +1,6 @@
 // BANCO DE QUESTÕES — super filtro, treino com o filtro e cadernos.
 import { api, h, icone, num, limpar, erro, toast } from "../lib/base.js";
+import { semTex } from "../lib/mat.js";
 import { S } from "../app.js";
 import { iniciarSessao } from "./jogar.js";
 
@@ -55,7 +56,7 @@ export async function render(el) {
       const r = await api("buscar", { filtro: f });
       total.textContent = `${num(r.total)} questões`;
       limpar(lista, r.itens.length ? h("table.tabela", r.itens.map((q) => h("tr",
-        h("td", { style: { width: "64%" } }, h("div", { style: { fontSize: "13.5px" } }, q.trecho.replace(/\[\[img:[^\]]+\]\]/g, "[figura] ").slice(0, 200) + (q.trecho.length >= 200 ? "…" : "")),
+        h("td", { style: { width: "64%" } }, h("div", { style: { fontSize: "13.5px" } }, semTex(q.trecho.replace(/\[\[img:[^\]]+\]\]/g, "[figura] ")).slice(0, 200) + (q.trecho.length >= 200 ? "…" : "")),
           h("div.mudo", { style: { fontSize: "11.5px", marginTop: "2px" } }, [q.banca, q.ano, q.assunto, q.id].filter(Boolean).join(" · "))),
         h("td", h("span.chip", { oficial: "Oficial", professor: "Professor", ia: "IA", adaptada: "Adaptada" }[q.origem] || q.origem || "—")),
         h("td", h("span.chip", q.tipo.toUpperCase())),

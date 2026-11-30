@@ -182,7 +182,7 @@ export async function render(el, params) {
           fb.previsto != null ? h("span.chip", { title: "Chance que o modelo dava de você acertar, antes de responder" }, "previsto " + pct(fb.previsto)) : null,
           fb.rating ? h("span.linha", emblema(fb.rating.faixa.nivel, 26, fb.rating.provisorio), h("span.delta.num." + (fb.rating.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.delta)), h("span.num.mudo", num(fb.rating.depois))) : null,
           fb.contou_no_rating === false && s.ranqueada ? h("span.chip", { title: "Você já tinha visto esta questão" }, "não contou (repetida)") : null)),
-      q.comentario ? h("div.comentario", q.comentario) : null,
+      q.comentario ? h("div.comentario", texto(q.comentario)) : null,
       q.base ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px" } }, "Base: " + q.base) : null);
     if (!acertou && q.resposta?.id) {
       const causa = h("div.linha", { style: { flexWrap: "wrap", marginTop: "12px", gap: "6px" } }, h("span.rotulo", "Por que errou?"),

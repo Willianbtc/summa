@@ -18,6 +18,7 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] **Editor de questão** no app: criar/editar com colar imagem (Ctrl+V → `midia/coladas/`, a API `salvar_midia` já existe), discursiva com rubrica e espelho.
 - [x] (29/11) Tela **Aulas**: lista os HTML de `aulas/` (feitos pela IA) e abre no navegador padrão. Falta: abrir numa janela do próprio app.
 - [x] (29/11) **Biblioteca de aulas** (D-024): bloco `summa-aula` dentro da aula liga a questões, assuntos e concursos; filtros por concurso, assunto (árvore), questão, texto e estado; "Continuar com a IA"; na sessão, "Esta questão tem N aula(s)" só depois de responder; `summa aulas`, `summa prompt-aula`; `prompt-estudo` avisa quando já existe aula.
+- [x] (30/11) **Fórmulas desenhadas e aulas bonitas** (D-025): escrita `\( \)`/`\[ \]` vira MathML nativo (frações empilhadas, contas alinhadas no "=") em enunciado, alternativas e comentário (`app/ui/js/lib/mat.js`, sem biblioteca); comentário em parágrafos com tipografia de leitura; modelo de aula (`summa-aula/modelo.html`) com padrão visual obrigatório; prompts pedem a forma; habilidades não editadas se atualizam sozinhas (manifesto).
 - [ ] Simulado: pausa explícita, folha de respostas (marcar no fim), alerta de ritmo por bloco.
 - [ ] Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
 - [x] (29/11) Importar os pacotes baixados do site Órbita (taxonomia + imagens embutidas no mesmo .json).

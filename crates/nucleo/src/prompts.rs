@@ -12,6 +12,18 @@ use serde_json::{json, Value};
 pub const INICIO_BLOCO: &str = "<<<SUMMA";
 pub const FIM_BLOCO: &str = "SUMMA>>>";
 
+/// Forma das explicações: a beleza faz parte do ensino (o atleta pediu o "caderno caprichado").
+const FORMA: &str = "\nFORMA (tão importante quanto o conteúdo; página que cansa não ensina):\n\
+- Frases curtas, uma ideia por parágrafo, no máximo 3 linhas. Nunca um bloco de texto grudado.\n\
+- Toda conta ou fórmula na sua própria linha, em destaque, nunca enfileirada no meio da frase.\n\
+- Na aula HTML, fórmulas desenhadas de verdade: divisão como fração empilhada (\\frac), expoentes e raízes no lugar; \
+nunca \"N / (1 + i)^n\" escrito por extenso nem fórmula em fonte de código. Contas em vários passos alinhadas no sinal de igual.\n\
+- Seções curtas com título que diz a ideia; destaque só o que é regra, atalho ou armadilha.\n\n";
+
+/// Aula antiga fora do padrão: migra para o modelo sem perder o conteúdo.
+const MODELO_VISUAL: &str = "Se a aula estiver fora do padrão visual da habilidade summa-aula (fórmulas escritas na linha ou em fonte de código, \
+texto amontoado), passe-a para o modelo `.claude/skills/summa-aula/modelo.html` mantendo o conteúdo, as simulações e os metadados.\n";
+
 fn alternativas_txt(q: &Value) -> String {
     match q["alternativas"].as_object() {
         Some(m) => m.iter().map(|(k, v)| format!("({k}) {}", v.as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n"),
@@ -57,9 +69,11 @@ impl Banco {
         s.push_str("3. A regra/teoria mínima que resolve esta questão e as parecidas (com a base legal ou a fórmula, se houver).\n");
         s.push_str("4. Um atalho de prova e o erro mais comum.\n");
         s.push_str("5. Três questões inéditas no MESMO estilo e nível (ou acima), sem gabarito; corrija quando eu responder.\n");
+        s.push_str(FORMA);
         let aulas = self.aulas_da_questao(questao, usuario)?;
         if aulas.is_empty() {
-            s.push_str("Se puder, crie um arquivo HTML interativo (animação, simulação ou esquema visual) em `aulas/` na pasta do Summa e me diga o caminho.\n");
+            s.push_str("Crie a aula em HTML interativo (animação, simulação ou esquema visual) em `aulas/` na pasta do Summa e me diga o caminho. ");
+            s.push_str("Use a habilidade summa-aula e parta do modelo `.claude/skills/summa-aula/modelo.html`: ele já traz a tipografia de leitura e desenha as fórmulas escritas como \\( … \\) e \\[ … \\].\n");
             s.push_str(&format!(
                 "No <head> da aula, grave o bloco de metadados do Summa (formato em FORMATOS.md): <script type=\"application/json\" id=\"summa-aula\">{{\"versao\":1,\"questoes\":[\"{questao}\"],\"titulo\":\"...\",\"resumo\":\"...\",\"estado\":\"concluida|em-andamento\",\"criada\":\"AAAA-MM-DD\",\"continuacao\":\"o que falta\"}}</script>\n"
             ));
@@ -71,6 +85,7 @@ impl Banco {
                 s.push_str(&format!("- {} — \"{}\" ({estado}{onde})\n", a["relativo"].as_str().unwrap_or(""), a["titulo"].as_str().unwrap_or("")));
             }
             s.push_str("Leia-a e continue/complete em vez de refazer do zero. Ao terminar, atualize o bloco de metadados <script id=\"summa-aula\"> dela (estado, continuacao, atualizada).\n");
+            s.push_str(MODELO_VISUAL);
             if !respondeu {
                 s.push_str("A aula contém o gabarito: não a mostre nem a cite antes de eu responder.\n");
             }
@@ -116,7 +131,9 @@ impl Banco {
         }
         s.push_str("\nFAÇA, NESTA ORDEM:\n");
         s.push_str("1. Leia o arquivo inteiro antes de mudar qualquer coisa.\n");
-        s.push_str("2. Continue de onde parou e complete o que falta, sem refazer o que já está bom. Mantenha o estilo e o arquivo único (sem internet, sem bibliotecas externas).\n");
+        s.push_str("2. Continue de onde parou e complete o que falta, sem refazer o que já está bom. Arquivo único (sem internet, sem bibliotecas externas).\n");
+        s.push_str(MODELO_VISUAL);
+        s.push_str(FORMA);
         s.push_str("3. Atualize o bloco <script type=\"application/json\" id=\"summa-aula\"> no <head> (formato em FORMATOS.md): \"estado\" (concluida ou em-andamento), \"continuacao\" (o que ainda falta), \"atualizada\" (data de hoje), e acrescente em \"questoes\" e \"taxons\" o que a aula passar a cobrir.");
         if !a["metadados"].as_bool().unwrap_or(false) {
             s.push_str(" Esta aula ainda NÃO tem o bloco: crie-o.");

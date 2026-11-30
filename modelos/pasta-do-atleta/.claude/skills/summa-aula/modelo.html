@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Título curto da aula</title>
+<!-- MODELO DE AULA DO SUMMA. Copie este arquivo para aulas/AAAA-MM-DD-assunto.html e troque o
+     conteúdo do <main>. NÃO mexa no <style> nem no <script> do fim (só acrescente o da sua
+     simulação). Fórmulas: \( … \) na frase e \[ … \] em destaque; o script desenha sozinho. -->
+<script type="application/json" id="summa-aula">
+{"versao":1,"questoes":["<id da questão>"],"taxons":["<nó da taxonomia>"],"concurso":"<id>",
+ "titulo":"Título curto da aula","resumo":"uma frase","estado":"em-andamento","criada":"AAAA-MM-DD",
+ "continuacao":"onde parou / o que falta"}
+</script>
+<style>
+/* ===== Sistema visual das aulas Summa: caderno caprichado, olho descansa =====
+   Texto em Sitka (feita para ler na tela), títulos em Segoe, fórmulas em Cambria Math
+   (as três vêm com o Windows). Coluna estreita, letra grande, muito respiro.
+   Duas peles: "noite" (padrão) e "papel"; o botão no canto alterna. */
+:root{
+  --fundo:#141518; --folha:#1a1b1f; --folha-2:#202227; --linha:#2c2f36;
+  --texto:#e9e5dc; --texto-2:#c7c2b7; --mudo:#8f8b83;
+  --ouro:#e2b55e; --certo:#5cc596; --errado:#ef7a73; --info:#7db6ec; --roxo:#b79af2; --aviso:#e8a33d;
+  --ouro-fundo:rgba(226,181,94,.08); --certo-fundo:rgba(92,197,150,.08); --errado-fundo:rgba(239,122,115,.08); --info-fundo:rgba(125,182,236,.08);
+  --f-texto:"Sitka Text","Sitka",Charter,Georgia,Cambria,serif;
+  --f-titulo:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  --f-ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --f-mat:"Cambria Math","STIX Two Math","Latin Modern Math",math;
+  color-scheme:dark;
+}
+:root[data-pele="papel"]{
+  --fundo:#f4efe4; --folha:#fbf8f1; --folha-2:#f3ede1; --linha:#e3dccd;
+  --texto:#2b2823; --texto-2:#4a463f; --mudo:#7a746a;
+  --ouro:#a87411; --certo:#23845a; --errado:#b8443c; --info:#2f6ea8; --roxo:#6b4bb8; --aviso:#a86a12;
+  --ouro-fundo:rgba(168,116,17,.08); --certo-fundo:rgba(35,132,90,.07); --errado-fundo:rgba(184,68,60,.07); --info-fundo:rgba(47,110,168,.07);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{background:var(--fundo)}
+body{margin:0;color:var(--texto);font:19px/1.75 var(--f-texto);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+main{max-width:44rem;margin:0 auto;padding:72px 28px 120px}
+::selection{background:rgba(226,181,94,.3)}
+
+/* capa */
+.selo{font:600 .74rem/1.4 var(--f-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--ouro);margin:0 0 18px}
+h1{font:650 2.35rem/1.15 var(--f-titulo);letter-spacing:-.015em;margin:0 0 18px;text-wrap:balance}
+.lead{font-size:1.18rem;line-height:1.6;color:var(--texto-2);margin:0;text-wrap:pretty}
+.capa{padding-bottom:40px;margin-bottom:8px;border-bottom:1px solid var(--linha)}
+
+/* sumário */
+.sumario{margin:32px 0 8px;font:500 .9rem/1.5 var(--f-ui);color:var(--mudo)}
+.sumario ol{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.sumario a{color:inherit;text-decoration:none;display:flex;gap:12px}
+.sumario a:hover{color:var(--texto)}
+.sumario b{color:var(--ouro);font-weight:600;min-width:1.2em}
+
+/* seções: uma ideia central cada */
+section{margin-top:76px;scroll-margin-top:24px}
+h2{font:620 1.5rem/1.3 var(--f-titulo);letter-spacing:-.01em;margin:0 0 22px;display:flex;align-items:baseline;gap:14px;text-wrap:balance}
+h2 .n{font:600 .95rem var(--f-ui);color:var(--ouro);border:1.5px solid currentColor;border-radius:50%;width:1.9em;height:1.9em;display:inline-grid;place-items:center;flex:none;transform:translateY(-2px)}
+h3{font:600 1.08rem/1.4 var(--f-titulo);margin:36px 0 10px}
+p{margin:0 0 1.15em;text-wrap:pretty}
+strong,b{font-weight:650;color:var(--texto)}
+em,i{color:var(--texto)}
+ul,ol{padding-left:1.3em;margin:0 0 1.15em}
+li{margin:.35em 0}
+li::marker{color:var(--mudo)}
+a{color:var(--info)}
+hr{border:0;height:1px;background:var(--linha);margin:56px 0}
+.mudo{color:var(--mudo)}
+.certo{color:var(--certo)} .errado{color:var(--errado)} .ouro{color:var(--ouro)}
+
+/* fórmulas: frações empilhadas de verdade; nunca "a / b" escrito na linha */
+math{font-family:var(--f-mat);font-size:1.1em}
+math[display="block"]{margin:0;font-size:1.32em}
+.formula{margin:30px 0 34px;padding:26px 28px 22px;background:var(--folha);border:1px solid var(--linha);border-radius:14px;overflow-x:auto;overflow-y:hidden}
+.formula>math[display="block"]{margin:2px 0 4px}
+.formula .nome{display:block;font:600 .72rem/1 var(--f-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--mudo);margin-bottom:14px}
+.simbolos{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:20px 0 0;padding-top:16px;border-top:1px dashed var(--linha);font-size:.92rem;line-height:1.5;color:var(--texto-2)}
+.simbolos dt{text-align:right;color:var(--texto)} .simbolos dd{margin:0}
+mtable.contas mtd{padding:.32em 0}
+mtable.contas mtd.dir{text-align:right;padding-right:.14em}
+mtable.contas mtd.esq{text-align:left;padding-left:.14em}
+mrow.caixa{border:1.5px solid var(--ouro);border-radius:7px;padding:.22em .45em}
+.negrito{font-weight:700}
+.tex-erro{font:.85em ui-monospace,Consolas,monospace;color:var(--aviso)}
+
+/* caixas com significado fixo: ouro = regra, azul = atalho, vermelho = armadilha, verde = certo */
+.regra,.dica,.armadilha,.resumo{margin:30px 0;padding:20px 24px;border-radius:12px;border-left:3px solid}
+.regra{background:var(--ouro-fundo);border-color:var(--ouro)}
+.dica{background:var(--info-fundo);border-color:var(--info)}
+.armadilha{background:var(--errado-fundo);border-color:var(--errado)}
+.resumo{background:var(--certo-fundo);border-color:var(--certo)}
+.regra>strong:first-child,.dica>strong:first-child,.armadilha>strong:first-child,.resumo>strong:first-child{display:block;font:600 .74rem/1.2 var(--f-ui);letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+.regra>strong:first-child{color:var(--ouro)} .dica>strong:first-child{color:var(--info)}
+.armadilha>strong:first-child{color:var(--errado)} .resumo>strong:first-child{color:var(--certo)}
+.regra p:last-child,.dica p:last-child,.armadilha p:last-child,.resumo p:last-child,.regra ul:last-child,.resumo ul:last-child{margin-bottom:0}
+
+/* enunciado da questão */
+.questao{margin:28px 0;padding:24px 26px;background:var(--folha);border:1px solid var(--linha);border-radius:14px}
+.questao .fonte{display:block;font:600 .72rem/1 var(--f-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--mudo);margin-bottom:14px}
+.questao ol{list-style:upper-alpha;margin:14px 0 0;padding-left:1.6em}
+.questao ol li::marker{font:600 .9em var(--f-ui);color:var(--mudo)}
+
+/* passo a passo: um passo por vez (o script cria os botões) */
+ol.passos{list-style:none;counter-reset:p;padding:0;margin:28px 0 8px}
+ol.passos>li{counter-increment:p;position:relative;padding:0 0 26px 58px;margin:0}
+ol.passos>li::before{content:counter(p);position:absolute;left:0;top:-.05em;width:2.05em;height:2.05em;border-radius:50%;display:grid;place-items:center;font:600 .82rem var(--f-ui);color:var(--ouro);border:1.5px solid var(--ouro);background:var(--fundo)}
+ol.passos>li::after{content:"";position:absolute;left:calc(1.03em - .75px);top:2.4em;bottom:4px;width:1.5px;background:var(--linha)}
+ol.passos>li:last-child::after{display:none}
+ol.passos>li>p:first-child{margin-bottom:.5em}
+ol.passos math[display="block"]{margin:10px 0 4px;font-size:1.2em}
+ol.passos.ativo>li{display:none}
+ol.passos.ativo>li.visto{display:block;animation:surge .45s ease}
+@keyframes surge{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* botões e controles */
+.botoes{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 0}
+button{font:500 .88rem/1 var(--f-ui);cursor:pointer;color:var(--texto);background:var(--folha-2);border:1px solid var(--linha);border-radius:999px;padding:10px 18px;transition:border-color .15s,background .15s}
+button:hover{border-color:var(--ouro)}
+button.prim{background:var(--ouro);border-color:var(--ouro);color:#1b1407;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+label.campo{display:inline-flex;flex-direction:column;gap:6px;font:500 .8rem var(--f-ui);color:var(--mudo)}
+input,select{font:500 1rem var(--f-ui);color:var(--texto);background:var(--folha);border:1px solid var(--linha);border-radius:10px;padding:9px 12px;width:9rem}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--ouro);outline-offset:2px}
+
+/* quiz: alternativas que corrigem na hora */
+.quiz{display:grid;gap:10px;margin:24px 0}
+.quiz button{border-radius:12px;text-align:left;padding:14px 18px;font:400 1rem/1.5 var(--f-texto);display:flex;gap:14px;align-items:baseline}
+.quiz button .l{font:600 .85rem var(--f-ui);color:var(--mudo);min-width:1.4em}
+.quiz button.ok{border-color:var(--certo);background:var(--certo-fundo)}
+.quiz button.nok{border-color:var(--errado);background:var(--errado-fundo)}
+.quiz .motivo{min-height:1.5em;font-size:.95rem;color:var(--texto-2);margin-top:4px}
+
+/* revelar depois (gabarito, resolução) */
+details.revelar{margin:24px 0;border:1px solid var(--linha);border-radius:12px;background:var(--folha)}
+details.revelar>summary{cursor:pointer;list-style:none;padding:16px 22px;font:600 .9rem var(--f-ui);color:var(--ouro)}
+details.revelar>summary::-webkit-details-marker{display:none}
+details.revelar>summary::before{content:"＋  "}
+details.revelar[open]>summary::before{content:"－  "}
+details.revelar>div{padding:2px 24px 10px}
+
+/* tabelas e figuras */
+.tabela{overflow-x:auto;margin:26px 0}
+table{border-collapse:collapse;width:100%;font-size:.95rem;font-variant-numeric:tabular-nums}
+th{font:600 .74rem/1.3 var(--f-ui);letter-spacing:.08em;text-transform:uppercase;color:var(--mudo);text-align:left;padding:10px 14px;border-bottom:1.5px solid var(--linha)}
+td{padding:14px;border-bottom:1px solid var(--linha);vertical-align:middle}
+tr.destaque td,tr.destaque th{background:var(--ouro-fundo)}
+figure{margin:30px 0}
+figure svg{width:100%;height:auto;display:block}
+figcaption{font:500 .82rem/1.5 var(--f-ui);color:var(--mudo);margin-top:10px;text-align:center}
+.painel{margin:28px 0;padding:24px;background:var(--folha);border:1px solid var(--linha);border-radius:14px}
+.controles{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-bottom:18px}
+
+/* pele */
+#pele{position:absolute;top:18px;right:18px;padding:9px 14px;font-size:.8rem;opacity:.75;z-index:5}
+#pele:hover{opacity:1}
+@media (max-width:640px){body{font-size:17.5px} main{padding:56px 18px 96px} h1{font-size:1.9rem} .formula{padding:20px 16px} math[display="block"]{font-size:1.2em}}
+@media print{#pele,.botoes{display:none} :root{--fundo:#fff;--folha:#fff;--texto:#000}}
+</style>
+</head>
+<body>
+<button id="pele" type="button" title="Alternar fundo escuro / papel">☀ papel</button>
+<main>
+
+<header class="capa">
+  <p class="selo">Concurso · Banca · Disciplina</p>
+  <h1>Título que promete uma habilidade</h1>
+  <p class="lead">Uma ou duas frases: o que você vai saber fazer na prova depois desta aula.</p>
+</header>
+
+<nav class="sumario"><ol>
+  <li><a href="#s1"><b>1</b> O que a banca cobra</a></li>
+  <li><a href="#s2"><b>2</b> A regra mínima</a></li>
+  <li><a href="#s3"><b>3</b> Como resolver na prova</a></li>
+</ol></nav>
+
+<section id="s1">
+  <h2><span class="n">1</span>O que a banca cobra</h2>
+  <p>Frase curta. Uma ideia por parágrafo, no máximo três linhas. Exemplo concreto antes da regra.</p>
+  <div class="questao">
+    <span class="fonte">Cesgranrio · 2018 · Transpetro</span>
+    <p>Enunciado da questão, com fórmulas como \(i = 5\%\) ao mês quando houver.</p>
+    <ol><li>R$ 15.876,00</li><li>R$ 16.000,00</li><li>R$ 16.400,00</li><li>R$ 16.800,00</li><li>R$ 17.640,00</li></ol>
+  </div>
+</section>
+
+<section id="s2">
+  <h2><span class="n">2</span>A regra mínima</h2>
+  <p>Diga em palavras o que a fórmula faz antes de mostrá-la.</p>
+  <div class="formula">
+    <span class="nome">Desconto racional composto</span>
+    \[ A = \frac{N}{(1+i)^{n}} \]
+    <dl class="simbolos">
+      <dt>\(A\)</dt><dd>valor atual: o que se paga hoje</dd>
+      <dt>\(N\)</dt><dd>valor nominal: o de face, no vencimento</dd>
+      <dt>\(n\)</dt><dd>quantos períodos antes do vencimento</dd>
+    </dl>
+  </div>
+  <div class="regra"><strong>Regra de ouro</strong><p>Só se somam valores que estão na mesma data.</p></div>
+</section>
+
+<section id="s3">
+  <h2><span class="n">3</span>Como resolver na prova</h2>
+  <ol class="passos">
+    <li><p><b>Primeiro passo.</b> Uma frase. A conta vem embaixo, na sua linha:</p>
+      \[ \frac{8.820}{1,05} = 8.400 \]</li>
+    <li><p><b>Contas encadeadas, alinhadas no sinal de igual.</b></p>
+      \[ \begin{aligned} A &= \frac{8.820}{1,05} + \frac{8.820}{1,05^{2}} \\ &= 8.400 + 8.000 \\ &= \boxed{16.400} \end{aligned} \]</li>
+  </ol>
+  <div class="dica"><strong>Atalho de prova</strong><p>Uma frase.</p></div>
+  <div class="armadilha"><strong>Armadilha</strong><p>O erro mais comum e por que ele é tentador.</p></div>
+  <div class="quiz">
+    <button data-motivo="Por que esta engana."><span class="l">A</span>R$ 16.000,00</button>
+    <button data-ok data-motivo="Por que esta é a certa."><span class="l">C</span>R$ 16.400,00</button>
+    <div class="motivo"></div>
+  </div>
+  <details class="revelar"><summary>Ver a resolução comentada</summary><div><p>Só depois de tentar.</p></div></details>
+</section>
+
+</main>
+
+<script>
+/* ===== Motor das aulas Summa (não edite; acrescente seu script DEPOIS deste) =====
+   Summa.tex("\\frac{a}{b}", bloco) → elemento <math>; Summa.renderizar(el) desenha os \( \) e \[ \]
+   de um trecho que você acabou de preencher com innerHTML (em string JS, a barra vai dobrada). */
+(function(){
+/* MAT:INICIO (copiado de app/ui/js/lib/mat.js pelo próprio Summa; não edite aqui) */
+// MATEMÁTICA BONITA, sem biblioteca e sem internet.
+//
+// Escrita (subconjunto de LaTeX), igual em questão, comentário e aula:
+//   \( ... \)  fórmula dentro da frase        \[ ... \]  fórmula em destaque, na sua linha
+//   \frac{a}{b}  a^{2}  x_{1}  \sqrt{x}  \sqrt[3]{x}  \cdot \times \div \pm \le \ge \neq \approx
+//   \Rightarrow \to  \text{palavras}  \left( ... \right)  \boxed{...}  \color{ouro}{...}
+//   \underbrace{a}_{\text{nome}}  \overline{x}  \sum_{k=1}^{n}  letras gregas (\alpha \Delta ...)
+//   Contas alinhadas: linhas separadas por \\ e o ponto de alinhamento marcado com & (antes do =).
+//
+// Vira MathML, que o WebView2/Edge/Chrome/Firefox desenham nativamente (frações empilhadas,
+// expoentes, raízes) com a Cambria Math do Windows. Números no jeito brasileiro (8.820,00 e
+// 1,05) ficam inteiros. Fórmula com erro aparece crua, nunca some.
+//
+// A MESMA função vai embutida no modelo de aula
+// (modelos/pasta-do-atleta/.claude/skills/summa-aula/modelo.html): mudou aqui, mude lá.
+
+const NS = "http://www.w3.org/1998/Math/MathML";
+
+const GREGO = {
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η",
+  theta: "θ", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ",
+  tau: "τ", phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+};
+const OPS = {
+  cdot: "·", times: "×", div: "÷", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥", geq: "≥", neq: "≠", ne: "≠",
+  approx: "≈", equiv: "≡", sim: "∼", propto: "∝", to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒",
+  implies: "⇒", Leftrightarrow: "⇔", iff: "⇔", infty: "∞", ldots: "…", dots: "…", cdots: "⋯", in: "∈",
+  notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", forall: "∀", exists: "∃", neg: "¬", land: "∧",
+  lor: "∨", circ: "∘", degree: "°", therefore: "∴", partial: "∂", angle: "∠", perp: "⊥", parallel: "∥",
+  emptyset: "∅", percent: "%", "%": "%", "{": "{", "}": "}", $: "$", "#": "#", "&": "&", _: "_", "|": "‖",
+  langle: "⟨", rangle: "⟩",
+};
+const FUNCS = new Set(["log", "ln", "exp", "sin", "cos", "tan", "sen", "tg", "max", "min", "mod", "det", "mdc", "mmc"]);
+const ESPACOS = { ",": ".17em", ":": ".22em", ";": ".28em", " ": ".25em", "!": "0", quad: "1em", qquad: "2em" };
+const ACENTOS = { overline: "‾", bar: "‾", hat: "^", widehat: "^", vec: "→", overrightarrow: "→", tilde: "~" };
+const CORES = new Set(["ouro", "certo", "errado", "info", "roxo", "aviso", "mudo"]);
+const TEXTO = new Set(["text", "textrm", "textbf", "textit", "mbox"]);
+
+function no(tag, filhos = [], attrs = {}) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  for (const f of [].concat(filhos)) if (f != null) e.append(f);
+  return e;
+}
+const linha = (nos) => (nos.length === 1 ? nos[0] : no("mrow", nos));
+
+function tokens(s) {
+  const t = [];
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === "\\") {
+      const m = /^[A-Za-z]+/.exec(s.slice(i + 1));
+      if (!m) { t.push({ t: "cmd", v: s[i + 1] ?? "" }); i += 2; continue; }
+      const nome = m[0];
+      i += 1 + nome.length;
+      if (TEXTO.has(nome)) { // \text{...}: lido cru, com os espaços
+        while (s[i] === " ") i++;
+        if (s[i] === "{") {
+          let p = 1, j = i + 1;
+          while (j < s.length && p) { if (s[j] === "{") p++; else if (s[j] === "}") p--; j++; }
+          t.push({ t: "texto", v: s.slice(i + 1, j - 1), estilo: nome });
+          i = j;
+        }
+        continue;
+      }
+      t.push({ t: "cmd", v: nome });
+      continue;
+    }
+    const n = /^\d+(?:[.,]\d+)*/.exec(s.slice(i));
+    if (n) { t.push({ t: "num", v: n[0] }); i += n[0].length; continue; }
+    if ("{}^_".includes(c)) { t.push({ t: c }); i++; continue; }
+    if (/\p{L}/u.test(c)) { t.push({ t: "id", v: c }); i++; continue; }
+    t.push({ t: "op", v: c });
+    i++;
+  }
+  return t;
+}
+
+function analisar(toks) {
+  let k = 0;
+  const lista = (para) => {
+    const nos = [];
+    while (k < toks.length) {
+      const t = toks[k];
+      if (t.t === "}") { k++; if (para === "}") return nos; continue; }
+      if (para === "right" && t.t === "cmd" && t.v === "right") return nos;
+      const a = atomo();
+      if (a) nos.push(a);
+    }
+    return nos;
+  };
+  const cru = () => { // conteúdo de {…} como texto simples (nomes de cor, \mathrm{…})
+    if (toks[k]?.t !== "{") return "";
+    k++;
+    let s = "";
+    while (k < toks.length && toks[k].t !== "}") s += toks[k++].v ?? "";
+    k++;
+    return s;
+  };
+  const argumento = () => {
+    const t = toks[k];
+    if (!t) return no("mrow");
+    if (t.t === "{") { k++; return linha(lista("}")); }
+    return base() || no("mrow");
+  };
+  const atomo = () => { const b = base(); return b ? scripts(b) : null; };
+  const scripts = (b) => {
+    let sub = null, sup = null;
+    while (k < toks.length) {
+      const t = toks[k];
+      if (t.t === "_" && !sub) { k++; sub = argumento(); }
+      else if (t.t === "^" && !sup) { k++; sup = argumento(); }
+      else if (t.t === "op" && t.v === "'" && !sup) { k++; sup = no("mo", "′"); }
+      else break;
+    }
+    if (!sub && !sup) return b;
+    const lim = b.getAttribute("data-limites") === "1";
+    if (sub && sup) return no(lim ? "munderover" : "msubsup", [b, sub, sup]);
+    if (sub) return no(lim ? "munder" : "msub", [b, sub]);
+    return no(lim ? "mover" : "msup", [b, sup]);
+  };
+  const delim = () => {
+    const t = toks[k++];
+    if (!t) return null;
+    const c = t.t === "cmd" ? (OPS[t.v] ?? "") : t.v;
+    if (!c || c === ".") return null;
+    return no("mo", c, { stretchy: "true", fence: "true" });
+  };
+  const base = () => {
+    const t = toks[k++];
+    if (!t) return null;
+    switch (t.t) {
+      case "num": return no("mn", t.v);
+      case "id": return no("mi", t.v);
+      case "texto": return no("mtext", t.v.replace(/\\([$%&_{}#])/g, "$1").replace(/^ | $/g, " "), t.estilo === "textbf" ? { class: "negrito" } : {});
+      case "{": return linha(lista("}"));
+      case "op": {
+        if (t.v === "(" || t.v === "[") { // (…) vira um grupo: o expoente de (1+i)^n abraça o parêntese inteiro
+          const fecha = t.v === "(" ? ")" : "]", nos = [no("mo", t.v)];
+          while (k < toks.length) {
+            const u = toks[k];
+            if (u.t === "op" && u.v === fecha) { k++; nos.push(no("mo", fecha)); break; }
+            if (u.t === "}" || (u.t === "cmd" && u.v === "right")) break;
+            const a = atomo();
+            if (a) nos.push(a);
+          }
+          return no("mrow", nos);
+        }
+        return no("mo", { "-": "−", "*": "·" }[t.v] || t.v);
+      }
+      case "cmd": return comando(t.v);
+      default: return null; // ^ _ } soltos
+    }
+  };
+  const comando = (v) => {
+    if (v in GREGO) return no("mi", GREGO[v], /[A-Z]/.test(v[0]) ? { mathvariant: "normal" } : {});
+    if (v in ESPACOS) return no("mspace", [], { width: ESPACOS[v] });
+    if (v in OPS) return no("mo", OPS[v]);
+    if (FUNCS.has(v)) return no("mi", v);
+    switch (v) {
+      case "frac": case "dfrac": case "tfrac": case "cfrac": {
+        const a = argumento(), b = argumento();
+        return no("mfrac", [a, b], v === "tfrac" ? { displaystyle: "false" } : v === "frac" ? {} : { displaystyle: "true" });
+      }
+      case "sqrt": {
+        if (toks[k]?.t === "op" && toks[k].v === "[") {
+          k++;
+          const ind = [];
+          while (k < toks.length && !(toks[k].t === "op" && toks[k].v === "]")) { const a = atomo(); if (a) ind.push(a); }
+          k++;
+          const r = argumento();
+          return no("mroot", [r, linha(ind)]);
+        }
+        return no("msqrt", [argumento()]);
+      }
+      case "left": {
+        const abre = delim(), dentro = lista("right");
+        k++; // \right
+        const fecha = delim();
+        return no("mrow", [abre, ...dentro, fecha]);
+      }
+      case "underbrace": return no("munder", [argumento(), no("mo", "⏟", { stretchy: "true" })], { "data-limites": "1" });
+      case "overbrace": return no("mover", [argumento(), no("mo", "⏞", { stretchy: "true" })], { "data-limites": "1" });
+      case "boxed": return no("mrow", [argumento()], { class: "caixa" });
+      case "color": case "textcolor": {
+        const cor = cru().trim();
+        const css = CORES.has(cor) ? `var(--${cor})` : /^#?[A-Za-z0-9]+$/.test(cor) ? cor : "inherit";
+        return no("mrow", [argumento()], { style: "color:" + css });
+      }
+      case "mathrm": case "operatorname": return no("mi", cru(), { mathvariant: "normal" });
+      case "mathbf": return no("mrow", [argumento()], { class: "negrito" });
+      case "sum": case "prod": return no("mo", v === "sum" ? "∑" : "∏", { largeop: "true", movablelimits: "true", "data-limites": "1" });
+      case "int": return no("mo", "∫", { largeop: "true" });
+      case "lim": return no("mi", "lim", { "data-limites": "1" });
+      case "right": case "\\": return null;
+    }
+    if (v in ACENTOS) return no("mover", [argumento(), no("mo", ACENTOS[v], { stretchy: "true" })], { accent: "true" });
+    return no("mtext", "\\" + v, { class: "tex-erro" }); // comando desconhecido: aparece, não some
+  };
+  return lista();
+}
+
+/** Divide no nível de fora (fora de {…}): por "\\" (linhas) ou "&" (colunas). */
+function dividir(s, sep) {
+  const partes = [];
+  let p = 0, ini = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "\\") {
+      if (sep === "\\\\" && s[i + 1] === "\\" && p === 0) { partes.push(s.slice(ini, i)); i++; ini = i + 1; }
+      else i++;
+      continue;
+    }
+    if (c === "{") p++;
+    else if (c === "}") p--;
+    else if (sep === "&" && c === "&" && p === 0) { partes.push(s.slice(ini, i)); ini = i + 1; }
+  }
+  partes.push(s.slice(ini));
+  return partes;
+}
+
+const celula = (s) => linha(analisar(tokens(s)));
+
+/** Fórmula em LaTeX → elemento <math> (ou <span class="tex-erro"> com o texto cru). */
+function tex(fonte, bloco = false) {
+  try {
+    const s = String(fonte).replace(/\\(begin|end)\{[A-Za-z*]+\}/g, "").trim();
+    const m = no("math", [], bloco ? { display: "block" } : {});
+    const linhas = dividir(s, "\\\\").filter((l) => l.trim());
+    if (linhas.length > 1 || dividir(s, "&").length > 1) {
+      const tab = no("mtable", [], { class: "contas" });
+      for (const l of linhas) tab.append(no("mtr", dividir(l, "&").map((c, j) => no("mtd", [celula(c)], { class: j % 2 ? "esq" : "dir", displaystyle: "true" }))));
+      m.append(tab);
+    } else m.append(celula(s));
+    return m;
+  } catch {
+    const sp = document.createElement("span");
+    sp.className = "tex-erro";
+    sp.title = "Fórmula com erro de escrita";
+    sp.textContent = fonte;
+    return sp;
+  }
+}
+
+const RE = /\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g;
+
+/** Corta um texto em pedaços: {tipo: "texto"|"linha"|"bloco", v}. */
+function pedacos(txt) {
+  const out = [];
+  let ult = 0;
+  for (const m of String(txt).matchAll(RE)) {
+    if (m.index > ult) out.push({ tipo: "texto", v: txt.slice(ult, m.index) });
+    out.push(m[1] != null ? { tipo: "bloco", v: m[1] } : { tipo: "linha", v: m[2] });
+    ult = m.index + m[0].length;
+  }
+  if (ult < txt.length) out.push({ tipo: "texto", v: txt.slice(ult) });
+  return out;
+}
+
+/** Prévia de uma linha (listas): tira os delimitadores e os comandos, \frac{a}{b} vira a/b. */
+function semTex(txt) {
+  return String(txt).replace(RE, (_, b, l) => " " + (b ?? l)
+    .replace(/\\(?:d|t)?frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1/$2")
+    .replace(/\\(?:text|textbf|mathrm|boxed|operatorname)\{([^{}]*)\}/g, "$1")
+    .replace(/\\(cdot|times)/g, "·").replace(/\\div/g, "÷").replace(/\\le(q)?\b/g, "≤").replace(/\\ge(q)?\b/g, "≥")
+    .replace(/\\([%$&_#{}])/g, "$1").replace(/\\(begin|end)\{\w+\*?\}|\\\\|&|\\[a-zA-Z]+|[{}]/g, " ")
+    .replace(/\s+/g, " ").trim() + " ").replace(/ {2,}/g, " ");
+}
+
+/** O bloco inteiro é uma fórmula em destaque? Devolve o LaTeX dela (ou null). */
+function soFormula(bloco) {
+  const m = /^\s*\\\[([\s\S]+)\\\]\s*$/.exec(bloco);
+  return m && !m[1].includes("\\]") ? m[1] : null;
+}
+/* MAT:FIM */
+
+function renderizar(raiz){
+  const pular=new Set(["SCRIPT","STYLE","TEXTAREA","CODE","PRE","INPUT","math"]);
+  const andar=document.createTreeWalker(raiz,NodeFilter.SHOW_TEXT,{acceptNode(n){
+    for(let e=n.parentNode;e&&e!==raiz.parentNode;e=e.parentNode){if(pular.has(e.nodeName)||e.classList?.contains("sem-tex"))return NodeFilter.FILTER_REJECT;}
+    return /\\[(\[]/.test(n.nodeValue)?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP;}});
+  const nos=[];while(andar.nextNode())nos.push(andar.currentNode);
+  for(const n of nos){
+    const frag=document.createDocumentFragment();
+    for(const pd of pedacos(n.nodeValue)){
+      if(pd.tipo==="texto")frag.append(pd.v);
+      else frag.append(tex(pd.v,pd.tipo==="bloco"));
+    }
+    n.replaceWith(frag);
+  }
+}
+
+function passos(){
+  document.querySelectorAll("ol.passos").forEach(ol=>{
+    const lis=[...ol.children];if(lis.length<2)return;
+    ol.classList.add("ativo");let k=0;
+    const prox=document.createElement("button");prox.className="prim";prox.type="button";
+    const todos=document.createElement("button");todos.type="button";todos.textContent="Mostrar todos";
+    const voltar=document.createElement("button");voltar.type="button";voltar.textContent="Recomeçar";
+    const pintar=()=>{lis.forEach((li,j)=>li.classList.toggle("visto",j<k));prox.textContent=k?"Próximo passo":"Começar";prox.disabled=k>=lis.length;};
+    prox.onclick=()=>{k++;pintar();};todos.onclick=()=>{k=lis.length;pintar();};voltar.onclick=()=>{k=0;pintar();};
+    const caixa=document.createElement("div");caixa.className="botoes";caixa.append(prox,todos,voltar);ol.after(caixa);pintar();
+  });
+}
+
+function quizzes(){
+  document.querySelectorAll(".quiz").forEach(q=>{
+    const motivo=q.querySelector(".motivo");
+    q.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{
+      q.querySelectorAll("button").forEach(x=>x.classList.remove("ok","nok"));
+      const ok=b.hasAttribute("data-ok");b.classList.add(ok?"ok":"nok");
+      if(motivo){motivo.innerHTML="";const s=document.createElement("b");s.className=ok?"certo":"errado";s.textContent=ok?"Certa. ":"Ainda não. ";motivo.append(s,b.dataset.motivo||"");renderizar(motivo);}
+    }));
+  });
+}
+
+function pele(){
+  const bt=document.getElementById("pele");if(!bt)return;
+  const pintar=p=>{document.documentElement.dataset.pele=p;bt.textContent=p==="papel"?"☾ noite":"☀ papel";};
+  let p="noite";try{p=localStorage.getItem("summa-pele")||"noite";}catch(e){}
+  pintar(p);
+  bt.onclick=()=>{p=p==="papel"?"noite":"papel";pintar(p);try{localStorage.setItem("summa-pele",p);}catch(e){}};
+}
+
+window.Summa={tex,renderizar};
+renderizar(document.body);passos();quizzes();pele();
+})();
+</script>
+</body>
+</html>

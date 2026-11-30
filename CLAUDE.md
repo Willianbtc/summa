@@ -24,6 +24,7 @@ pt-BR; comentários e textos de tela em português.
 - Testes: `cargo test -p summa-motor -p summa-nucleo` (rodar antes de terminar qualquer mudança no motor/núcleo).
 - App: `cargo run --release -p summa-app`. CLI: `cargo run --release -p summa-cli -- ajuda`.
 - Testar telas no navegador: `summa servir --porta 8790 --ui app/ui --pasta <pasta de teste>` (nunca a pasta real do atleta).
+- Mexeu em `app/ui/js/lib/mat.js` (fórmulas)? `python -X utf8 ferramentas/sincronizar-mat.py` copia para o modelo de aula (o teste `modelo_de_aula_tem_o_mat_atual` avisa).
 - Nesta máquina a pasta `target` fica em `C:\summa-ferramentas\alvo` (`.cargo/config.toml` local, fora do Git); Rust em `~/.cargo/bin`.
 
 ## Regras que não se quebram

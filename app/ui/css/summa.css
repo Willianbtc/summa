@@ -230,7 +230,22 @@ label.campo { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px
 .feedback.ok { border-color: rgba(61,190,132,.45); }
 .feedback.nok { border-color: rgba(239,83,80,.45); }
 .feedback .veredito { font: 700 18px var(--f-titulo); }
-.feedback .comentario { margin-top: 10px; color: #DAD7D0; white-space: pre-wrap; }
+.feedback .comentario { margin-top: 12px; color: #DAD7D0; font: 15.5px/1.75 var(--f-leitura); max-width: 72ch; }
+.comentario p { margin: 0 0 12px; }
+.comentario p:last-child, .comentario .formula:last-child { margin-bottom: 0; }
+
+/* Fórmulas (lib/mat.js → MathML nativo). Cambria Math vem com o Windows: frações empilhadas,
+   expoentes e raízes desenhados como num caderno caprichado, nunca "a / b" escrito na linha. */
+math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math; font-size: 1.12em; color: inherit; }
+math[display="block"] { margin: .5em 0; font-size: 1.24em; }
+.formula { margin: 14px 0 16px; padding: 14px 20px; border-radius: 10px; background: rgba(255,255,255,.025); border: 1px solid var(--borda); overflow-x: auto; overflow-y: hidden; }
+.formula math { margin: 0; }
+mtable.contas mtd { padding: .28em 0; }
+mtable.contas mtd.dir { text-align: right; padding-right: .12em; }
+mtable.contas mtd.esq { text-align: left; padding-left: .12em; }
+mrow.caixa { border: 1.5px solid var(--ouro); border-radius: 6px; padding: .2em .4em; }
+.negrito { font-weight: 700; }
+.tex-erro { font-family: var(--f-mono); font-size: .9em; color: var(--aviso); }
 /* aulas da questão (só depois de responder: a aula tem o gabarito) */
 .aulas-q { margin-top: 14px; padding: 10px 12px; border-radius: var(--raio-p); border: 1px solid rgba(91,167,232,.35); background: rgba(91,167,232,.06); display: grid; gap: 8px; }
 .aulas-q .aula-q { flex-wrap: wrap; gap: 8px; font-size: 13.5px; }

@@ -1,6 +1,8 @@
 // Base das telas: chamada ao núcleo, DOM, formatação, ícones, avisos.
 // Sem framework e sem build: ES modules nativos. Qualquer pessoa (ou IA) lê e muda.
 
+import { tex, pedacos, soFormula } from "./mat.js";
+
 const T = window.__TAURI__;
 
 /** Chama o núcleo do Summa (no app: Tauri; no navegador de testes: `summa servir`). */
@@ -182,7 +184,8 @@ export function icone(nome) {
   return svgEl(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[nome] || ""}</svg>`);
 }
 
-/** Texto da questão: parágrafos, **negrito**, tabelas com "|" e imagens [[img:...]]. */
+/** Texto da questão ou do comentário: parágrafos, **negrito**, tabelas com "|", imagens [[img:...]]
+ *  e fórmulas \( … \) / \[ … \] desenhadas de verdade (frações empilhadas, expoentes, raízes). */
 export function texto(conteudo, { numerar = false } = {}) {
   const frag = document.createDocumentFragment();
   const blocos = String(conteudo || "").replace(/\r/g, "").split(/\n\s*\n/);
@@ -196,21 +199,36 @@ export function texto(conteudo, { numerar = false } = {}) {
       frag.append(img); // as linhas seguintes do bloco são só texto alternativo da imagem
       continue;
     }
+    const formula = soFormula(bloco);
+    if (formula != null) { // fórmula em destaque: na sua linha, centrada, com respiro
+      frag.append(h("div.formula", tex(formula, true)));
+      continue;
+    }
     if (linhas.length > 1 && linhas.every((l) => l.includes("|"))) {
       const tb = h("table");
-      for (const l of linhas) tb.append(h("tr", l.split("|").filter((c, i, a) => !(c.trim() === "" && (i === 0 || i === a.length - 1))).map((c) => h("td", c.trim()))));
+      for (const l of linhas) tb.append(h("tr", l.split("|").filter((c, i, a) => !(c.trim() === "" && (i === 0 || i === a.length - 1))).map((c) => h("td", trecho(c.trim())))));
       frag.append(tb);
       continue;
     }
     n++;
     const p = h("p");
     if (numerar) p.append(h("span.par", "§" + n));
-    const partes = bloco.split(/(\*\*[^*]+\*\*)/);
-    partes.forEach((pt, i) => {
-      if (pt.startsWith("**") && pt.endsWith("**")) p.append(h("strong", pt.slice(2, -2)));
-      else pt.split("\n").forEach((ln, j) => { if (j) p.append(h("br")); p.append(ln); });
-    });
+    p.append(trecho(bloco));
     frag.append(p);
+  }
+  return frag;
+}
+
+/** Um parágrafo: **negrito**, quebras de linha e fórmulas \( … \) e \[ … \] (ver lib/mat.js). */
+function trecho(txt) {
+  const frag = document.createDocumentFragment();
+  for (const pd of pedacos(txt)) {
+    if (pd.tipo === "linha") { frag.append(tex(pd.v)); continue; }
+    if (pd.tipo === "bloco") { frag.append(tex(pd.v, true)); continue; }
+    pd.v.split(/(\*\*[^*]+\*\*)/).forEach((pt) => {
+      if (pt.startsWith("**") && pt.endsWith("**") && pt.length > 4) frag.append(h("strong", pt.slice(2, -2)));
+      else pt.split("\n").forEach((ln, j) => { if (j) frag.append(h("br")); frag.append(ln); });
+    });
   }
   return frag;
 }

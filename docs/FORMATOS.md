@@ -6,7 +6,8 @@ Tudo o que entra no Summa é um arquivo `.json` solto na pasta `entrada/` da pas
 explicando o motivo.
 
 Regras gerais:
-- Codificação UTF-8. Texto puro: pode usar `**negrito**`, quebras de linha `\n` e tabelas simples com `|`. Nada de HTML.
+- Codificação UTF-8. Texto puro: pode usar `**negrito**`, quebras de linha `\n`, parágrafos (linha em branco, `\n\n`) e tabelas simples com `|`. Nada de HTML.
+- **Fórmulas** (enunciado, alternativas, comentário): escreva em LaTeX que o Summa desenha de verdade (frações empilhadas, expoentes, raízes). `\(…\)` dentro da frase, para símbolo ou conta curta; `\[…\]` sozinho num parágrafo (linha em branco antes e depois) para a fórmula em destaque. Números no jeito brasileiro (`8.820,00`, `1,05`), `\%`, `\text{…}`, `\boxed{…}`; contas em vários passos alinhadas com `\begin{aligned} … &= … \\ … \end{aligned}`. Nunca divisão com `/` nem expoente com `^` à vista no texto corrido. `R$` fica fora da fórmula. **No arquivo JSON toda barra vai dobrada**: `"comentario": "Traga a valor presente:\n\n\\[ A = \\frac{N}{(1+i)^{n}} \\]\n\nDepois some."`.
 - Imagem: uma linha `[[img:midia/<pasta>/<arquivo>.png]]` no começo de um bloco do enunciado ou do texto-base (o caminho é relativo à pasta do atleta). Coloque o arquivo em `midia/`.
 - **Id nunca muda depois de importado** (as respostas apontam para ele). Importar de novo o mesmo id **atualiza** a questão (corrigir gabarito, comentário etc.).
 - Ids: letras, números, `-`, `_`, `.`, `:`. Prefixe com o concurso e a origem: `tp26-ia-crase-001`.

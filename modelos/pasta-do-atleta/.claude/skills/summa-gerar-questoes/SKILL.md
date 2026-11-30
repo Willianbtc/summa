@@ -14,7 +14,8 @@ description: Gera questões inéditas de concurso no estilo e nível da banca e 
 ## Escrever (cada questão)
 - Nível da banca ou acima; **nunca fácil**. Distratores plausíveis, cada um explorando um erro real.
 - Resolva do zero, **sem olhar o gabarito que você pensou**; depois, numa segunda passagem independente, confira. Se divergir, corrija ou descarte.
-- `comentario`: por que a certa é certa, por que o distrator mais tentador engana, e a base (artigo, regra, conta). 200–600 caracteres.
+- `comentario`: por que a certa é certa, por que o distrator mais tentador engana, e a base (artigo, regra, conta). 200–600 caracteres, em 2 ou 3 parágrafos curtos (linha em branco entre eles), nunca um bloco só.
+- Fórmulas e contas (enunciado, alternativas e comentário) na escrita LaTeX de `FORMATOS.md` (`\(…\)` na frase, `\[…\]` em destaque, frações com `\frac`): o Summa as desenha como num caderno. Nada de `a/b` ou `x^2` no texto.
 - `origem: "ia"`, `banca` = banca imitada (é o estilo, não a autoria), sem `ano` de prova.
 - Ids: `<concurso>-ia-<assunto>-<AAAAMMDD>-<nnn>`.
 
