@@ -111,6 +111,25 @@ hora de prática) e dividir o ganho pelo custo. Já está no roteiro (F2, "ponto
 - Falta **CI** com `cargo test` a cada push (roteiro F5) e um passo de checagem pós-publicação
   ("o `summa.exe` da pasta é o da versão publicada?").
 
+### 4.9 Regras do edital que ainda não entram na previsão (impacto: alto no BB e no INSS · esforço: médio)
+Pergunta do dono (30/11/2026): "cada concurso tem as suas regras; o cálculo tem de ser específico
+para cada um". A arquitetura já é essa: **um motor, regras na spec** (princípio 3); o Monte Carlo
+usa a mesma função de correção da partida (`regras.rs`), com pontuação, formato, pesos, blocos,
+mínimos e eliminatórias de cada concurso. Lacunas medidas no código e nas specs:
+1. **Redação fora da chance de aprovação.** A spec do BB tem redação (elimina e soma), mas
+   `previsao.rs` nunca chama `aplicar_redacao`: a chance do BB ignora o risco de eliminação na
+   redação. Proposta: nota da redação como variável do Monte Carlo (prior pela rubrica; depois,
+   as notas das redações corrigidas do atleta, com incerteza).
+2. **Certo/errado tratado como múltipla escolha na medida.** No Cebraspe, deixar em branco é
+   estratégia (errada anula certa), mas o modelo lê o branco como "não sabia" igual à Cesgranrio,
+   e a previsão usa β = 0,6 fixo. Proposta: peso do branco por formato e o limiar ótimo pela
+   certeza calibrada (4.5).
+3. **Corte único.** A classificação real é por localidade, cota e desempate (BB por
+   macro/microrregião, INSS por gerência). Proposta: `classificacao` com listas (ampla, cotas)
+   e corte por localidade escolhida pelo atleta.
+4. **Outras etapas** (títulos, TAF, perícia, heteroidentificação): fora do escopo da objetiva;
+   só registrar na spec para a tela avisar.
+
 ## 5. O que eu NÃO recomendo agora (e por quê)
 | Ideia | Por que não |
 |---|---|
@@ -132,6 +151,7 @@ hora de prática) e dividir o ganho pelo custo. Já está no roteiro (F2, "ponto
 | 6 | Dirichlet na incidência + `summa incidencia` (4.4) | médio | previsão honesta onde a banca é pouco conhecida |
 | 7 | Pontos por hora (4.7) | médio | plano que respeita o tempo do atleta |
 | 8 | Calibração populacional pelo site (4.1, caminho 3) | alto | o salto de qualidade da medida |
+| 1b | Redação no Monte Carlo e certo/errado como estratégia (4.9) | médio | BB e INSS: a chance hoje ignora regras que eliminam |
 | — | CI com testes; checagem pós-publicação (4.8) | baixo | fazer junto da próxima versão |
 
 ## 7. Perguntas abertas para testar com os dados
