@@ -122,8 +122,13 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             let ids: Vec<String> = match a.get("filtro") {
                 Some(fv) if !fv.is_null() => {
                     let mut f: Filtro = serde_json::from_value(fv.clone())?;
-                    f.usuario = Some(i(a, "usuario")?);
-                    b.ids_filtrados(&f, a.get("max").and_then(|x| x.as_u64()).unwrap_or(200) as usize)?
+                    let u = i(a, "usuario")?;
+                    f.usuario = Some(u);
+                    // as melhores do filtro pela ordem de estudo, não as primeiras por id (D-026)
+                    let todos = b.ids_filtrados(&f, 20_000)?;
+                    let conc = f.concurso.clone().or_else(|| b.usuario(u).ok().and_then(|x| x.concurso_ativo));
+                    let mut rng = summa_motor::num::Rng::new(0x5EED ^ u as u64);
+                    b.ordenar_por_valor(u, conc.as_deref(), todos, a.get("max").and_then(|x| x.as_u64()).unwrap_or(200) as usize, &mut rng)?
                 }
                 _ => a.get("ids").and_then(|x| x.as_array()).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
             };

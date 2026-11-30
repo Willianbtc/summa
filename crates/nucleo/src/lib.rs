@@ -23,6 +23,7 @@ pub use sessao::OpcoesSessao;
 mod testes {
     use super::*;
     use serde_json::json;
+    use std::collections::HashSet;
 
     fn banco_com_concurso() -> Banco {
         let mut b = Banco::em_memoria().unwrap();
@@ -96,6 +97,54 @@ mod testes {
         let fb2 = b.responder(tid, &q, Some("A"), Some(0), None).unwrap();
         assert_eq!(fb2["contou_no_rating"], false);
         assert_eq!(fb2["correta"], "C");
+    }
+
+    #[test]
+    fn algoritmo_vale_em_qualquer_filtro() {
+        // D-026: treino filtrado, pontos fracos filtrados, caderno e banco seguem a ordem de estudo
+        let mut b = banco_com_concurso();
+        b.importar_valor(
+            &json!({"summa": 1, "tipo": "pacote", "id": "ia", "concurso": "tc", "questoes": (0..6).map(|i| json!({
+                "id": format!("tc-ia{i}"), "tipo": "me", "disciplina": "lp", "assunto": "lp-a", "enunciado": format!("IA {i}"),
+                "alternativas": {"A": "a", "B": "b", "C": "c", "D": "d", "E": "e"}, "correta": "C", "origem": "ia"})).collect::<Vec<_>>()}),
+            "ia",
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let mut f = Filtro::default();
+        f.origem = Some("oficial".into());
+        // pontos fracos só com oficiais
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "fracos".into(), concurso: Some("tc".into()), quantidade: Some(8), filtro: Some(f.clone()), ..Default::default() }).unwrap();
+        let ids: Vec<&str> = s["itens"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), 8);
+        assert!(ids.iter().all(|i| i.starts_with("tc-q")), "{ids:?}");
+        // espalha pelos assuntos (retorno decrescente), não 8 do mesmo
+        let a = ids.iter().filter(|i| i[4..].parse::<u32>().unwrap() % 2 == 0).count();
+        assert!((2..=6).contains(&a), "{ids:?}");
+        // treino filtrado: só IA, sem repetir
+        let mut fi = Filtro::default();
+        fi.origem = Some("ia".into());
+        let t = b.iniciar_sessao(u, &OpcoesSessao { modo: "treino".into(), concurso: Some("tc".into()), quantidade: Some(20), filtro: Some(fi), ..Default::default() }).unwrap();
+        let ti: Vec<&str> = t["itens"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+        assert_eq!(ti.len(), 6);
+        assert!(ti.iter().all(|i| i.starts_with("tc-ia")));
+        // banco em ordem de prioridade, com o número da posição e paginação estável
+        let mut fb = f.clone();
+        fb.usuario = Some(u);
+        fb.concurso = Some("tc".into());
+        fb.ordem = Some("prioridade".into());
+        fb.limite = Some(5);
+        let p1 = b.buscar(&fb).unwrap();
+        assert_eq!(p1["total"], 12);
+        assert_eq!(p1["itens"][0]["prioridade"], 1);
+        fb.offset = Some(5);
+        let p2 = b.buscar(&fb).unwrap();
+        assert_eq!(p2["itens"][0]["prioridade"], 6);
+        let todos: HashSet<String> = p1["itens"].as_array().unwrap().iter().chain(p2["itens"].as_array().unwrap()).map(|v| v["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(todos.len(), 10);
     }
 
     #[test]

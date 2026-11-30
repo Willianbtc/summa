@@ -5,10 +5,10 @@
 //! | `simulado` (prova fixa) | sim (questões inéditas para você) | no fim |
 //! | `sob-medida` (prova montada pelo edital) | sim | no fim |
 //! | `avulsa` (uma questão por vez, adaptativa) | sim | na hora |
-//! | `treino` (filtro livre) | não | na hora |
+//! | `treino` (filtro livre, as melhores do filtro pela ordem de estudo) | não | na hora |
 //! | `fracos` (onde o estudo rende mais) | não | na hora |
 //! | `revisao` (FSRS: vencidas hoje) | não | na hora |
-//! | `caderno` (seu caderno) | não | na hora |
+//! | `caderno` (seu caderno, na ordem de estudo) | não | na hora |
 
 use crate::analise::{fim_do_dia, modelo_conhecimento, modelo_ranqueado};
 use crate::banco::{Banco, Filtro, ItemInfo};
@@ -18,7 +18,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use summa_motor::estudo::{dificuldade_alvo, valor_do_estudo};
+use summa_motor::estudo::{dificuldade_alvo, ganho_marginal, valor_do_estudo};
 use summa_motor::fsrs;
 use summa_motor::liga::{self, RespostaPartida};
 use summa_motor::num::Rng;
@@ -115,16 +115,16 @@ impl Banco {
                 if f.concurso.is_none() && f.taxon.is_none() {
                     f.concurso = concurso.clone();
                 }
-                let mut ids = self.ids_filtrados(&f, 5000)?;
-                // inéditas primeiro, depois as erradas, depois o resto; embaralhado dentro de cada grupo
-                embaralhar(&mut ids, &mut rng);
-                ids.sort_by_key(|id| if vistas.contains(id) { 1 } else { 0 });
-                ids.truncate(o.quantidade.unwrap_or(20));
+                let candidatos = self.ids_filtrados(&f, 5000)?;
+                // as melhores do filtro pelo algoritmo (D-026), não um sorteio
+                // mesma semente do banco: as 20 do treino são as #1–#20 que a lista mostra
+                let mut rng_lista = Rng::new(0x5EED ^ usuario as u64);
+                let ids = self.ordenar_por_valor(usuario, concurso.as_deref(), candidatos, o.quantidade.unwrap_or(20), &mut rng_lista)?;
                 (ids, false, o.duracao_min, None)
             }
             "fracos" => {
                 let cid = concurso.clone().ok_or_else(|| anyhow!("escolha o concurso"))?;
-                let ids = self.selecionar_fracos(usuario, &cid, o.quantidade.unwrap_or(20), &mut rng)?;
+                let ids = self.selecionar_fracos(usuario, &cid, o.filtro.as_ref(), o.quantidade.unwrap_or(20), &mut rng)?;
                 (ids, false, o.duracao_min, None)
             }
             "revisao" => {
@@ -142,7 +142,10 @@ impl Banco {
             }
             "caderno" => {
                 let cid = o.caderno.ok_or_else(|| anyhow!("escolha o caderno"))?;
-                (self.itens_caderno(cid)?, false, None, None)
+                // o caderno inteiro, da questão que mais rende para a que menos rende (D-026)
+                let ids = self.itens_caderno(cid)?;
+                let n = ids.len();
+                (self.ordenar_por_valor(usuario, concurso.as_deref(), ids, n, &mut rng)?, false, None, None)
             }
             outro => bail!("modo '{outro}' desconhecido"),
         };
@@ -231,36 +234,134 @@ impl Banco {
         self.sessao(sessao)
     }
 
-    fn selecionar_fracos(&self, usuario: i64, concurso: &str, n: usize, rng: &mut Rng) -> Result<Vec<String>> {
-        let cc = self.concurso(concurso)?;
+    /// Pontos fracos: as questões do concurso (ou só as que passam no `filtro`, por exemplo
+    /// só as oficiais) que mais aumentam a chance de aprovação.
+    fn selecionar_fracos(&self, usuario: i64, concurso: &str, filtro: Option<&Filtro>, n: usize, rng: &mut Rng) -> Result<Vec<String>> {
+        let itens = self.itens()?;
+        let candidatos: Vec<String> = match filtro {
+            Some(f) => {
+                let mut f = f.clone();
+                f.usuario = Some(usuario);
+                if f.concurso.is_none() && f.taxon.is_none() {
+                    f.concurso = Some(concurso.to_string());
+                }
+                self.ids_filtrados(&f, 20_000)?
+            }
+            None => itens.values().filter(|it| it.concurso.as_deref() == Some(concurso)).map(|it| it.id.clone()).collect(),
+        };
+        let candidatos: Vec<String> = candidatos
+            .into_iter()
+            .filter(|id| itens.get(id).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce")))
+            .collect();
+        self.ordenar_por_valor(usuario, Some(concurso), candidatos, n, rng)
+    }
+
+    /// ORDEM DE ESTUDO (D-026): devolve até `n` questões de `candidatos`, da que mais aumenta a
+    /// chance de aprovação para a que menos aumenta. Nota de cada questão =
+    /// valor do assunto × encaixe na dificuldade × novidade, onde
+    /// - valor do assunto = 75% ganho exato na nota esperada por logit de melhora (pesa a
+    ///   incidência da banca, o edital, o seu domínio, a dificuldade do banco e o chute)
+    ///   + 20% ganho simulado na chance de aprovação/eliminação + 5% de piso;
+    /// - encaixe = perto da dificuldade em que você acerta ~75% (dificuldade desejável);
+    /// - novidade = inédita 1; já errada 0,8; já acertada 0,25.
+    /// Retorno decrescente: cada questão escolhida de um assunto multiplica o valor dele por
+    /// 0,7, para o estudo se espalhar pelos assuntos que rendem, em vez de 20 iguais.
+    /// Questão fora da spec do concurso fica com valor baixo; sem concurso, só encaixe e novidade.
+    pub(crate) fn ordenar_por_valor(&self, usuario: i64, concurso: Option<&str>, candidatos: Vec<String>, n: usize, rng: &mut Rng) -> Result<Vec<String>> {
+        const DECAI: f64 = 0.7;
+        const FORA_DA_SPEC: f64 = 0.05;
         let itens = self.itens()?;
         let resps = self.respostas_usuario(usuario)?;
         let mk = modelo_conhecimento(&resps, &itens);
         let t = agora();
-        let (_, valor) = valor_do_estudo(&mk, &cc, t, 600, 0.5);
-        let alvos: Vec<String> = valor.iter().take(4).map(|v| v.a.clone()).collect();
         let vistas = self.vistas(usuario)?;
-        let erradas: HashSet<String> = resps.iter().filter(|r| r.y.map_or(false, |y| y < 0.5)).map(|r| r.questao.clone()).collect();
-        let mut out = Vec::new();
-        let mut usados = HashSet::new();
-        for i in 0..n {
-            let alvo = &alvos[i % alvos.len().max(1)];
-            let escolhido = escolher_item(&itens, rng, |it| {
-                it.concurso.as_deref() == Some(concurso) && !it.anulada && !usados.contains(&it.id) && (it.tipo == "me" || it.tipo == "ce")
-            }, |it| {
-                let mut s = 0.0;
-                if it.assunto.as_deref() == Some(alvo.as_str()) { s += 5.0 } else { s -= 50.0 }
-                if !vistas.contains(&it.id) { s += 2.0 } else if erradas.contains(&it.id) { s += 1.5 }
-                // zona de dificuldade desejável: acerto previsto de 75%
-                let (d, no) = it.chave();
-                let alvo_b = dificuldade_alvo(&mk, &d, &no, it.c, 0.75, t);
-                s -= (it.b - alvo_b).abs();
-                s
-            });
-            if let Some(id) = escolhido {
-                usados.insert(id.clone());
-                out.push(id);
+        // última resposta de cada questão: errou?
+        let mut ultima: HashMap<&str, (i64, bool)> = HashMap::new();
+        for r in &resps {
+            if let Some(y) = r.y {
+                let e = ultima.entry(r.questao.as_str()).or_insert((i64::MIN, false));
+                if r.t >= e.0 {
+                    *e = (r.t, y < 0.5);
+                }
             }
+        }
+        let cc = match concurso {
+            Some(c) => self.concurso(c).ok(),
+            None => None,
+        };
+        let valor: Option<HashMap<String, f64>> = cc.as_ref().map(|cc| {
+            // ganho exato (derivada da nota esperada: incidência × domínio × dificuldade do banco),
+            // sem ruído de sorteio; a simulação (chance de aprovação, eliminação) entra como
+            // complemento, porque com poucas respostas a diferença entre assuntos é do tamanho
+            // do ruído dela
+            let gm = ganho_marginal(&mk, cc, t);
+            let (_, v) = valor_do_estudo(&mk, cc, t, 800, 0.5);
+            let gmax = gm.values().copied().fold(0.0, f64::max);
+            let smax = v.iter().map(|x| x.score.max(0.0)).fold(0.0, f64::max);
+            v.iter()
+                .map(|x| {
+                    let g = if gmax > 1e-12 { gm.get(&x.a).copied().unwrap_or(0.0).max(0.0) / gmax } else { 0.0 };
+                    let s = if smax > 1e-12 { x.score.max(0.0) / smax } else { 0.0 };
+                    (x.a.clone(), 0.05 + 0.75 * g + 0.20 * s)
+                })
+                .collect()
+        });
+        let mut alvo_cache: HashMap<(String, String), f64> = HashMap::new();
+        let mut usados = HashSet::new();
+        let mut pool: Vec<(String, String, f64)> = Vec::new(); // (id, assunto, nota base)
+        for id in candidatos {
+            if !usados.insert(id.clone()) {
+                continue;
+            }
+            let Some(it) = itens.get(&id) else {
+                pool.push((id, String::new(), 0.01));
+                continue;
+            };
+            let assunto = it.assunto.clone().unwrap_or_default();
+            let v = match &valor {
+                Some(m) => {
+                    let mesmo = it.concurso.as_deref() == concurso;
+                    if mesmo { m.get(&assunto).copied().unwrap_or(FORA_DA_SPEC) } else { FORA_DA_SPEC }
+                }
+                None => 1.0,
+            };
+            let encaixe = if it.tipo == "me" || it.tipo == "ce" {
+                let (d, no) = it.chave();
+                let alvo = *alvo_cache.entry((d.clone(), no.clone())).or_insert_with(|| dificuldade_alvo(&mk, &d, &no, it.c, 0.75, t));
+                (-0.5 * (it.b - alvo).powi(2)).exp()
+            } else {
+                1.0
+            };
+            let novidade = if !vistas.contains(&id) {
+                1.0
+            } else if ultima.get(id.as_str()).map_or(false, |x| x.1) {
+                0.8
+            } else {
+                0.25
+            };
+            // desempate pequeno e aleatório: duas sessões seguidas não saem idênticas
+            let base = v * (0.3 + 0.7 * encaixe) * novidade * (1.0 + 0.02 * rng.u());
+            pool.push((id, assunto, base));
+        }
+        let mut por_assunto: HashMap<String, i32> = HashMap::new();
+        let mut out = Vec::new();
+        let mut vivos: Vec<bool> = vec![true; pool.len()];
+        while out.len() < n {
+            let mut melhor: Option<(usize, f64)> = None;
+            for (i, (_, a, base)) in pool.iter().enumerate() {
+                if !vivos[i] {
+                    continue;
+                }
+                let k = *por_assunto.get(a).unwrap_or(&0);
+                let s = base * DECAI.powi(k);
+                if melhor.map_or(true, |(_, m)| s > m) {
+                    melhor = Some((i, s));
+                }
+            }
+            let Some((i, _)) = melhor else { break };
+            vivos[i] = false;
+            *por_assunto.entry(pool[i].1.clone()).or_default() += 1;
+            out.push(pool[i].0.clone());
         }
         Ok(out)
     }
@@ -487,13 +588,6 @@ impl Banco {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
-    }
-}
-
-fn embaralhar<T>(v: &mut [T], rng: &mut Rng) {
-    for i in (1..v.len()).rev() {
-        let j = (rng.u() * (i + 1) as f64) as usize % (i + 1);
-        v.swap(i, j);
     }
 }
 

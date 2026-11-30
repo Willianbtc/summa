@@ -2,7 +2,7 @@
 import { api, h, icone, pct, num, sinal, data, erro } from "../lib/base.js";
 import { emblema, linha, histograma, barrinhas, corDominio, CORES_FAIXA } from "../lib/graficos.js";
 import { S, ir } from "../app.js";
-import { iniciarSessao } from "./jogar.js";
+import { iniciarSessao, opcoesFracos, origemFracos, ORIGENS_FRACOS } from "./jogar.js";
 
 const FASES = { base: "Base", construcao: "Construção", "reta-final": "Reta final", "semana-da-prova": "Semana da prova", vespera: "Véspera" };
 
@@ -60,7 +60,7 @@ export async function render(el) {
   const iconeTarefa = { revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", descanso: "respirar" };
   const acaoTarefa = {
     revisao: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }),
-    fracos: () => iniciarSessao({ modo: "fracos", concurso: S.concurso, quantidade: 20 }),
+    fracos: () => iniciarSessao(opcoesFracos(S.concurso, 20)),
     avulsa: () => iniciarSessao({ modo: "avulsa", concurso: S.concurso }),
     simulado: () => ir("jogar", { aba: "simulados" }),
   };
@@ -68,7 +68,9 @@ export async function render(el) {
     h("h3", "Plano de hoje", h("span.dir.mudo", `${FASES[hz.fase] || hz.fase} · ${num(Math.max(0, hz.dias))} dias · ${hz.oficial ? "data oficial " + data(hz.prova) : "data fictícia conservadora " + data(hz.prova)}`)),
     p.plano.tarefas.map((t) => h("div.tarefa",
       h("div.ic", icone(iconeTarefa[t.tipo] || "alvo")),
-      h("div", h("div.t", t.titulo), t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque)),
+      h("div", h("div.t", t.titulo), t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque),
+        t.tipo === "fracos" ? h("div.d", "Questões: " + (ORIGENS_FRACOS.find(([v]) => v === origemFracos())?.[1] || "Todas as origens").toLowerCase() + " · ",
+          h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("jogar", { aba: "fracos" }); } } }, "mudar")) : null),
       acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "revisao" || t.tipo === "fracos" ? ".prim" : ""), { on: { click: acaoTarefa[t.tipo] } }, "Começar") : null)),
     h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, `Hoje: ${p.numeros.hoje} questões · ${p.numeros.dias_ativos_30} dias de estudo nos últimos 30`));
 

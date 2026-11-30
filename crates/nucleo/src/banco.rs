@@ -443,12 +443,15 @@ impl Banco {
         let total: i64 = self.c.query_row(&format!("SELECT COUNT(*) FROM questoes q WHERE {where_sql}"), params_from_iter(ps.iter()), |r| r.get(0))?;
         let lim = f.limite.unwrap_or(50).min(500);
         let off = f.offset.unwrap_or(0);
+        // ordem de prioridade (D-026): todas as que passam no filtro, ordenadas pelo algoritmo
+        let prioridade = f.ordem.as_deref() == Some("prioridade") && f.usuario.is_some();
+        let cauda = if prioridade { "ORDER BY q.id".to_string() } else { format!("ORDER BY q.concurso, q.disciplina, q.id LIMIT {lim} OFFSET {off}") };
         let mut st = self.c.prepare(&format!(
             "SELECT q.id, q.concurso, q.disciplina, q.assunto, q.taxon, q.tipo, substr(q.enunciado, 1, 220), q.banca, q.ano, q.origem, q.cargo
-             FROM questoes q WHERE {where_sql} ORDER BY q.concurso, q.disciplina, q.id LIMIT {lim} OFFSET {off}"
+             FROM questoes q WHERE {where_sql} {cauda}"
         ))?;
         let itens = self.itens()?;
-        let lista: Vec<Value> = st
+        let mut lista: Vec<Value> = st
             .query_map(params_from_iter(ps.iter()), |r| {
                 Ok(json!({
                     "id": r.get::<_, String>(0)?, "concurso": r.get::<_, Option<String>>(1)?, "disciplina": r.get::<_, Option<String>>(2)?,
@@ -467,6 +470,20 @@ impl Banco {
             })
             .filter(|v| filtro_dif.as_deref().map_or(true, |d| v["dificuldade"].as_str() == Some(d)))
             .collect();
+        let mut total = total;
+        if prioridade {
+            let u = f.usuario.unwrap_or_default();
+            let conc = f.concurso.clone().or_else(|| self.usuario(u).ok().and_then(|x| x.concurso_ativo));
+            let ids: Vec<String> = lista.iter().filter_map(|v| v["id"].as_str().map(String::from)).collect();
+            let n = ids.len();
+            // semente fixa: a ordem não muda de uma página para a outra
+            let mut rng = summa_motor::num::Rng::new(0x5EED ^ u as u64);
+            let ordem = self.ordenar_por_valor(u, conc.as_deref(), ids, n, &mut rng)?;
+            let pos: HashMap<String, usize> = ordem.into_iter().enumerate().map(|(i, id)| (id, i)).collect();
+            lista.sort_by_key(|v| v["id"].as_str().and_then(|i| pos.get(i).copied()).unwrap_or(usize::MAX));
+            total = lista.len() as i64;
+            lista = lista.into_iter().enumerate().skip(off).take(lim).map(|(i, mut v)| { v["prioridade"] = json!(i + 1); v }).collect();
+        }
         Ok(json!({ "total": total, "itens": lista, "limite": lim, "offset": off }))
     }
 
@@ -474,6 +491,8 @@ impl Banco {
     pub fn ids_filtrados(&self, f: &Filtro, max: usize) -> Result<Vec<String>> {
         let mut f2 = f.clone();
         f2.limite = Some(500);
+        f2.ordem = None; // quem chama ordena pelo algoritmo
+
         let mut out = Vec::new();
         let mut off = 0;
         loop {
@@ -672,6 +691,8 @@ pub struct Filtro {
     pub estado: Option<String>,
     #[serde(default)]
     pub incluir_anuladas: bool,
+    /// "prioridade" = da questão que mais aumenta a chance de aprovação para a que menos (D-026).
+    pub ordem: Option<String>,
     pub limite: Option<usize>,
     pub offset: Option<usize>,
 }

@@ -1,12 +1,13 @@
 // BANCO DE QUESTÕES — super filtro, treino com o filtro e cadernos.
-import { api, h, icone, num, limpar, erro, toast } from "../lib/base.js";
+import { api, h, icone, num, limpar, erro, toast, local } from "../lib/base.js";
 import { semTex } from "../lib/mat.js";
 import { S } from "../app.js";
 import { iniciarSessao } from "./jogar.js";
 
 export async function render(el) {
   const spec = S.concurso ? await api("spec", { concurso: S.concurso }).catch(() => null) : null;
-  const f = { concurso: S.concurso, usuario: S.usuario.id, limite: 40, offset: 0 };
+  // ordem padrão: prioridade = a questão que mais aumenta a sua chance de aprovação primeiro
+  const f = { concurso: S.concurso, usuario: S.usuario.id, limite: 40, offset: 0, ordem: local.ler("banco-ordem", "prioridade") };
   const sel = (nome, opcoes, rotulo) => {
     const s = h("select", { on: { change: (e) => { f[nome] = e.target.value || null; if (nome === "disciplina") { f.assunto = null; montarAssuntos(); } f.offset = 0; buscar(); } } },
       h("option", { value: "" }, rotulo), opcoes.map(([v, t]) => h("option", { value: v }, t)));
@@ -26,6 +27,11 @@ export async function render(el) {
   let t;
   busca.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { f.texto = busca.value.trim() || null; f.offset = 0; buscar(); }, 300); });
 
+  const selOrdem = h("select", { title: "Prioridade: da questão que mais aumenta a sua chance de aprovação (incidência da banca, seu domínio, dificuldade certa, inéditas) para a que menos",
+    on: { change: (e) => { f.ordem = e.target.value || null; local.gravar("banco-ordem", f.ordem); f.offset = 0; buscar(); } } },
+    h("option", { value: "prioridade" }, "Ordem: prioridade"), h("option", { value: "" }, "Ordem: disciplina"));
+  selOrdem.value = f.ordem || "";
+
   const filtros = h("div.card",
     h("div.linha", { style: { flexWrap: "wrap", gap: "8px" } },
       selConcurso, selDisc, caixaAssunto,
@@ -33,6 +39,7 @@ export async function render(el) {
       sel("tipo", [["me", "Múltipla escolha"], ["ce", "Certo/Errado"], ["disc", "Discursiva"], ["red", "Redação"]], "Qualquer tipo"),
       sel("dificuldade", [["fácil", "Fácil"], ["média", "Média"], ["difícil", "Difícil"]], "Qualquer dificuldade"),
       sel("estado", [["nao-resolvidas", "Não resolvidas"], ["erradas", "Que errei"], ["acertadas", "Que acertei"], ["marcadas", "Marcadas"]], "Todas"),
+      selOrdem,
       busca));
   const total = h("span.mudo.num");
   const lista = h("div");
@@ -40,14 +47,14 @@ export async function render(el) {
   const acoes = h("div.linha",
     total, h("div", { style: { flex: 1 } }),
     h("button.btn", { on: { click: salvarCaderno } }, icone("caderno"), "Salvar como caderno"),
-    h("button.btn.prim", { on: { click: () => iniciarSessao({ modo: "treino", concurso: f.concurso, quantidade: 20, filtro: limpo() }) } }, icone("jogar"), "Treinar 20 destas"));
+    h("button.btn.prim", { on: { click: () => iniciarSessao({ modo: "treino", concurso: f.concurso, quantidade: 20, filtro: limpo() }) } }, icone("jogar"), "Treinar as 20 melhores"));
   const cadernos = h("div.card", { style: { marginTop: "16px" } });
 
   el.append(filtros, h("div.card", { style: { marginTop: "16px" } }, acoes, h("div.sep"), lista, pag), cadernos);
 
   function limpo() {
     const o = {};
-    for (const [k, v] of Object.entries(f)) if (v != null && v !== "" && !["limite", "offset", "usuario"].includes(k)) o[k] = v;
+    for (const [k, v] of Object.entries(f)) if (v != null && v !== "" && !["limite", "offset", "usuario", "ordem"].includes(k)) o[k] = v;
     return o;
   }
 
@@ -57,7 +64,7 @@ export async function render(el) {
       total.textContent = `${num(r.total)} questões`;
       limpar(lista, r.itens.length ? h("table.tabela", r.itens.map((q) => h("tr",
         h("td", { style: { width: "64%" } }, h("div", { style: { fontSize: "13.5px" } }, semTex(q.trecho.replace(/\[\[img:[^\]]+\]\]/g, "[figura] ")).slice(0, 200) + (q.trecho.length >= 200 ? "…" : "")),
-          h("div.mudo", { style: { fontSize: "11.5px", marginTop: "2px" } }, [q.banca, q.ano, q.assunto, q.id].filter(Boolean).join(" · "))),
+          h("div.mudo", { style: { fontSize: "11.5px", marginTop: "2px" } }, [q.prioridade ? "#" + q.prioridade : null, q.banca, q.ano, q.assunto, q.id].filter(Boolean).join(" · "))),
         h("td", h("span.chip", { oficial: "Oficial", professor: "Professor", ia: "IA", adaptada: "Adaptada" }[q.origem] || q.origem || "—")),
         h("td", h("span.chip", q.tipo.toUpperCase())),
         h("td", h("span.chip", q.dificuldade || "—")))) ) : h("div.vazio", "Nenhuma questão com esses filtros."));

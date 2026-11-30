@@ -1,5 +1,5 @@
 // JOGAR — escolha do modo: ranqueada, simulado, sob medida, pontos fracos, treino, revisão.
-import { api, h, icone, num, erro, limpar } from "../lib/base.js";
+import { api, h, icone, num, erro, limpar, local } from "../lib/base.js";
 import { S, ir } from "../app.js";
 
 export async function iniciarSessao(opcoes) {
@@ -9,12 +9,20 @@ export async function iniciarSessao(opcoes) {
   } catch (e) { erro(e); }
 }
 
+// Pontos fracos com filtro de origem (D-026): o algoritmo vale em qualquer recorte.
+export const ORIGENS_FRACOS = [["", "Todas as origens"], ["oficial", "Só oficiais"], ["professor", "Só de professor"], ["ia", "Só feitas por IA"], ["adaptada", "Só adaptadas"]];
+export const origemFracos = () => local.ler("fracos-origem", "");
+export function opcoesFracos(concurso, quantidade = 20) {
+  const o = origemFracos();
+  return { modo: "fracos", concurso, quantidade, filtro: o ? { origem: o } : null };
+}
+
 export async function render(el, params = {}) {
   const c = S.concurso;
   const modos = [
     { ic: "raio", t: "Ranqueada", tag: h("span.chip.ouro", "conta no rating"), d: "Uma questão inédita por vez, escolhida na dificuldade que mais mede o seu nível e sorteada pela composição do edital. O rating muda na hora.", f: () => iniciarSessao({ modo: "avulsa", concurso: c }) },
     { ic: "prova", t: "Simulado", tag: h("span.chip.ouro", "conta no rating"), d: "Prova completa com relógio, sem gabarito até o fim. Correção pela regra da banca: mínimos, eliminatórias, nota de corte.", f: () => abrirSimulados() },
-    { ic: "alvo", t: "Pontos fracos", tag: h("span.chip", "treino"), d: "Os assuntos onde estudar mais aumenta a sua chance de aprovação, na dificuldade desejável (≈75% de acerto).", f: () => iniciarSessao({ modo: "fracos", concurso: c, quantidade: 20 }) },
+    { ic: "alvo", t: "Pontos fracos", tag: h("span.chip", "treino"), d: "Os assuntos onde estudar mais aumenta a sua chance de aprovação, na dificuldade desejável (≈75% de acerto).", f: () => abrirFracos() },
     { ic: "revisao", t: "Revisão do dia", tag: h("span.chip", "treino"), d: "FSRS: as questões que você está prestes a esquecer. Erros com certeza vêm primeiro. Antes da prova, tudo é puxado para 2 dias antes.", f: () => iniciarSessao({ modo: "revisao", concurso: c }) },
     { ic: "filtro", t: "Treino livre", tag: h("span.chip", "treino"), d: "Monte o seu treino com o super filtro: disciplina, assunto, banca, ano, origem, dificuldade, erradas, não resolvidas.", f: () => ir("banco") },
     { ic: "livro", t: "Sob medida", tag: h("span.chip.ouro", "conta no rating"), d: "Prova montada na hora pela composição do edital, com questões inéditas para você. Escolha o tamanho.", f: () => sobMedida() },
@@ -40,6 +48,19 @@ export async function render(el, params = {}) {
     corpo.scrollIntoView({ behavior: "smooth" });
   }
 
+  function abrirFracos() {
+    const selO = h("select", ORIGENS_FRACOS.map(([v, t]) => h("option", { value: v }, t)));
+    selO.value = origemFracos();
+    const selN = h("select", [10, 20, 30, 50].map((n) => h("option", { value: n }, `${n} questões`)));
+    selN.value = "20";
+    limpar(corpo, h("div.card", { style: { marginTop: "18px" } },
+      h("h3", "Pontos fracos"),
+      h("p.mudo", "O algoritmo escolhe, só entre as questões da origem que você quiser, as que mais aumentam a sua chance de aprovação: assunto que mais rende (incidência da banca + seu domínio + data da prova), dificuldade certa para você e inéditas primeiro."),
+      h("div.linha", { style: { gap: "8px", flexWrap: "wrap" } }, selO, selN,
+        h("button.btn.prim", { on: { click: () => { local.gravar("fracos-origem", selO.value); iniciarSessao(opcoesFracos(c, Number(selN.value))); } } }, icone("jogar"), "Começar"))));
+    corpo.scrollIntoView({ behavior: "smooth" });
+  }
+
   function sobMedida() {
     const opts = [["Prova completa", null], ["Meia prova", 0.5], ["Rápida (20 questões)", 20]];
     limpar(corpo, h("div.card", { style: { marginTop: "18px" } },
@@ -54,4 +75,5 @@ export async function render(el, params = {}) {
   }
 
   if (params.aba === "simulados") abrirSimulados();
+  if (params.aba === "fracos") abrirFracos();
 }
