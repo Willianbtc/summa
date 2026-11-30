@@ -236,6 +236,22 @@ const MIGRACOES: &[&str] = &[
         indexado INTEGER NOT NULL
     );
     "#,
+    // v4 — partidas descartadas (D-027): o atleta tira do histórico o que não fez a sério
+    // (simulado aberto e largado, sessão aberta sem querer). Nada se apaga: a partida fica
+    // marcada e sai de todas as contas; dá para restaurar.
+    // `respostas_validas` = o que entra nos modelos, revisão e estatísticas.
+    // `respostas_vistas` = o que torna a questão "já vista" (rating justo): resposta de verdade
+    // numa partida descartada continua vista; em branco de partida descartada, não.
+    r#"
+    ALTER TABLE sessoes ADD COLUMN descartada INTEGER;
+    CREATE VIEW respostas_validas AS
+        SELECT r.* FROM respostas r
+        WHERE r.sessao IS NULL OR NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = r.sessao AND s.descartada IS NOT NULL);
+    CREATE VIEW respostas_vistas AS
+        SELECT r.* FROM respostas r
+        WHERE r.resposta IS NOT NULL OR r.sessao IS NULL
+           OR NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = r.sessao AND s.descartada IS NOT NULL);
+    "#,
 ];
 
 pub fn migrar(c: &Connection) -> Result<u32> {

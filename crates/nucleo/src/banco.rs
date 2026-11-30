@@ -428,9 +428,9 @@ impl Banco {
         }
         if let (Some(u), Some(st)) = (f.usuario, f.estado.as_deref()) {
             let sub = match st {
-                "nao-resolvidas" => Some(format!("NOT EXISTS (SELECT 1 FROM respostas r WHERE r.usuario = {u} AND r.questao = q.id)")),
-                "erradas" => Some(format!("EXISTS (SELECT 1 FROM respostas r WHERE r.usuario = {u} AND r.questao = q.id AND r.y < 0.5)")),
-                "acertadas" => Some(format!("EXISTS (SELECT 1 FROM respostas r WHERE r.usuario = {u} AND r.questao = q.id AND r.y >= 0.5)")),
+                "nao-resolvidas" => Some(format!("NOT EXISTS (SELECT 1 FROM respostas_vistas r WHERE r.usuario = {u} AND r.questao = q.id)")),
+                "erradas" => Some(format!("EXISTS (SELECT 1 FROM respostas_validas r WHERE r.usuario = {u} AND r.questao = q.id AND r.y < 0.5)")),
+                "acertadas" => Some(format!("EXISTS (SELECT 1 FROM respostas_validas r WHERE r.usuario = {u} AND r.questao = q.id AND r.y >= 0.5)")),
                 "marcadas" => Some(format!("EXISTS (SELECT 1 FROM marcacoes m WHERE m.usuario = {u} AND m.questao = q.id)")),
                 _ => None,
             };
@@ -641,7 +641,7 @@ impl Banco {
     pub fn listar_cadernos(&self, usuario: i64) -> Result<Vec<Value>> {
         let mut st = self.c.prepare(
             "SELECT c.id, c.nome, c.criado, (SELECT COUNT(*) FROM caderno_itens i WHERE i.caderno = c.id),
-                    (SELECT COUNT(DISTINCT i.questao) FROM caderno_itens i JOIN respostas r ON r.questao = i.questao AND r.usuario = c.usuario WHERE i.caderno = c.id)
+                    (SELECT COUNT(DISTINCT i.questao) FROM caderno_itens i JOIN respostas_validas r ON r.questao = i.questao AND r.usuario = c.usuario WHERE i.caderno = c.id)
              FROM cadernos c WHERE c.usuario = ?1 ORDER BY c.criado DESC",
         )?;
         let v = st

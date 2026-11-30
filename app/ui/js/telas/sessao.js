@@ -3,6 +3,7 @@ import { api, h, icone, limpar, texto, pct, num, sinal, duracao, erro, toast, co
 import { emblema, CORES_FAIXA } from "../lib/graficos.js";
 import { caixaAulasDaQuestao } from "../lib/aulas.js";
 import { S, ir, atualizarTopo } from "../app.js";
+import { descartarPartida } from "./historico.js";
 
 const NOMES_MODO = { simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno" };
 const CAUSAS = [["nao-sabia", "Não sabia o conteúdo"], ["li-errado", "Li errado / pulei palavra"], ["conta", "Erro de conta"], ["pegadinha", "Caí na pegadinha"], ["tempo", "Pressa / tempo"], ["troquei", "Troquei a certa no fim"], ["chute", "Chutei"]];
@@ -25,6 +26,19 @@ export async function render(el, params) {
   let inicioQ = Date.now();
   const inicioSessao = s.inicio;
   const fim = s.duracao_min && !imediato ? s.inicio + s.duracao_min * 60000 : null;
+  const venceuFora = fim != null && fim <= Date.now();
+
+  function tempoVencidoFora() {
+    const resp = s.itens.filter((q) => escolha[q.id]).length;
+    const m = modal([
+      h("h2", "O tempo deste simulado acabou"),
+      h("p.mudo", `O relógio correu enquanto você estava fora. Você respondeu ${resp} de ${s.itens.length} questões.`),
+      h("p.mudo", "Fez a sério e quer a nota? Entregue (as em branco contam como em branco). Largou por um imprevisto? Descarte: não conta no rating, no domínio nem nas estatísticas."),
+      h("div.linha", { style: { justifyContent: "flex-end", marginTop: "16px", gap: "8px" } },
+        h("button.btn", { on: { click: async () => { m.fechar(); try { await api("descartar_sessao", { sessao: s.id }); S.painel = null; atualizarTopo(); toast("Simulado descartado: não conta em nada"); ir("painel"); } catch (e) { erro(e); } } } }, "Descartar"),
+        h("button.btn.prim", { on: { click: () => { m.fechar(); finalizar(); } } }, "Entregar assim")),
+    ], { fechar: false });
+  }
 
   const relogio = h("div.relogio.num");
   const progresso = h("div.progresso-q", h("div.barra", h("i")));
@@ -35,6 +49,7 @@ export async function render(el, params) {
   el.append(h("div.sessao",
     h("div.sessao-topo",
       h("button.btn.fantasma.peq", { title: "Sair (a sessão continua salva)", on: { click: () => ir("painel") } }, icone("voltar")),
+      h("button.btn.fantasma.peq", { title: "Sair sem contar: a partida é descartada e não entra no rating nem nas estatísticas", on: { click: async () => { if (await descartarPartida(s.id)) { clearInterval(tique); ir("painel"); } } } }, "Sair sem contar"),
       h("div", h("div", { style: { fontWeight: 600 } }, NOMES_MODO[s.modo] || s.modo), h("div.mudo", { style: { fontSize: "12px" } }, s.ranqueada ? "ranqueada · só a 1ª resposta a cada questão conta" : "não altera o rating")),
       progresso, contador, h("div", { style: { flex: 1 } }), relogio, btnFim),
     corpo));
@@ -45,7 +60,13 @@ export async function render(el, params) {
       const resta = fim - Date.now();
       relogio.textContent = duracao(Math.max(0, resta));
       relogio.classList.toggle("alerta", resta < 15 * 60000);
-      if (resta <= 0) { clearInterval(tique); toast("Tempo esgotado: prova entregue."); finalizar(); }
+      if (resta <= 0) {
+        clearInterval(tique);
+        // tempo acabou com a prova na tela: entrega. Acabou com você fora (reabriu depois):
+        // pergunta, em vez de entregar tudo em branco como se fossem erros (D-027).
+        if (venceuFora) tempoVencidoFora();
+        else { toast("Tempo esgotado: prova entregue."); finalizar(); }
+      }
     } else relogio.textContent = duracao(Date.now() - inicioSessao);
   }, 500);
 

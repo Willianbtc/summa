@@ -31,4 +31,4 @@ pub use medida::{Evento, Modelo};
 pub use spec::{Chave, Concurso, Spec};
 
 /// Versão do modelo (sobe quando a matemática muda de um jeito que altera números exibidos).
-pub const VERSAO_MODELO: u32 = 1;
+pub const VERSAO_MODELO: u32 = 2; // 2: detector de mudança de nível (D-027)

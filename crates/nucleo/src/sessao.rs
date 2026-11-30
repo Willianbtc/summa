@@ -43,7 +43,7 @@ fn feedback_imediato(modo: &str) -> bool {
 
 impl Banco {
     fn vistas(&self, usuario: i64) -> Result<HashSet<String>> {
-        let mut st = self.c.prepare("SELECT DISTINCT questao FROM respostas WHERE usuario = ?1")?;
+        let mut st = self.c.prepare("SELECT DISTINCT questao FROM respostas_vistas WHERE usuario = ?1")?;
         let v = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
         Ok(v)
     }
@@ -371,7 +371,7 @@ impl Banco {
         let s = self
             .c
             .query_row(
-                "SELECT id, usuario, modo, concurso, prova, ranqueada, inicio, fim, duracao_min, estado, nota, rating_antes, rating_depois, desempenho, redacao_nota
+                "SELECT id, usuario, modo, concurso, prova, ranqueada, inicio, fim, duracao_min, estado, nota, rating_antes, rating_depois, desempenho, redacao_nota, descartada
                  FROM sessoes WHERE id = ?1",
                 [sid],
                 |r| {
@@ -380,7 +380,7 @@ impl Banco {
                         "inicio": r.get::<_, i64>(6)?, "fim": r.get::<_, Option<i64>>(7)?, "duracao_min": r.get::<_, Option<f64>>(8)?,
                         "estado": r.get::<_, String>(9)?, "nota": r.get::<_, Option<String>>(10)?.and_then(|n| serde_json::from_str::<Value>(&n).ok()),
                         "rating_antes": r.get::<_, Option<f64>>(11)?, "rating_depois": r.get::<_, Option<f64>>(12)?, "desempenho": r.get::<_, Option<f64>>(13)?,
-                        "redacao_nota": r.get::<_, Option<f64>>(14)?}))
+                        "redacao_nota": r.get::<_, Option<f64>>(14)?, "descartada": r.get::<_, Option<i64>>(15)?}))
                 },
             )
             .optional()?
@@ -459,7 +459,7 @@ impl Banco {
         }
         let primeira: bool = self
             .c
-            .query_row("SELECT COUNT(*) FROM respostas WHERE usuario = ?1 AND questao = ?2", params![usuario, questao], |r| r.get::<_, i64>(0))?
+            .query_row("SELECT COUNT(*) FROM respostas_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, questao], |r| r.get::<_, i64>(0))?
             == 0;
         let conta = ranqueada && primeira && !it.anulada && (it.tipo == "me" || it.tipo == "ce");
         // rating antes (só na avulsa: o "+12" na hora, como nos problemas do chess.com)
@@ -533,7 +533,7 @@ impl Banco {
                 let t = agora();
                 for (q, _, rid) in &linhas {
                     if rid.is_none() {
-                        let primeira: bool = self.c.query_row("SELECT COUNT(*) FROM respostas WHERE usuario = ?1 AND questao = ?2", params![usuario, q], |r| r.get::<_, i64>(0))? == 0;
+                        let primeira: bool = self.c.query_row("SELECT COUNT(*) FROM respostas_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, q], |r| r.get::<_, i64>(0))? == 0;
                         let ordem: i64 = self.c.query_row("SELECT ordem FROM sessao_itens WHERE sessao = ?1 AND questao = ?2", params![sid, q], |r| r.get(0))?;
                         let conta = primeira && itens.get(q).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce"));
                         self.c.execute(
@@ -563,6 +563,97 @@ impl Banco {
         self.sessao(sid)
     }
 
+    /// Tira uma partida do histórico (D-027): sai do rating, do domínio, da revisão e das
+    /// estatísticas. Não apaga nada; `restaurar_sessao` desfaz. Partida aberta é encerrada
+    /// sem nota (as questões em branco não viram erro).
+    pub fn descartar_sessao(&mut self, sid: i64) -> Result<Value> {
+        let usuario: i64 = self.c.query_row("SELECT usuario FROM sessoes WHERE id = ?1", [sid], |r| r.get(0)).optional()?.ok_or_else(|| anyhow!("sessão {sid} não existe"))?;
+        let t = agora();
+        self.c.execute("UPDATE sessoes SET descartada = ?1, fim = COALESCE(fim, ?1), estado = CASE WHEN estado = 'aberta' THEN 'abandonada' ELSE estado END WHERE id = ?2 AND descartada IS NULL", params![t, sid])?;
+        self.recalcular_primeiras(usuario, Some(sid))?;
+        self.novo_ponto_rating(usuario)?;
+        Ok(json!({"ok": true, "sessao": sid}))
+    }
+
+    /// Depois de mudar o que conta, o gráfico do rating ganha um ponto com o valor certo.
+    fn novo_ponto_rating(&self, usuario: i64) -> Result<()> {
+        let mut st = self.c.prepare("SELECT DISTINCT concurso FROM historico_rating WHERE usuario = ?1 AND concurso IS NOT NULL")?;
+        let cs = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(st);
+        for c in cs {
+            if self.concurso(&c).is_ok() {
+                self.registrar_rating(usuario, &c, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn restaurar_sessao(&mut self, sid: i64) -> Result<Value> {
+        let usuario: i64 = self.c.query_row("SELECT usuario FROM sessoes WHERE id = ?1", [sid], |r| r.get(0)).optional()?.ok_or_else(|| anyhow!("sessão {sid} não existe"))?;
+        self.c.execute("UPDATE sessoes SET descartada = NULL WHERE id = ?1", [sid])?;
+        self.recalcular_primeiras(usuario, Some(sid))?;
+        self.novo_ponto_rating(usuario)?;
+        Ok(json!({"ok": true, "sessao": sid}))
+    }
+
+    /// Descarta TODAS as partidas do usuário (recomeçar do zero). Também reversível, uma a uma.
+    pub fn descartar_historico(&mut self, usuario: i64) -> Result<Value> {
+        let t = agora();
+        let n = self.c.execute(
+            "UPDATE sessoes SET descartada = ?1, fim = COALESCE(fim, ?1), estado = CASE WHEN estado = 'aberta' THEN 'abandonada' ELSE estado END WHERE usuario = ?2 AND descartada IS NULL",
+            params![t, usuario],
+        )?;
+        self.recalcular_primeiras(usuario, None)?;
+        self.novo_ponto_rating(usuario)?;
+        Ok(json!({"ok": true, "descartadas": n}))
+    }
+
+    /// Refaz as marcas "1ª resposta" e "conta no rating" depois de descartar/restaurar: uma
+    /// questão só deixa de ser inédita por uma resposta válida ou por uma resposta de verdade
+    /// (não em branco) numa partida descartada.
+    fn recalcular_primeiras(&mut self, usuario: i64, sessao: Option<i64>) -> Result<()> {
+        let itens = self.itens()?;
+        let questoes: Vec<String> = match sessao {
+            Some(s) => {
+                let mut st = self.c.prepare("SELECT questao FROM sessao_itens WHERE sessao = ?1 UNION SELECT questao FROM respostas WHERE sessao = ?1")?;
+                let v = st.query_map([s], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                v
+            }
+            None => {
+                let mut st = self.c.prepare("SELECT DISTINCT questao FROM respostas WHERE usuario = ?1")?;
+                let v = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                v
+            }
+        };
+        let tx = self.c.transaction()?;
+        {
+            let mut st = tx.prepare(
+                "SELECT r.id, r.resposta IS NOT NULL, s.descartada IS NOT NULL, COALESCE(s.ranqueada, 0), r.sessao IS NULL, r.ranqueada
+                 FROM respostas r LEFT JOIN sessoes s ON s.id = r.sessao WHERE r.usuario = ?1 AND r.questao = ?2 ORDER BY r.t, r.id",
+            )?;
+            let mut up = tx.prepare("UPDATE respostas SET primeira = ?1, ranqueada = ?2 WHERE id = ?3")?;
+            for q in &questoes {
+                let conta_tipo = itens.get(q).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce"));
+                let linhas = st
+                    .query_map(params![usuario, q], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?, r.get::<_, i64>(3)? != 0, r.get::<_, bool>(4)?, r.get::<_, i64>(5)? != 0)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let mut vista = false;
+                for (id, respondeu, descartada, sessao_ranq, sem_sessao, ranq_atual) in linhas {
+                    if descartada {
+                        vista |= respondeu;
+                        continue;
+                    }
+                    let primeira = !vista;
+                    let ranq = if sem_sessao { ranq_atual && primeira } else { sessao_ranq && primeira && conta_tipo };
+                    up.execute(params![primeira as i32, ranq as i32, id])?;
+                    vista = true;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn abandonar(&self, sid: i64) -> Result<()> {
         self.c.execute("UPDATE sessoes SET estado = 'abandonada', fim = ?1 WHERE id = ?2 AND estado = 'aberta'", params![agora(), sid])?;
         Ok(())
@@ -573,7 +664,8 @@ impl Banco {
             "SELECT s.id, s.modo, s.concurso, s.prova, s.inicio, s.fim, s.estado, s.rating_antes, s.rating_depois, s.desempenho, s.nota,
                     (SELECT COUNT(*) FROM sessao_itens i WHERE i.sessao = s.id),
                     (SELECT COUNT(*) FROM respostas r WHERE r.sessao = s.id AND r.y >= 0.5),
-                    (SELECT COUNT(*) FROM respostas r WHERE r.sessao = s.id AND r.resposta IS NOT NULL)
+                    (SELECT COUNT(*) FROM respostas r WHERE r.sessao = s.id AND r.resposta IS NOT NULL),
+                    s.descartada
              FROM sessoes s WHERE s.usuario = ?1 ORDER BY s.inicio DESC LIMIT ?2",
         )?;
         let v = st
@@ -584,7 +676,8 @@ impl Banco {
                     "estado": r.get::<_, String>(6)?, "rating_antes": r.get::<_, Option<f64>>(7)?, "rating_depois": r.get::<_, Option<f64>>(8)?,
                     "desempenho": r.get::<_, Option<f64>>(9)?,
                     "nota": nota.and_then(|n| serde_json::from_str::<Value>(&n).ok()).map(|n| json!({"pontos": n["pontos"], "max": n["max"], "aprovado": n["aprovado"]})),
-                    "itens": r.get::<_, i64>(11)?, "acertos": r.get::<_, i64>(12)?, "respondidas": r.get::<_, i64>(13)?}))
+                    "itens": r.get::<_, i64>(11)?, "acertos": r.get::<_, i64>(12)?, "respondidas": r.get::<_, i64>(13)?,
+                    "descartada": r.get::<_, Option<i64>>(14)?}))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)

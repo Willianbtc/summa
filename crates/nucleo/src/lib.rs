@@ -148,6 +148,52 @@ mod testes {
     }
 
     #[test]
+    fn descartar_partida_tira_de_todas_as_contas() {
+        // D-027: simulado largado no meio não pode virar "errei tudo"
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let r0 = b.rating(u, "tc", None).unwrap().r;
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("tc-prova".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        b.responder(sid, "tc-q00", Some("C"), Some(2), Some(60_000)).unwrap();
+        b.responder(sid, "tc-q01", Some("C"), Some(2), Some(60_000)).unwrap();
+        b.finalizar(sid, None).unwrap(); // 10 em branco
+        let r1 = b.rating(u, "tc", None).unwrap().r;
+        assert!(r1 < r0, "as brancas derrubam o rating: {r0} -> {r1}");
+        assert_eq!(b.respostas_usuario(u).unwrap().len(), 12);
+
+        b.descartar_sessao(sid).unwrap();
+        assert_eq!(b.respostas_usuario(u).unwrap().len(), 0);
+        assert!((b.rating(u, "tc", None).unwrap().r - r0).abs() < 1e-9);
+        // em branco volta a ser inédita; respondida de verdade continua vista (rating justo)
+        let mut f = Filtro::default();
+        f.usuario = Some(u);
+        f.concurso = Some("tc".into());
+        f.estado = Some("nao-resolvidas".into());
+        assert_eq!(b.buscar(&f).unwrap()["total"], 10);
+        let a = b.iniciar_sessao(u, &OpcoesSessao { modo: "avulsa".into(), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+        let q = a["itens"][0]["id"].as_str().unwrap().to_string();
+        assert!(q != "tc-q00" && q != "tc-q01");
+        let fb = b.responder(a["id"].as_i64().unwrap(), &q, Some("C"), Some(2), Some(30_000)).unwrap();
+        assert_eq!(fb["contou_no_rating"], true, "questão em branco de partida descartada é inédita de novo");
+        let hist = b.sessoes_recentes(u, 10).unwrap();
+        assert!(hist.iter().any(|h| h["id"] == sid && !h["descartada"].is_null()));
+
+        // restaurar devolve tudo; a resposta nova deixa de ser a 1ª (havia branco antes)
+        b.restaurar_sessao(sid).unwrap();
+        assert_eq!(b.respostas_usuario(u).unwrap().len(), 13);
+        let primeira: i64 = b.c.query_row("SELECT primeira FROM respostas WHERE usuario = ?1 AND questao = ?2 AND sessao = ?3", rusqlite::params![u, q, a["id"].as_i64().unwrap()], |r| r.get(0)).unwrap();
+        assert_eq!(primeira, 0);
+
+        // recomeçar do zero
+        let n = b.descartar_historico(u).unwrap();
+        assert_eq!(n["descartadas"], 2);
+        assert_eq!(b.respostas_usuario(u).unwrap().len(), 0);
+        assert!((b.rating(u, "tc", None).unwrap().r - r0).abs() < 1e-9);
+    }
+
+    #[test]
     fn correcao_colada_atualiza_resposta() {
         let mut b = banco_com_concurso();
         b.importar_valor(

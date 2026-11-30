@@ -96,6 +96,9 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
         }
         "avancar_avulsa" => e.b()?.avancar_avulsa(i(a, "sessao")?),
         "finalizar" => e.b()?.finalizar(i(a, "sessao")?, a.get("redacao").and_then(|x| x.as_f64())),
+        "descartar_sessao" => e.b()?.descartar_sessao(i(a, "sessao")?),
+        "restaurar_sessao" => e.b()?.restaurar_sessao(i(a, "sessao")?),
+        "descartar_historico" => e.b()?.descartar_historico(i(a, "usuario")?),
         "abandonar" => {
             e.b()?.abandonar(i(a, "sessao")?)?;
             Ok(json!({"ok": true}))

@@ -40,7 +40,7 @@ impl Banco {
     pub fn respostas_usuario(&self, usuario: i64) -> Result<Vec<Resp>> {
         let mut st = self.c.prepare(
             "SELECT id, sessao, questao, resposta, y, certeza, causa, ms, t, ordem, ranqueada, primeira, modo
-             FROM respostas WHERE usuario = ?1 ORDER BY t, id",
+             FROM respostas_validas WHERE usuario = ?1 ORDER BY t, id",
         )?;
         let v = st
             .query_map([usuario], |r| {
@@ -110,7 +110,7 @@ impl Banco {
     pub fn ativo_em_simulado(&self, usuario: i64, concurso: &str) -> Result<bool> {
         let desde = agora() - liga::DIAS_ATIVIDADE * DIA_MS as i64;
         let n: i64 = self.c.query_row(
-            "SELECT COUNT(*) FROM sessoes WHERE usuario = ?1 AND concurso = ?2 AND modo IN ('simulado','sob-medida') AND estado = 'finalizada' AND fim >= ?3",
+            "SELECT COUNT(*) FROM sessoes WHERE usuario = ?1 AND concurso = ?2 AND modo IN ('simulado','sob-medida') AND estado = 'finalizada' AND descartada IS NULL AND fim >= ?3",
             params![usuario, concurso, desde],
             |r| r.get(0),
         )?;
@@ -233,7 +233,7 @@ impl Banco {
         };
         let disponiveis: i64 = self.c.query_row(
             "SELECT COUNT(*) FROM questoes q WHERE q.concurso = ?1 AND q.anulada = 0 AND q.suspensa = 0 AND q.tipo IN ('me','ce')
-             AND NOT EXISTS (SELECT 1 FROM respostas r WHERE r.usuario = ?2 AND r.questao = q.id)",
+             AND NOT EXISTS (SELECT 1 FROM respostas_vistas r WHERE r.usuario = ?2 AND r.questao = q.id)",
             params![concurso, usuario],
             |r| r.get(0),
         )?;
@@ -291,7 +291,8 @@ impl Banco {
     }
 
     pub fn historico_rating(&self, usuario: i64, concurso: &str) -> Result<Vec<Value>> {
-        let mut st = self.c.prepare("SELECT t, rating, sessao FROM historico_rating WHERE usuario = ?1 AND concurso = ?2 ORDER BY t")?;
+        let mut st = self.c.prepare("SELECT h.t, h.rating, h.sessao FROM historico_rating h WHERE h.usuario = ?1 AND h.concurso = ?2
+             AND NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = h.sessao AND s.descartada IS NOT NULL) ORDER BY h.t")?;
         let v = st
             .query_map(params![usuario, concurso], |r| Ok(json!({"t": r.get::<_, i64>(0)?, "r": r.get::<_, f64>(1)?, "sessao": r.get::<_, Option<i64>>(2)?})))?
             .collect::<rusqlite::Result<Vec<_>>>()?;

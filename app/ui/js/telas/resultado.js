@@ -4,6 +4,7 @@ import { emblema, CORES_FAIXA } from "../lib/graficos.js";
 import { caixaAulasDaQuestao } from "../lib/aulas.js";
 import { S, ir } from "../app.js";
 import { iniciarSessao } from "./jogar.js";
+import { descartarPartida } from "./historico.js";
 
 export async function render(el, params) {
   const s = params.dados || (await api("sessao", { sessao: params.sessao }));
@@ -38,7 +39,8 @@ export async function render(el, params) {
       h("div.col",
         erradas + brancas > 0 ? h("button.btn.prim", { on: { click: () => criarRevisao() } }, icone("revisao"), `Treinar as ${erradas + brancas} que errou`) : null,
         h("button.btn", { on: { click: () => ir("painel") } }, icone("painel"), "Voltar ao painel"),
-        h("button.btn.fantasma", { on: { click: () => ir("jogar") } }, icone("jogar"), "Jogar de novo")),
+        h("button.btn.fantasma", { on: { click: () => ir("jogar") } }, icone("jogar"), "Jogar de novo"),
+        s.descartada == null ? h("button.btn.fantasma", { title: "Não fez a sério? Tira esta partida de todas as contas", on: { click: async () => { if (await descartarPartida(s.id)) ir("historico"); } } }, "Descartar esta partida") : h("div.mudo", "Partida descartada: não conta em nada.")),
       h("div.mudo", { style: { fontSize: "12px", marginTop: "10px" } }, "As erradas já entraram na revisão FSRS: voltam no momento certo.")));
 
   async function criarRevisao() {
