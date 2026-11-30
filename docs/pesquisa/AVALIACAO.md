@@ -87,7 +87,7 @@ Detalhado em [`INCIDENCIA.md`](INCIDENCIA.md) §4b: sortear a composição de um
 larga quando a banca é pouco conhecida. Falta também portar o script de incidência para
 `summa incidencia` (F1c).
 
-### 4.5 Certo/errado (Cebraspe, INSS) (impacto: alto no INSS · esforço: médio)
+### 4.5 Certo/errado (Cebraspe, INSS) (impacto: alto no INSS · esforço: médio) — **feito em D-032**
 O Monte Carlo usa β = 0,6 fixo (chance de deixar em branco quando não sabe). Com errada valendo
 −1, a decisão ótima é responder quando a chance de acertar passa de 50%, e o atleta só sabe a
 própria chance pela certeza declarada. **Proposta:** calibrar a certeza do atleta (acerto
@@ -116,11 +116,11 @@ Pergunta do dono (30/11/2026): "cada concurso tem as suas regras; o cálculo tem
 para cada um". A arquitetura já é essa: **um motor, regras na spec** (princípio 3); o Monte Carlo
 usa a mesma função de correção da partida (`regras.rs`), com pontuação, formato, pesos, blocos,
 mínimos e eliminatórias de cada concurso. Lacunas medidas no código e nas specs:
-1. **Redação fora da chance de aprovação.** A spec do BB tem redação (elimina e soma), mas
+1. **[feito, D-032] Redação fora da chance de aprovação.** A spec do BB tem redação (elimina e soma), mas
    `previsao.rs` nunca chama `aplicar_redacao`: a chance do BB ignora o risco de eliminação na
    redação. Proposta: nota da redação como variável do Monte Carlo (prior pela rubrica; depois,
    as notas das redações corrigidas do atleta, com incerteza).
-2. **Certo/errado tratado como múltipla escolha na medida.** No Cebraspe, deixar em branco é
+2. **[feito na previsão, D-032; a medida continua lendo o branco como "não sabia" com peso 0,7, o que é coerente com "sabe ou chuta"] Certo/errado tratado como múltipla escolha na medida.** No Cebraspe, deixar em branco é
    estratégia (errada anula certa), mas o modelo lê o branco como "não sabia" igual à Cesgranrio,
    e a previsão usa β = 0,6 fixo. Proposta: peso do branco por formato e o limiar ótimo pela
    certeza calibrada (4.5).
@@ -145,13 +145,14 @@ mínimos e eliminatórias de cada concurso. Lacunas medidas no código e nas spe
 |---|---|---|---|
 | 1 | Pool por nó entre concursos da mesma banca (4.3) | baixo | mais inéditas para a Transpetro já, sem mexer no modelo |
 | 2 | Ritmo do simulado: orçamento por bloco e alerta (4.6) | baixo | menos não alcançadas na prova real |
-| 3 | Limiar ótimo no certo/errado (4.5) | médio | INSS |
+| ~~3~~ | ~~Limiar ótimo no certo/errado (4.5)~~ | feito (D-032) | falta medir com as respostas reais do INSS |
 | 4 | Revisão com questão irmã (4.2) | médio | transfere o conceito, não o gabarito |
 | 5 | Dificuldade pela IA com protocolo, experimento num assunto (4.1, caminho 2) | médio | destrava a TRI enquanto não há dados populacionais |
 | 6 | Dirichlet na incidência + `summa incidencia` (4.4) | médio | previsão honesta onde a banca é pouco conhecida |
 | 7 | Pontos por hora (4.7) | médio | plano que respeita o tempo do atleta |
 | 8 | Calibração populacional pelo site (4.1, caminho 3) | alto | o salto de qualidade da medida |
-| 1b | Redação no Monte Carlo e certo/errado como estratégia (4.9) | médio | BB e INSS: a chance hoje ignora regras que eliminam |
+| ~~1b~~ | ~~Redação no Monte Carlo e certo/errado como estratégia (4.9)~~ | feito (D-032, D-033) | specs conferidas nos editais; 2 de 4 tinham erro de regra |
+| 1c | Corrigir as specs do site Órbita (INSS anuladas; Caixa mínimos, zero e redação) | baixo | quem baixa do site recebe a regra errada |
 | — | CI com testes; checagem pós-publicação (4.8) | baixo | fazer junto da próxima versão |
 
 ## 7. Perguntas abertas para testar com os dados

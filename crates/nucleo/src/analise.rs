@@ -7,7 +7,8 @@ use rusqlite::params;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use summa_motor::estudo::{horizonte, projetar, valor_do_estudo, Horizonte};
+use summa_motor::estrategia::{calibrar_ce, estimar_redacao, prior_redacao};
+use summa_motor::estudo::{horizonte, projetar, valor_do_estudo_com, Horizonte, ID_REDACAO};
 use summa_motor::fsrs::{self, OpcoesAgenda, Revisao};
 use summa_motor::liga::{self, Rating};
 use summa_motor::medida::Evento;
@@ -98,6 +99,62 @@ pub fn modelo_ranqueado(resps: &[Resp], itens: &HashMap<String, ItemInfo>, exclu
 }
 
 impl Banco {
+    /// Redações corrigidas do usuário: (instante, nota / máximo). Vêm das correções de questões
+    /// de redação (ou marcadas `"tipo": "redacao"` no bloco da IA) e da nota de redação lançada
+    /// ao entregar um simulado.
+    pub fn redacoes_corrigidas(&self, usuario: i64) -> Result<Vec<(i64, f64)>> {
+        let mut out = Vec::new();
+        {
+            let mut st = self.c.prepare(
+                "SELECT c.t, c.nota, c.max FROM correcoes c LEFT JOIN questoes q ON q.id = c.questao
+                 WHERE c.usuario = ?1 AND (q.tipo = 'red' OR json_extract(c.dados, '$.tipo') IN ('red', 'redacao'))",
+            )?;
+            let v = st.query_map([usuario], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?, r.get::<_, f64>(2)?)))?;
+            for x in v {
+                let (t, n, m) = x?;
+                if m > 0.0 {
+                    out.push((t, (n / m).clamp(0.0, 1.0)));
+                }
+            }
+        }
+        let mut st = self.c.prepare(
+            "SELECT COALESCE(fim, inicio), redacao_nota, concurso FROM sessoes WHERE usuario = ?1 AND redacao_nota IS NOT NULL AND descartada IS NULL",
+        )?;
+        let v = st.query_map([usuario], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?, r.get::<_, Option<String>>(2)?)))?;
+        for x in v {
+            let (t, n, c) = x?;
+            let max = c.and_then(|c| self.concurso(&c).ok()).and_then(|cc| cc.spec.redacao.as_ref().map(|r| r.pontos)).unwrap_or(100.0);
+            if max > 0.0 {
+                out.push((t, (n / max).clamp(0.0, 1.0)));
+            }
+        }
+        out.sort_by_key(|x| x.0);
+        Ok(out)
+    }
+
+    /// O que a previsão precisa saber do atleta além do modelo (D-032): o nível de redação e,
+    /// onde a errada desconta, a calibração da certeza no formato da prova (só 1ªs respostas).
+    pub fn contexto_previsao(&self, usuario: i64, cc: &Concurso, resps: &[Resp], itens: &HashMap<String, ItemInfo>, t: i64) -> Result<OpcoesPrevisao> {
+        let mut o = OpcoesPrevisao::em(t);
+        if cc.spec.redacao.is_some() {
+            o.redacao = Some(estimar_redacao(&self.redacoes_corrigidas(usuario)?, t, prior_redacao(cc)));
+        }
+        if cc.spec.pontuacao.errada < 0.0 {
+            let tipo = cc.spec.formato.tipo.as_str();
+            let dados: Vec<(f64, u8)> = resps
+                .iter()
+                .filter(|r| r.primeira)
+                .filter_map(|r| {
+                    let it = itens.get(&r.questao)?;
+                    (it.tipo == tipo && !it.anulada).then_some(())?;
+                    Some((r.y.filter(|y| *y == 0.0 || *y == 1.0)?, r.certeza?))
+                })
+                .collect();
+            o.calib = Some(calibrar_ce(&dados, &cc.spec.pontuacao));
+        }
+        Ok(o)
+    }
+
     /// Data da prova (oficial ou fictícia conservadora) para um usuário e concurso.
     pub fn horizonte(&self, usuario: i64, cc: &Concurso) -> Result<Horizonte> {
         let u = self.usuario(usuario)?;
@@ -163,8 +220,9 @@ impl Banco {
         let rating = liga::rating(&mr, &cc, ativo, t);
         let hz = self.horizonte(usuario, &cc)?;
 
-        // previsão hoje (modelo de conhecimento: é o que você sabe, não só o ranqueado)
-        let mut o = OpcoesPrevisao::em(t);
+        // previsão hoje (modelo de conhecimento: é o que você sabe, não só o ranqueado), com as
+        // regras do edital que dependem do atleta: redação e certo/errado (D-032)
+        let mut o = self.contexto_previsao(usuario, &cc, &resps, &itens, t)?;
         o.n = 4000;
         let hoje = prever(&mk, &cc, &o);
         // projeção para o dia da prova
@@ -176,7 +234,9 @@ impl Banco {
         let no_dia = prever(&mk, &cc, &o2);
 
         // onde o estudo rende mais
-        let (_, valor) = valor_do_estudo(&mk, &cc, t, 800, 0.5);
+        let mut ov = o.clone();
+        ov.n = 800;
+        let (_, valor) = valor_do_estudo_com(&mk, &cc, &ov, 0.5);
 
         // disciplinas: domínio, rating da disciplina, questões disponíveis
         let mut disciplinas = Vec::new();
@@ -240,7 +300,19 @@ impl Banco {
         let historico = self.historico_rating(usuario, concurso)?;
         // Quanto o modelo já MEDIU: só a 1ª resposta a cada questão é medida limpa.
         let medidas = resps.iter().filter(|r| r.primeira).count();
-        let plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje, medidas);
+        let mut plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje, medidas);
+        // redação que elimina e nunca foi medida: tarefa própria (antes do treino)
+        if let (Some(rd), Some(est)) = (cc.spec.redacao.as_ref().filter(|r| r.pontos > 0.0), o.redacao) {
+            if !est.medida && hz.fase != "vespera" {
+                if let Some(ts) = plano["tarefas"].as_array_mut() {
+                    let p_ok = hoje.redacao.as_ref().map_or(0.0, |r| r.p_ok);
+                    let pos = ts.iter().position(|t| t["tipo"] == "fracos").unwrap_or(ts.len());
+                    ts.insert(pos, json!({"tipo": "redacao", "titulo": "Escrever uma redação no tempo da prova e corrigir com a IA",
+                        "detalhe": format!("A redação vale {} e elimina abaixo de {}.", rd.pontos, rd.minimo),
+                        "porque": format!("Nenhuma redação corrigida: o Summa supõe {:.0}% de chance de você passar no mínimo, e isso pesa na sua chance de aprovação. Cada redação corrigida troca a suposição pela sua medida.", p_ok * 100.0)}));
+                }
+            }
+        }
 
         Ok(json!({
             "concurso": {"id": cc.id(), "nome": cc.spec.nome, "curto": cc.spec.curto, "banca": cc.spec.banca, "cargo": cc.spec.cargo,
@@ -258,6 +330,8 @@ impl Banco {
                         "disponiveis_ineditas": disponiveis, "auditoria": auditoria(&mk)},
             "metacognicao": mc,
             "armadilhas": self.armadilhas(&resps, &itens)?,
+            "estrategia_ce": o.calib,
+            "id_redacao": ID_REDACAO,
             "historico_rating": historico,
             "plano": plano,
         }))

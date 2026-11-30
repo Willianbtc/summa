@@ -25,11 +25,24 @@ pub struct ValorAssunto {
     pub score: f64,
 }
 
+/// Id especial da redação na lista do valor do estudo.
+pub const ID_REDACAO: &str = "@redacao";
+/// Melhora hipotética da redação no valor do estudo: 5 pontos em 100.
+pub const PASSO_REDACAO: f64 = 0.05;
+
 /// Valor do estudo: roda a previsão de novo com cada assunto meio logit melhor, com os
 /// mesmos números aleatórios (a diferença não tem ruído de sorteio).
 pub fn valor_do_estudo(m: &Modelo, cc: &Concurso, t: i64, n: usize, passo: f64) -> (Previsao, Vec<ValorAssunto>) {
     let mut o = OpcoesPrevisao::em(t);
     o.n = n;
+    valor_do_estudo_com(m, cc, &o, passo)
+}
+
+/// O mesmo, com o contexto do atleta (redação medida, calibração da certeza). Se o concurso
+/// tem redação, ela entra na lista como mais um "assunto" (+5 pontos em 100).
+pub fn valor_do_estudo_com(m: &Modelo, cc: &Concurso, o: &OpcoesPrevisao, passo: f64) -> (Previsao, Vec<ValorAssunto>) {
+    let o = o.clone();
+    let t = o.t;
     let base = prever(m, cc, &o);
     let mut esperadas: HashMap<String, f64> = HashMap::new();
     for v in cc.vagas() {
@@ -57,6 +70,25 @@ pub fn valor_do_estudo(m: &Modelo, cc: &Concurso, t: i64, n: usize, passo: f64) 
             d_pontos,
             d_elim,
             score,
+        });
+    }
+    if let Some(rd) = cc.spec.redacao.as_ref().filter(|r| r.pontos > 0.0) {
+        let mut oa = o.clone();
+        oa.ajuste_redacao = PASSO_REDACAO;
+        let p = prever(m, cc, &oa);
+        let d_aprov = p.p_aprov - base.p_aprov;
+        let d_elim = base.p_elim - p.p_elim;
+        let d_pontos = p.esperado - base.esperado;
+        out.push(ValorAssunto {
+            a: ID_REDACAO.into(),
+            nome: format!("Redação (+{} de {})", (PASSO_REDACAO * rd.pontos).round(), rd.pontos.round()),
+            dominio: base.redacao.as_ref().map_or(0.0, |r| r.p_ok),
+            esperadas: 0.0,
+            d_aprov,
+            d_primeiro: p.p1 - base.p1,
+            d_pontos,
+            d_elim,
+            score: d_aprov + 0.5 * d_elim + 0.004 * d_pontos + 0.2 * (p.p1 - base.p1),
         });
     }
     out.sort_by(|x, y| y.score.partial_cmp(&x.score).unwrap());

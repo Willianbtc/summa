@@ -17,5 +17,6 @@ description: Corrige questão discursiva ou redação como a banca e devolve o b
 SUMMA>>>
 ```
 5. Se você tem acesso à pasta do Summa, salve o mesmo JSON em `entrada/correcao-<resposta>.json` (o Summa importa sozinho); senão, o atleta cola sua resposta inteira no Summa.
+6. **Redação feita no papel** (sem id de resposta): no bloco, troque `"resposta"` por `"usuario": <id>` (veja `summa info`), use `"questao": "redacao-<AAAAMMDD>"`, `"tipo": "redacao"` e `"max"` = nota máxima da banca (100 no BB e na Caixa). Assim a nota entra no nível de redação do atleta, que o Summa usa na chance de aprovação (a redação elimina abaixo de 70 nesses concursos).
 
 Para reduzir viés de IA "boazinha": corrija em duas rodadas cegas (a segunda sem ver a nota da primeira) e use a média; se diferirem mais de 15%, explique onde.

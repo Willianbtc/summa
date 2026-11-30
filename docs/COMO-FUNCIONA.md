@@ -2,7 +2,7 @@
 resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para uma IA que abre o projeto sem contexto. Cada algoritmo com fórmula, parâmetros, arquivo e limitação; dados, telas, relatório da IA e glossário. Leia antes de mexer no programa ou de analisar o desempenho do atleta.
 ---
 
-# Como o Summa funciona (guia para a IA, versão 0.2.2 + D-028 a D-031)
+# Como o Summa funciona (guia para a IA, versão 0.3.0 + D-032 e D-033)
 
 > **Para quem é:** uma IA (ou pessoa) que abre o Summa sem saber nada. Leia isto inteiro uma
 > vez; depois use os links. Estado medido em **30/11/2026**. Avaliação crítica e o que fazer
@@ -21,7 +21,7 @@ resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para u
   Summa estima a habilidade do atleta em cada nó de uma taxonomia de assuntos, com incerteza, e
   usa isso para quatro coisas: **rating** justo, **chance de aprovação** (Monte Carlo da prova),
   **onde estudar** (valor do estudo) e **quando rever** (FSRS).
-- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (45 testes) · `summa ajuda` ·
+- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (51 testes) · `summa ajuda` ·
   `summa versao` · `summa servir --porta 8790 --ui app/ui --pasta <pasta de TESTE>`.
 
 ## 1. O caminho de uma resposta
@@ -42,7 +42,7 @@ atleta clica  →  api.rs "responder"  →  tabela respostas (y, certeza, ms, pr
 ```
 Tudo é **recalculado do zero** a cada painel (replay de todas as respostas válidas). Não há
 estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso existe
-`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **3**).
+`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **4**).
 
 ## 2. Mapa do código (o essencial; detalhes em [`ARQUITETURA.md`](ARQUITETURA.md))
 | Arquivo | Faz |
@@ -55,6 +55,7 @@ estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso exi
 | `crates/motor/src/estudo.rs` | valor do estudo, ganho marginal, dificuldade-alvo, horizonte, projeção |
 | `crates/motor/src/fsrs.rs` | FSRS-6 por questão com dia D |
 | `crates/motor/src/meta.rs` | metacognição (certeza × acerto), curva de cansaço |
+| `crates/motor/src/estrategia.rs` | redação do atleta, regra de responder/deixar em branco, meta conservadora |
 | `crates/nucleo/src/esquema.rs` | tabelas e visões do SQLite (migrações só por acréscimo; hoje esquema **5**) |
 | `crates/nucleo/src/banco.rs` | questões, concursos, busca, `questao_tela` (gabarito só com `revelar`) |
 | `crates/nucleo/src/sessao.rs` | sessões, `responder`, `finalizar`, seleção adaptativa, `ordenar_por_valor`, descartar |
@@ -87,7 +88,10 @@ branco), `y` (1, 0, fração da discursiva, NULL), `certeza` (0 chute, 1 dúvida
 **Spec** (`concursos/*.json`, [`FORMATOS.md`](FORMATOS.md) §2): disciplinas com nº de
 questões, formato, peso, assuntos (`questoes` do edital, `historico` de provas, `taxon`),
 pontuação (certa/errada/branco), blocos com mínimo, eliminatórias, classificação (corte, 1º
-lugar, vagas imediatas, com desvio), `peso_historico`, `ajuste_dificuldade`, `data_prova`.
+lugar, vagas imediatas, com desvio, e `portao` opcional), redação (pontos, mínimo, se
+classifica), `peso_historico`, `ajuste_dificuldade`, `data_prova`, `regras_fonte` (o subitem do
+edital de cada regra). As 4 specs foram **conferidas nos editais em 30/11/2026** (D-033); as
+cópias corrigidas ficam em `concursos/` da pasta do atleta.
 
 ## 4. Os algoritmos, um por um
 
@@ -150,12 +154,16 @@ Transpetro reescrito pela incidência calculada da banca).
 4.000 provas simuladas. Em cada uma: sorteia θ geral, de disciplina e de nó dentro da
 incerteza; um desvio de dificuldade da prova inteira `N(ajuste_dificuldade, 0,25²)`; para cada
 questão, o assunto pela composição e a dificuldade do item pelo banco daquele assunto; "sabe" com
-`σ(θ − b)`; se não sabe, chuta (múltipla escolha sem desconto) ou deixa em branco (certo/errado
-com errada valendo −1: deixa em branco com chance β = 0,6). Aplica `regras.rs` (mínimos,
-eliminatórias) e compara com corte, vagas imediatas e 1º lugar sorteados da spec. Saída: 4
-desfechos (eliminado, habilitado fora da lista, reserva, vaga imediata), 1º lugar, gabaritar,
-quantis e histograma, causa da eliminação. "Dia da prova" = mesma conta com o ganho projetado
-(4.8).
+`σ(θ − b)`, senão acerta no acaso com chance `c`. Sem desconto por errada, marca tudo. **Onde a
+errada desconta** (Cebraspe), sorteia o nível de certeza dado o acerto (calibração do atleta) e
+aplica a regra do nível: responder ou deixar em branco (4.14). Aplica `regras.rs` (mínimos,
+eliminatórias); sorteia a **redação** do nível do atleta (elimina abaixo do mínimo; soma se
+classifica); aplica o **portão** (bloco abaixo do corte do portão = não classificado); compara
+com corte, vagas imediatas e 1º lugar sorteados da spec. Todos esses sorteios de classificação
+acontecem no início de cada prova simulada, sempre em mesmo número (números aleatórios comuns
+de verdade para o valor do estudo). Saída: 4 desfechos, `p_portao`, resumo da redação (chance de
+passar no mínimo), **meta conservadora**, 1º lugar, gabaritar, quantis, histograma, causa da
+eliminação. "Dia da prova" = mesma conta com o ganho projetado (4.8).
 
 ### 4.6 Onde o estudo rende mais (`estudo.rs`, `sessao.rs::ordenar_por_valor`, D-026)
 - `valor_do_estudo`: refaz o Monte Carlo (800 provas) com cada assunto ½ logit melhor, com os
@@ -200,6 +208,19 @@ de responder errado, a tela mostra "a armadilha em que você caiu"; o painel e o
 somam as armadilhas que se repetem (mesmo rótulo, mesmo nó), com quantas foram com certeza.
 Antes de responder, os distratores nunca saem do núcleo (`questao_tela` sem `revelar`).
 
+### 4.14 Regras do edital que dependem do atleta (`estrategia.rs`, D-032)
+- **Redação**: nível = Normal–Normal; prior 65% ± 15% da nota máxima (ajustável na spec:
+  `redacao.prior_media`/`prior_sd`); cada redação corrigida (questão de redação, bloco da IA com
+  `"tipo": "redacao"` ou nota lançada no simulado) com ruído 10% e meia-vida de 45 dias; no dia da
+  prova, ± 7%. Sem nenhuma corrigida, o plano pede uma e o painel diz "suposição".
+- **Certo/errado**: por nível de certeza (chute, dúvida, certeza), acerto estimado com prior
+  fraco (50%, 65%, 90%; 4 respostas-fantasma por nível) a partir das 1ªs respostas no formato
+  da prova. Responder se o acerto passa do equilíbrio `(branco − errada)/(certa − errada)` (½ no
+  Cebraspe). Card "Responder ou deixar em branco?" no painel e `estrategia_ce` no relatório.
+- **Meta conservadora**: `(corte + 1,28·desvio) × máximo` (90% de segurança), também para as
+  vagas imediatas e para o portão. É o número a perseguir, já que o corte real só sai no
+  resultado.
+
 ### 4.12 Plano do dia (`analise.rs::plano_do_dia`)
 Véspera: descanso. Com **menos de 40 respostas inéditas medidas**, a 1ª tarefa é um **simulado
 diagnóstico** (prova anterior completa, no tempo da prova) e os "pontos fracos" passam a se
@@ -217,6 +238,9 @@ ser **descartada** e restaurada (D-027): sai de tudo, nada se apaga.
 |---|---|---|
 | Painel | Rating, faixa, ± | 4.3, modelo ranqueado |
 | Painel | Chance hoje / dia da prova, 1º lugar, gabaritar, desfechos | 4.5 (modelo de conhecimento). Com < 10 inéditas medidas mostra "—" e "medindo X de 30"; com < 30 fica apagado e com aviso (D-030) |
+| Painel | Meta conservadora (vagas + cadastro, imediatas, portão, mínimo da redação) | 4.14 |
+| Painel | Redação: chance de passar no mínimo | 4.14 |
+| Painel | "Responder ou deixar em branco?" (só onde a errada desconta) | 4.14 |
 | Painel | Nota provável e histograma | quantis do Monte Carlo |
 | Painel | Plano de hoje | 4.12 |
 | Painel | Onde o estudo rende mais | 4.6 (`valor_estudo`) |
@@ -238,7 +262,8 @@ ser **descartada** e restaurada (D-027): sai de tudo, nada se apaga.
   `previsao_dia_da_prova`, `projecao`, `valor_estudo`, `disciplinas` (domínio por assunto),
   `revisao`, `numeros` (`respondidas`, `medidas` = inéditas, `auditoria`), `metacognicao`,
   `armadilhas`, `erros_recentes` (com `marcou`, `correta`, `armadilha`, certeza, causa),
-  `causas_do_erro`, `plano` (com `diagnostico`), `historico_rating`.
+  `causas_do_erro`, `plano` (com `diagnostico` e, sem redação medida, a tarefa `redacao`),
+  `estrategia_ce`, `historico_rating`. Em `previsao_hoje`: `meta`, `redacao`, `p_portao`.
 - **Entrada**: a IA escreve JSON em `entrada/`; o app importa em até 5 s (move para
   `importados/` ou `com-erro/` com o motivo). O Summa **não chama IA** (D-012).
 

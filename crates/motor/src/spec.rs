@@ -77,6 +77,24 @@ pub struct Classificacao {
     pub primeiro: Option<f64>,
     pub primeiro_sd: Option<f64>,
     pub fonte: Option<String>,
+    /// Portão de habilitação antes da classificação final, medido numa parte da prova
+    /// (ex.: Transpetro 2026, item 7.1.2 d: só os primeiros pela nota dos Específicos têm a
+    /// nota total apurada). Quem fica abaixo dele não é classificado, mesmo com total alto.
+    #[serde(default)]
+    pub portao: Option<Portao>,
+}
+
+/// Corte de uma etapa intermediária de classificação, como fração dos pontos de um bloco.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Portao {
+    /// Bloco da spec cuja nota decide o portão.
+    pub bloco: String,
+    #[serde(default)]
+    pub nome: String,
+    /// Fração dos pontos do bloco (estimativa) e seu desvio.
+    pub corte: f64,
+    pub corte_sd: Option<f64>,
+    pub fonte: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

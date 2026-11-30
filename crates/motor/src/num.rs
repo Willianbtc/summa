@@ -20,6 +20,19 @@ pub fn clamp(x: f64, a: f64, b: f64) -> f64 {
     x.max(a).min(b)
 }
 
+/// Função de distribuição da normal padrão Φ(x) (erro < 1,5e-7; Abramowitz & Stegun 7.1.26).
+pub fn fi(x: f64) -> f64 {
+    let z = x.abs() / std::f64::consts::SQRT_2;
+    let t = 1.0 / (1.0 + 0.3275911 * z);
+    let p = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    let erf = 1.0 - p * (-z * z).exp();
+    if x >= 0.0 {
+        0.5 * (1.0 + erf)
+    } else {
+        0.5 * (1.0 - erf)
+    }
+}
+
 /// Gerador xoshiro256** com semente (reprodutível: a mesma semente dá a mesma previsão)
 /// e normal padrão por Box–Muller.
 #[derive(Clone, Debug)]

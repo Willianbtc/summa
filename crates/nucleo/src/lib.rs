@@ -234,6 +234,43 @@ mod testes {
     }
 
     #[test]
+    fn regras_do_edital_que_dependem_do_atleta() {
+        // D-032: redação que elimina entra na chance e no plano; certo/errado ganha a regra
+        let mut b = banco_com_concurso();
+        b.importar_valor(
+            &json!({"id": "red", "nome": "Com redação", "pontuacao": {"certa": 1, "errada": 0, "branco": 0},
+                "classificacao": {"corte": 0.5, "corte_sd": 0.02}, "redacao": {"pontos": 100, "minimo": 70},
+                "disciplinas": [{"id": "lp", "nome": "Português", "questoes": 4, "assuntos": [{"id": "lp-a", "nome": "Crase", "questoes": 4}]}]}),
+            "spec", &Default::default(), &Default::default(),
+        )
+        .unwrap();
+        let u = b.criar_usuario("A", None).unwrap();
+        let p = b.painel(u, "red").unwrap();
+        let r = &p["previsao_hoje"]["redacao"];
+        assert_eq!(r["medida"], false);
+        assert!(p["plano"]["tarefas"].as_array().unwrap().iter().any(|t| t["tipo"] == "redacao"), "sem redação medida, o plano pede uma");
+        assert!(p["valor_estudo"].as_array().unwrap().iter().any(|v| v["a"] == "@redacao"));
+        assert_eq!(p["previsao_hoje"]["meta"]["redacao_minimo"], 70.0);
+        // a IA corrige uma redação escrita no papel (bloco com "tipo": "redacao")
+        b.importar_correcao(&json!({"usuario": u, "questao": "redacao-livre-2", "nota": 86, "max": 100, "tipo": "redacao"})).unwrap();
+        let p2 = b.painel(u, "red").unwrap();
+        assert_eq!(p2["previsao_hoje"]["redacao"]["medida"], true);
+        assert!(p2["previsao_hoje"]["redacao"]["p_ok"].as_f64().unwrap() > r["p_ok"].as_f64().unwrap());
+        assert!(!p2["plano"]["tarefas"].as_array().unwrap().iter().any(|t| t["tipo"] == "redacao"));
+        // concurso sem desconto não tem estratégia de branco; com desconto, tem
+        assert!(p2["estrategia_ce"].is_null());
+        b.importar_valor(
+            &json!({"id": "ce", "nome": "Cebraspe", "formato": {"tipo": "ce", "alternativas": 2}, "pontuacao": {"certa": 1, "errada": -1, "branco": 0},
+                "disciplinas": [{"id": "lp", "questoes": 10, "assuntos": [{"id": "lp-a", "questoes": 10}]}]}),
+            "spec", &Default::default(), &Default::default(),
+        )
+        .unwrap();
+        let p3 = b.painel(u, "ce").unwrap();
+        assert_eq!(p3["estrategia_ce"]["equilibrio"], 0.5);
+        assert_eq!(p3["estrategia_ce"]["medida"], false);
+    }
+
+    #[test]
     fn nao_alcancadas_nao_medem_nada() {
         // D-028: questão que a pessoa nem chegou a ver (tempo acabou, parou) não é "não sabia"
         let mut b = banco_com_concurso();

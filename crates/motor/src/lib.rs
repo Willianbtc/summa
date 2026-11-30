@@ -14,9 +14,11 @@
 //! | [`estudo`] | onde o estudo rende mais, dificuldade-alvo, data da prova, projeção |
 //! | [`fsrs`] | FSRS-6: quando rever cada questão (com o dia D) |
 //! | [`meta`] | metacognição (certeza × acerto), ritmo e curva de cansaço |
+//! | [`estrategia`] | redação, regra de responder/deixar em branco onde a errada desconta, meta conservadora |
 //!
 //! Documentação completa em `docs/` (ARQUITETURA.md, RANQUEADO.md, pesquisa/).
 
+pub mod estrategia;
 pub mod estudo;
 pub mod fsrs;
 pub mod liga;
@@ -31,4 +33,4 @@ pub use medida::{Evento, Modelo};
 pub use spec::{Chave, Concurso, Spec};
 
 /// Versão do modelo (sobe quando a matemática muda de um jeito que altera números exibidos).
-pub const VERSAO_MODELO: u32 = 3; // 2: detector de mudança de nível (D-027) · 3: não alcançadas e auditoria só com inéditas (D-028)
+pub const VERSAO_MODELO: u32 = 4; // 2: detector de mudança de nível (D-027) · 3: não alcançadas e auditoria só com inéditas (D-028) · 4: redação, portão e regra do certo/errado na previsão (D-032)

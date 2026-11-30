@@ -103,6 +103,9 @@ Um arquivo com `id` e `disciplinas` (e sem `questoes`). Modelo completo: qualque
 - `data_prova: null` → o Summa usa uma **data fictícia conservadora** (90 dias depois de você escolher o concurso, nunca menos de 45 dias à frente).
 - `classificacao` (nota de corte e do 1º lugar como fração da nota máxima) é o número que mais mexe na chance de aprovação: recalibre com o resultado oficial.
 - `eliminatorias`: `zero` (zerar disciplina), `minimo_total`, `minimo_disciplina` (com `disciplina`); `minimo` em pontos ou `fracao`.
+- `classificacao.portao` (opcional): etapa antes da classificação final medida num bloco, ex. Transpetro 2026: `{"bloco": "especificos", "nome": "Fase 1: Específicos", "corte": 0.74, "corte_sd": 0.07, "fonte": "..."}` (fração dos pontos do bloco). `corte`, `imediatas`, `primeiro` e `portao.corte` são **estimativas**: diga a fonte e o polo/modalidade; a tela mostra a meta conservadora (90% acima do corte).
+- `redacao`: `pontos`, `minimo`, `classifica` (soma na classificação?); opcionais `prior_media` e `prior_sd` (fração da nota máxima) para o nível suposto antes de qualquer redação corrigida.
+- `regras_fonte`: o subitem do edital de cada regra. **Confira no edital**; não escreva regra de memória.
 
 ## 3. Correção de discursiva ou redação
 
@@ -119,6 +122,11 @@ SUMMA>>>
 
 Cole a resposta inteira da IA no Summa (ele acha o bloco) ou salve o JSON em
 `entrada/correcao-<resposta>.json`.
+
+**Redação escrita fora do Summa** (no papel, tema dado pela IA): sem `resposta`, use
+`"usuario": <id>`, um `"questao"` livre (ex.: `redacao-20261201`) e `"tipo": "redacao"`, com
+`"max"` igual à nota máxima da banca (100 no BB e na Caixa). Toda redação corrigida entra na
+estimativa do seu nível de redação, que pesa na chance de aprovação dos concursos com redação.
 
 ## 4. Aula (`aulas/*.html`) com metadados
 

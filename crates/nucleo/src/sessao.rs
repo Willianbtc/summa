@@ -18,7 +18,8 @@ use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use summa_motor::estudo::{dificuldade_alvo, ganho_marginal, valor_do_estudo};
+use summa_motor::estudo::{dificuldade_alvo, ganho_marginal, valor_do_estudo_com};
+use summa_motor::previsao::OpcoesPrevisao;
 use summa_motor::fsrs;
 use summa_motor::liga::{self, RespostaPartida};
 use summa_motor::num::Rng;
@@ -295,7 +296,9 @@ impl Banco {
             // complemento, porque com poucas respostas a diferença entre assuntos é do tamanho
             // do ruído dela
             let gm = ganho_marginal(&mk, cc, t);
-            let (_, v) = valor_do_estudo(&mk, cc, t, 800, 0.5);
+            let mut o = self.contexto_previsao(usuario, cc, &resps, &itens, t).unwrap_or_else(|_| OpcoesPrevisao::em(t));
+            o.n = 800;
+            let (_, v) = valor_do_estudo_com(&mk, cc, &o, 0.5);
             let gmax = gm.values().copied().fold(0.0, f64::max);
             let smax = v.iter().map(|x| x.score.max(0.0)).fold(0.0, f64::max);
             v.iter()

@@ -1,5 +1,5 @@
 // PAINEL — a sala de controle do atleta.
-import { api, h, icone, pct, num, sinal, data, erro } from "../lib/base.js";
+import { api, h, icone, pct, num, sinal, data, erro, toast } from "../lib/base.js";
 import { emblema, linha, histograma, barrinhas, corDominio, CORES_FAIXA } from "../lib/graficos.js";
 import { S, ir } from "../app.js";
 import { iniciarSessao, opcoesFracos, origemFracos, ORIGENS_FRACOS } from "./jogar.js";
@@ -53,8 +53,27 @@ export async function render(el) {
     semMedida ? null : h("div.desfechos", faixasDesf.map(([n, v, c]) => h("i", { title: `${n}: ${pct(v, 1)}`, style: { width: (v * 100).toFixed(2) + "%", background: c } }))),
     semMedida ? null : h("div.legenda", faixasDesf.map(([n, v, c]) => h("span", { style: { "--c": c } }, `${n} ${pct(v)}`))),
     poucos ? h("div.aviso", { style: { marginTop: "10px", fontSize: "12.5px" } }, `Previsão provisória: com ${medidas} respostas inéditas o modelo ainda parte do candidato médio. Responda pelo menos 30 questões novas (o ideal é um simulado completo) para o número valer.`) : null,
-    Object.keys(hoje.elim_por || {}).length ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" } },
-      "Maior risco de eliminação: ", Object.entries(hoje.elim_por).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} (${pct(v)})`).join(" · ")) : null);
+    !semMedida && Object.keys(hoje.elim_por || {}).length ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" } },
+      "Maior risco de eliminação: ", Object.entries(hoje.elim_por).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} (${pct(v)})`).join(" · ")) : null,
+    !semMedida && hoje.p_portao > 0.0005 ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "4px" } },
+      `Barrado em ${hoje.meta?.portao?.nome || "etapa intermediária"}: ${pct(hoje.p_portao)}`) : null,
+    hoje.redacao ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "4px" } },
+      `Redação: ${pct(hoje.redacao.p_ok)} de chance de passar no mínimo (${num(hoje.redacao.minimo)} de ${num(hoje.redacao.pontos)})`,
+      hoje.redacao.medida ? ` · ${hoje.redacao.n} corrigida${hoje.redacao.n > 1 ? "s" : ""}` : " · suposição: nenhuma redação corrigida") : null,
+    blocoMetaNota(hoje.meta));
+
+  function blocoMetaNota(m) {
+    if (!m) return null;
+    const linhaMeta = (rotulo, pts, max, dica) => h("div.linha.entre", { style: { fontSize: "13px" }, title: dica },
+      h("span", rotulo), h("b.num", `${num(Math.ceil(pts - 1e-9))} de ${num(max)}`));
+    return h("div", { style: { marginTop: "12px", paddingTop: "10px", borderTop: "1px solid var(--borda)" } },
+      h("div.rotulo", { style: { marginBottom: "6px" } }, "Meta conservadora", h("span.mudo", { style: { textTransform: "none", letterSpacing: 0, marginLeft: "6px" } }, "90% de segurança sobre o corte estimado")),
+      linhaMeta("Para ficar nas vagas + cadastro", m.aprovacao, m.max, "O corte só se sabe no resultado: esta é a nota que passa do corte estimado em 9 de cada 10 cenários."),
+      linhaMeta("Para as vagas imediatas", m.imediatas, m.max),
+      m.portao ? linhaMeta(m.portao.nome, m.portao.pontos, m.portao.max, "Etapa do edital antes da classificação final") : null,
+      m.redacao_minimo != null ? h("div.linha.entre", { style: { fontSize: "13px" } }, h("span", "Redação (elimina abaixo de)"), h("b.num", num(m.redacao_minimo))) : null,
+      h("div.mudo", { style: { fontSize: "11.5px", marginTop: "4px" } }, p.concurso.classificacao?.fonte || "Cortes estimados na spec."));
+  }
 
   const cardNota = h("div.card" + (poucos ? ".provisoria" : ""),
     h("h3", "Nota provável"),
@@ -65,9 +84,10 @@ export async function render(el) {
     h("div.mudo", { style: { fontSize: "12px" } }, `Corte estimado ${num(hoje.corte, 1)} · 1º lugar ${num(hoje.primeiro, 1)} — `, h("span", { title: p.concurso.classificacao?.fonte || "" }, "estimativas da spec")));
 
   // ---------- plano do dia ----------
-  const iconeTarefa = { diagnostico: "prova", revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", descanso: "respirar" };
+  const iconeTarefa = { redacao: "caderno", diagnostico: "prova", revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", descanso: "respirar" };
   const acaoTarefa = {
     diagnostico: () => ir("jogar", { aba: "simulados" }),
+    redacao: () => toast("Peça à sua IA um tema no estilo da banca, escreva à mão no tempo da prova e peça a correção (habilidade summa-corrigir): a nota entra sozinha pela pasta entrada/."),
     revisao: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }),
     fracos: () => iniciarSessao(opcoesFracos(S.concurso, 20)),
     avulsa: () => iniciarSessao({ modo: "avulsa", concurso: S.concurso }),
@@ -90,7 +110,9 @@ export async function render(el) {
     p.valor_estudo.slice(0, 8).map((v) => h("div.valor-linha",
       h("div", { title: v.a }, v.nome, h("div.barra", { style: { marginTop: "4px" } }, h("i", { style: { width: (v.dominio * 100).toFixed(0) + "%", background: corDominio(v.dominio) } }))),
       h("div.num", { style: { textAlign: "right", color: v.d_aprov > 0.0005 ? "var(--certo)" : "var(--mudo)" } }, v.d_aprov > 0.0005 ? "+" + pct(v.d_aprov, 1) : sinal(v.d_pontos, 2) + " pt"),
-      h("button.btn.peq", { title: "Treinar este assunto", on: { click: () => iniciarSessao({ modo: "treino", concurso: S.concurso, quantidade: 15, filtro: { assunto: v.a, estado: null } }) } }, "Treinar"))));
+      v.a === p.id_redacao
+        ? h("button.btn.peq", { title: "Como treinar a redação", on: { click: () => toast("Escreva uma redação no tempo da prova e peça a correção à sua IA (habilidade summa-corrigir). Cada redação corrigida entra no seu nível de redação.") } }, "Como")
+        : h("button.btn.peq", { title: "Treinar este assunto", on: { click: () => iniciarSessao({ modo: "treino", concurso: S.concurso, quantidade: 15, filtro: { assunto: v.a, estado: null } }) } }, "Treinar"))));
 
   // ---------- mapa do edital ----------
   const cardMapa = h("div.card.span2",
@@ -138,6 +160,19 @@ export async function render(el) {
       h("div", h("div.kpi.p.num", num(p.numeros.disponiveis_ineditas)), h("div.rotulo", "inéditas p/ você")),
       h("div", h("div.kpi.p.num", aud ? num(aud.brier, 3) : "—"), h("div.rotulo", { title: "Erro de Brier das previsões do próprio modelo (menor é melhor; 0,25 = chute)" }, "auditoria do modelo"))));
 
+  // ---------- certo/errado: quando responder (D-032) ----------
+  const ce = p.estrategia_ce;
+  const cardCe = ce ? h("div.card",
+    h("h3", "Responder ou deixar em branco?"),
+    h("div.mudo", { style: { fontSize: "12px", marginBottom: "6px" } }, `A errada desconta: responder compensa acima de ${pct(ce.equilibrio)} de acerto.`),
+    ce.niveis.map((nv) => h("div.linha.entre", { style: { padding: "5px 0" } },
+      h("span", nv.nivel[0].toUpperCase() + nv.nivel.slice(1)),
+      h("span.mudo.num", { style: { fontSize: "12.5px" } }, `${pct(nv.acerto)} de acerto${nv.n ? ` · ${nv.n} resp.` : ""}`),
+      h("b", { style: { color: nv.responder ? "var(--certo)" : "var(--errado)" } }, nv.responder ? "Responda" : "Em branco"))),
+    h("div.mudo", { style: { fontSize: "12px", marginTop: "6px" } },
+      ce.medida ? `Seguir esta regra vale cerca de ${num(ce.ganho_por_100, 1)} ponto(s) a cada 100 itens, contra responder tudo.`
+        : `Provisório: com ${ce.n} respostas inéditas neste formato a regra ainda vem quase toda do padrão. Marque a certeza em toda questão para ela virar a sua.`)) : null;
+
   // ---------- armadilhas: o equívoco por trás dos erros ----------
   const arms = p.armadilhas || [];
   const cardArmadilhas = arms.length ? h("div.card.span2",
@@ -154,5 +189,5 @@ export async function render(el) {
     h("div.grade.g3", { style: { marginTop: "16px" } }, h("div.span2", cardPlano), cardRevisao),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardMapa, cardValor),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardHist, cardMeta),
-    h("div.grade.g3", { style: { marginTop: "16px" } }, cardNumeros, cardArmadilhas));
+    h("div.grade.g3", { style: { marginTop: "16px" } }, cardNumeros, cardCe, cardArmadilhas));
 }

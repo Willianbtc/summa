@@ -31,7 +31,8 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (AVALIACAO 4.3).
 - [ ] **Revisão com questão irmã**: o FSRS decide quando; a questão servida é uma inédita do mesmo nó/armadilha (AVALIACAO 4.2).
 - [ ] **Dificuldade pela IA com protocolo** (âncoras oficiais do mesmo nó), experimento num assunto com auditoria (AVALIACAO 4.1).
-- [ ] **Limiar ótimo de resposta no Cebraspe** a partir da calibração de certeza do próprio atleta (quando deixar em branco).
+- [x] (30/11) **Limiar ótimo de resposta no Cebraspe** a partir da calibração de certeza do próprio atleta (D-032). Também: redação na chance de aprovação, portão da Transpetro, meta conservadora; specs conferidas nos editais (D-033).
+- [ ] Corrigir as specs do site Órbita com as mesmas correções do D-033.
 - [ ] Calibração dos itens com os dados locais (máxima verossimilhança conjunta, só 1ª resposta) + **prior hierárquico por nó** da taxonomia.
 - [ ] Otimizar os 21 parâmetros do FSRS por usuário com 400+ revisões (crate `fsrs` do open-spaced-repetition).
 - [ ] Curva de cansaço na tela de resultado + ordem ótima de resolver os blocos ("acertos por minuto").
