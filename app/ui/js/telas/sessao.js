@@ -2,7 +2,7 @@
 import { api, h, icone, limpar, texto, pct, num, sinal, duracao, erro, toast, copiar, confirmar, modal, caixaArmadilha, rotuloArmadilha } from "../lib/base.js";
 import { emblema, CORES_FAIXA } from "../lib/graficos.js";
 import { caixaAulasDaQuestao } from "../lib/aulas.js";
-import { copiarParaIa } from "../lib/ia.js";
+import { copiarParaIa, botaoTrocarIa } from "../lib/ia.js";
 import { S, ir, atualizarTopo } from "../app.js";
 import { descartarPartida } from "./historico.js";
 
@@ -258,6 +258,7 @@ export async function render(el, params) {
     box.append(h("div.acoes-q",
       h("button.btn.prim", { on: { click: () => proxima() } }, s.modo === "avulsa" ? "Próxima questão" : idx < s.itens.length - 1 ? "Próxima" : "Concluir", h("span.tecla", "→")),
       h("button.btn", { on: { click: () => estudar(q) } }, icone("ia"), "Engenharia reversa com a IA"),
+      botaoTrocarIa("prompt_estudo", { questao: q.id, usuario: S.usuario.id }),
       h("button.btn.fantasma.peq", { on: { click: () => adicionarCaderno(q) } }, icone("caderno"), "Caderno"),
       h("button.btn.fantasma.peq", { on: { click: () => reportar(q) } }, "Reportar")));
     return box;

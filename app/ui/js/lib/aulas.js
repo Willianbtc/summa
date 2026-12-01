@@ -2,7 +2,7 @@
 // A aula contém o gabarito: quem chama a caixa só a mostra DEPOIS de o atleta responder.
 import { api, h, icone, nativo, copiar, confirmar, erro } from "./base.js";
 import { S } from "../app.js";
-import { copiarParaIa } from "./ia.js";
+import { copiarParaIa, botaoTrocarIa } from "./ia.js";
 
 /** Abre a aula (no app: navegador padrão; no `summa servir`: nova aba isolada). */
 export async function abrirAula(a) {
@@ -45,7 +45,8 @@ export function caixaAulasDaQuestao(questao, cache = {}) {
         h("span", { style: { flex: 1, minWidth: 0 } }, a.titulo, a.continuacao && a.estado !== "concluida" ? h("span.mudo", { style: { fontSize: "12px", marginLeft: "8px" } }, "falta: " + a.continuacao) : null),
         chipEstado(a),
         h("button.btn.peq.prim", { on: { click: () => abrirAula(a) } }, "Abrir"),
-        h("button.btn.peq", { on: { click: () => continuarAula(a) } }, icone("copiar"), "Continuar com a IA")))));
+        h("button.btn.peq", { on: { click: () => continuarAula(a) } }, icone("copiar"), "Continuar com a IA"),
+        botaoTrocarIa("prompt_aula", { arquivo: a.arquivo, usuario: S.usuario?.id })))));
   };
   if (cache.aulas) desenhar(cache.aulas);
   else api("aulas_da_questao", { questao, usuario: S.usuario?.id }).then((v) => { cache.aulas = v; desenhar(v); }).catch(() => {});

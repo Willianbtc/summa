@@ -2,6 +2,7 @@
 // ligadas a questões, assuntos (taxonomia) e concursos pelo bloco de metadados summa-aula.
 import { api, h, icone, data, dataHora, copiar, limpar, erro } from "../lib/base.js";
 import { abrirAula, continuarAula, chipEstado } from "../lib/aulas.js";
+import { botaoTrocarIa } from "../lib/ia.js";
 import { S } from "../app.js";
 
 export async function render(el, params = {}) {
@@ -88,7 +89,9 @@ export async function render(el, params = {}) {
       h("td.num.mudo", { title: "Arquivo modificado em " + dataHora(a.modificado) }, dia),
       h("td", { style: { textAlign: "right", whiteSpace: "nowrap" } },
         h("button.btn.peq.prim", { title: a.relativo, on: { click: () => abrirAula(a) } }, "Abrir"), " ",
-        h("button.btn.peq", { title: "Copia um prompt para a IA reabrir esta aula, continuar de onde parou e atualizar os metadados", on: { click: () => continuarAula(a) } }, icone("copiar"), "Continuar com a IA")));
+        h("button.btn.peq", { title: "Copia um prompt para a IA reabrir esta aula, continuar de onde parou e atualizar os metadados", on: { click: () => continuarAula(a) } }, icone("copiar"), "Continuar com a IA"),
+        // segunda linha: não alarga a tabela (a IA atual aparece aqui)
+        h("div", { style: { marginTop: "4px" } }, botaoTrocarIa("prompt_aula", { arquivo: a.arquivo, usuario: S.usuario?.id }))));
   }
 
   buscar();

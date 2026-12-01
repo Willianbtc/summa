@@ -274,7 +274,7 @@ você. O que protege o perfil de ser "contaminado":
 ## 6. A IA do estudante
 - **Dois jeitos (D-040)**: IA gratuita no navegador (`ModoIa::Chat`: o prompt leva a questão, o
   texto da aula ou o resumo do desempenho, e a aula acontece na conversa) ou Claude Code na pasta
-  (`ModoIa::Code`). Escolha em `usuarios.config.ia`, na tela IA e pasta. Todo prompt de aula e de
+  (`ModoIa::Code`). Escolha em `usuarios.config.ia`, na tela IA e pasta, ou pelo botão "IA: … · trocar" ao lado de cada prompt (troca e copia de uma vez; D-041). Todo prompt de aula e de
   treinador leva o bloco `DIDATICA` (iniciante total, sigla sempre explicada, repetir é bom).
 - **Pacote inicial (D-039)**: o instalador traz `semente/` (banco só de conteúdo, aulas, imagens
   usadas, specs). Pasta nova nasce com ele (`Banco::abrir` → `semente::plantar`); quem já tem
