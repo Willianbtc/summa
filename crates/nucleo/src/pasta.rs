@@ -215,6 +215,14 @@ mod testes {
         let modelo = include_str!("../../../modelos/pasta-do-atleta/.claude/skills/summa-aula/modelo.html").replace("\r\n", "\n");
         assert!(modelo.contains(mat.trim()), "rode: python -X utf8 ferramentas/sincronizar-mat.py");
     }
+
+    #[test]
+    fn modelo_de_aula_tem_o_mol_atual() {
+        // o desenhista de moléculas também vai copiado dentro do modelo (num escopo próprio)
+        let mol = include_str!("../../../app/ui/js/lib/mol.js").replace("\r\n", "\n").replace("\nexport ", "\n");
+        let modelo = include_str!("../../../modelos/pasta-do-atleta/.claude/skills/summa-aula/modelo.html").replace("\r\n", "\n");
+        assert!(modelo.contains(mol.trim()), "rode: python -X utf8 ferramentas/sincronizar-mat.py");
+    }
 }
 
 /// Cópia do banco logo antes de apagar algo de verdade (usuário, partida excluída). Entra no

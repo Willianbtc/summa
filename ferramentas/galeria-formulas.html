@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Galeria de fórmulas</title>
+<!-- GALERIA DE FÓRMULAS DO SUMMA: casos reais de cada área desenhados pelo app/ui/js/lib/mat.js
+     com o CSS das telas (app/ui/css/summa.css). Serve para conferir o desenho antes e depois de
+     mexer no mat.js. Abra por um servidor local (módulo ES não carrega de file://):
+       python -m http.server 8791 --directory "<raiz do repositório>"
+       http://localhost:8791/ferramentas/galeria-formulas.html            (telas do app)
+       http://localhost:8791/ferramentas/galeria-formulas.html?aula       (letra e respiro da aula) -->
+<link rel="stylesheet" href="../app/ui/css/summa.css">
+<style>
+  body { overflow: auto; height: auto; }
+  main { max-width: 1060px; margin: 0 auto; padding: 28px 24px 80px; }
+  h1 { font: 600 22px var(--f-titulo, "Segoe UI"); margin: 0 0 4px; }
+  h2 { font: 600 15px "Segoe UI"; letter-spacing: .1em; text-transform: uppercase; color: var(--ouro); margin: 36px 0 10px; padding-top: 8px; border-top: 1px solid var(--borda); }
+  .caso { display: grid; grid-template-columns: 330px 1fr; gap: 18px; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--borda); }
+  .caso code { font: 12px/1.45 Consolas, monospace; color: var(--mudo); white-space: pre-wrap; word-break: break-word; }
+  .caso .nome { display: block; font: 600 12px "Segoe UI"; color: var(--texto-2); margin-bottom: 3px; }
+  .desenho { font: 16px/1.6 "Segoe UI"; }
+  .desenho .formula { margin: 0; }
+  body.aula { --f-leitura: "Sitka Text", Georgia, serif; }
+  body.aula .desenho { font: 19px/1.7 "Sitka Text", Georgia, serif; }
+  body.aula math { font-size: 1.1em; }
+  body.aula math[display="block"] { font-size: 1.32em; }
+  body.papel { --fundo: #f6f1e7; --texto: #26231e; --texto-2: #4a453d; --mudo: #7a746a; --borda: #ddd3c2; background: var(--fundo); }
+  .barra-topo { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font: 13px "Segoe UI"; color: var(--mudo); }
+  .barra-topo a { color: var(--info); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Galeria de fórmulas</h1>
+  <div class="barra-topo">
+    <span>Desenho de <code>app/ui/js/lib/mat.js</code>.</span>
+    <a href="?">telas</a> · <a href="?aula">aula</a> · <a href="?aula&amp;papel">aula papel</a>
+  </div>
+  <div id="galeria"></div>
+</main>
+<script type="module">
+import { tex, pedacos } from "../app/ui/js/lib/mat.js";
+
+const q = new URLSearchParams(location.search);
+if (q.has("aula")) document.body.classList.add("aula");
+if (q.has("papel")) document.body.classList.add("papel");
+if (q.has("zoom")) { // ?zoom=1.8: lupa para conferir o desenho (código embaixo do desenho)
+  document.body.style.zoom = q.get("zoom") || 1.8;
+  document.head.append(Object.assign(document.createElement("style"), { textContent: ".caso{grid-template-columns:1fr;gap:4px} .caso>div:first-child{order:2}" }));
+}
+
+// [nome, fonte, modo]: modo "b" = em destaque (\[ \]), "l" = na linha, "f" = frase com \( \) dentro
+const R = String.raw;
+const AREAS = {
+  "Já funcionava (não pode quebrar)": [
+    ["frações e raiz", R`\frac{a+b}{2} + \sqrt{x^{2}+1} - \sqrt[3]{8}`, "b"],
+    ["barra e sobrelinha", R`\bar{x} = \frac{\overline{x_1 + x_2}}{2},\quad \sqrt{\bar{x}}`, "b"],
+    ["chapéu e vetor", R`\hat{p} \quad \vec{v} \quad \widehat{ABC} \quad \overrightarrow{AB}`, "b"],
+    ["conta alinhada", R`\begin{aligned} A &= \frac{8.820}{1,05} + \frac{8.820}{1,05^{2}} \\ &= 8.400 + 8.000 \\ &= \boxed{16.400} \end{aligned}`, "b"],
+    ["chave por baixo e cor", R`\underbrace{1 + 2 + \cdots + n}_{\text{n termos}} = \color{ouro}{\frac{n(n+1)}{2}}`, "b"],
+    ["frase", R`O desvio-padrão \(\sigma = \sqrt{\frac{\sum (x_i - \bar{x})^{2}}{n}}\) mede a dispersão, e \(\hat{p} = 0,42\).`, "f"],
+  ],
+  "Cálculo": [
+    ["integral definida", R`\int_{0}^{1} x^{2}\,dx = \left[\frac{x^{3}}{3}\right]_{0}^{1} = \frac{1}{3}`, "b"],
+    ["integral na frase", R`Calcule \(\int_{0}^{\pi} \sin x\,dx\) e compare com \(\int_a^b f(x)\,dx = F(b) - F(a)\).`, "f"],
+    ["integral dupla e de linha", R`\iint_{D} f(x,y)\,dA \qquad \oint_{C} \vec{F}\cdot d\vec{r} \qquad \iiint_{V} \rho\,dV`, "b"],
+    ["derivada (Leibniz)", R`\frac{d}{dx}\left(x^{3}\right) = 3x^{2} \qquad \frac{dy}{dx} = \frac{dy}{du}\cdot\frac{du}{dx}`, "b"],
+    ["derivada parcial e nabla", R`\frac{\partial f}{\partial x} \qquad \frac{\partial^{2} f}{\partial x\,\partial y} \qquad \nabla f = \left(\frac{\partial f}{\partial x}, \frac{\partial f}{\partial y}\right)`, "b"],
+    ["divergente", R`\nabla \cdot \vec{E} = \frac{\rho}{\varepsilon_0} \qquad \nabla \times \vec{B} = \mu_0 \vec{J}`, "b"],
+    ["limite", R`\lim_{x\to 0} \frac{\sin x}{x} = 1 \qquad \lim_{n\to\infty}\left(1+\frac{1}{n}\right)^{n} = e`, "b"],
+    ["limite na frase", R`Sabendo que \(\lim_{x\to 0} \frac{\sin x}{x} = 1\), ache \(\lim_{x \to 2^{+}} f(x)\).`, "f"],
+    ["pontos (Newton) e linha (Lagrange)", R`\dot{x} = v \qquad \ddot{x} = -\omega^{2} x \qquad f'(x) \qquad f''(x) \qquad y'''`, "b"],
+    ["série", R`\sum_{n=1}^{\infty} \frac{1}{n^{2}} = \frac{\pi^{2}}{6} \qquad f(x) = \sum_{n=0}^{\infty} \frac{f^{(n)}(a)}{n!}(x-a)^{n}`, "b"],
+    ["matriz (parênteses)", R`A = \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}`, "b"],
+    ["matriz (colchetes) e determinante", R`B = \begin{bmatrix} a & b & c \\ d & e & f \end{bmatrix} \qquad \det\begin{vmatrix} 1 & 2 \\ 3 & 4 \end{vmatrix} = -2`, "b"],
+    ["função por partes", R`|x| = \begin{cases} x & \text{se } x \ge 0 \\ -x & \text{se } x < 0 \end{cases}`, "b"],
+    ["sistema", R`\begin{cases} 2x + y = 5 \\ x - y = 1 \end{cases}`, "b"],
+    ["binomial e log", R`\binom{n}{k} = \frac{n!}{k!\,(n-k)!} \qquad \log_{2} 8 = 3 \qquad \ln e^{x} = x`, "b"],
+    ["integral indefinida", R`\int \frac{1}{x}\,dx = \ln|x| + C \qquad \int e^{2x}\,\mathrm{d}x = \tfrac{1}{2}e^{2x} + C`, "b"],
+  ],
+  "Física": [
+    ["unidades", R`g = 9,8\,\mathrm{m/s^{2}} \qquad v = 72\,\mathrm{km/h} = 20\,\mathrm{m/s}`, "b"],
+    ["unidades na frase", R`A aceleração é \(a = 2,5\,\mathrm{m/s^{2}}\) e a força \(F = 10\,\mathrm{N}\), com \(\mu = 0,3\).`, "f"],
+    ["notação científica", R`N_A = 6,02\times10^{23}\,\mathrm{mol^{-1}} \qquad e = 1,6\times10^{-19}\,\mathrm{C} \qquad c = 3{,}0\times10^{8}\,\mathrm{m/s}`, "b"],
+    ["vetores", R`\vec{F}_R = m\,\vec{a} \qquad |\vec{v}| = \sqrt{v_x^{2} + v_y^{2}} \qquad \vec{F} = q\,\vec{v}\times\vec{B}`, "b"],
+    ["versores e negrito", R`\vec{r} = 3\,\hat{\imath} + 4\,\hat{\jmath} \qquad \mathbf{F} = m\mathbf{a}`, "b"],
+    ["quântica e gregas", R`E = h\nu = \frac{hc}{\lambda} \qquad \hbar = \frac{h}{2\pi} \qquad \Delta x\,\Delta p \ge \frac{\hbar}{2}`, "b"],
+    ["circuitos", R`R = 220\,\Omega \qquad C = 10\,\mu\mathrm{F} \qquad i = 5\,\mathrm{mA} \qquad P = R\,i^{2}`, "b"],
+    ["graus", R`\theta = 30^\circ \qquad \cos 60^{\circ} = \frac{1}{2} \qquad T = 27\,^\circ\mathrm{C} = 300\,\mathrm{K}`, "b"],
+    ["pêndulo e MHS", R`T = 2\pi\sqrt{\frac{L}{g}} \qquad x(t) = A\cos(\omega t + \varphi_0)`, "b"],
+    ["termodinâmica", R`\eta = 1 - \frac{T_f}{T_q} \qquad PV = nRT \qquad \Delta U = Q - W`, "b"],
+    ["conta com unidades", R`\begin{aligned} v &= \frac{\Delta s}{\Delta t} \\ &= \frac{100\,\mathrm{m}}{9,58\,\mathrm{s}} \\ &\approx 10,4\,\mathrm{m/s} \end{aligned}`, "b"],
+    ["energia e trabalho", R`E_c = \frac{m v^{2}}{2} \qquad \tau = F\,d\cos\theta \qquad 1\,\mathrm{kWh} = 3,6\times10^{6}\,\mathrm{J}`, "b"],
+  ],
+  "Química": [
+    ["equação com \\mathrm", R`\mathrm{2H_2 + O_2 \to 2H_2O}`, "b"],
+    ["estados físicos", R`\mathrm{NaCl(aq) + AgNO_3(aq) \to AgCl(s) + NaNO_3(aq)}`, "b"],
+    ["cargas", R`\mathrm{SO_4^{2-}} \quad \mathrm{Fe^{3+}} \quad \mathrm{NH_4^{+}} \quad \mathrm{Cl^{-}}`, "b"],
+    ["equilíbrio", R`\mathrm{N_2(g) + 3H_2(g) \rightleftharpoons 2NH_3(g)}`, "b"],
+    ["seta com condição", R`\mathrm{CaCO_3(s)} \xrightarrow{\Delta} \mathrm{CaO(s) + CO_2(g)} \qquad \mathrm{A} \xrightarrow[\text{catalisador}]{\text{calor}} \mathrm{B}`, "b"],
+    ["isótopos", R`^{14}_{6}\mathrm{C} \qquad {}^{235}_{92}\mathrm{U} \qquad ^{238}_{92}\mathrm{U} \to ^{234}_{90}\mathrm{Th} + ^{4}_{2}\alpha`, "b"],
+    ["constante de equilíbrio", R`K_c = \frac{[\mathrm{NH_3}]^{2}}{[\mathrm{N_2}]\,[\mathrm{H_2}]^{3}} \qquad \mathrm{pH} = -\log[\mathrm{H^{+}}]`, "b"],
+    ["\\ce: síntese da água", R`\ce{2H2 + O2 -> 2H2O}`, "b"],
+    ["\\ce: estados e precipitado", R`\ce{NaCl(aq) + AgNO3(aq) -> AgCl v + NaNO3(aq)}`, "b"],
+    ["\\ce: cargas", R`\ce{SO4^2-} \quad \ce{Fe^3+} \quad \ce{NH4+} \quad \ce{Cl-} \quad \ce{Cu^{2+}(aq)}`, "b"],
+    ["\\ce: equilíbrio", R`\ce{N2(g) + 3H2(g) <=> 2NH3(g)}`, "b"],
+    ["\\ce: seta com condição", R`\ce{CaCO3 ->[\Delta] CaO + CO2 ^} \qquad \ce{6CO2 + 6H2O ->[luz][clorofila] C6H12O6 + 6O2}`, "b"],
+    ["\\ce: isótopos e decaimento", R`\ce{^{14}_{6}C} \qquad \ce{^{238}_{92}U -> ^{234}_{90}Th + ^{4}_{2}He}`, "b"],
+    ["\\ce: hidrato, ligações, elétron", R`\ce{CuSO4.5H2O} \quad \ce{CH3-CH2-OH} \quad \ce{CH2=CH2} \quad \ce{HC#CH} \quad \ce{Zn -> Zn^2+ + 2e-}`, "b"],
+    ["\\ce na frase", R`Na pilha, \(\ce{Zn(s) -> Zn^2+(aq) + 2e-}\) e o íon \(\ce{SO4^2-}\) não reage; o \(\ce{H2O}\) é solvente.`, "f"],
+    ["entalpia", R`\Delta H = -286\,\mathrm{kJ/mol} \qquad \Delta G = \Delta H - T\Delta S`, "b"],
+    ["configuração eletrônica", R`1s^{2}\,2s^{2}\,2p^{6}\,3s^{2}\,3p^{6}\,4s^{2}\,3d^{10}`, "b"],
+  ],
+  "Biologia": [
+    ["cruzamento", R`Aa \times Aa \to \frac{1}{4}AA : \frac{2}{4}Aa : \frac{1}{4}aa`, "b"],
+    ["proporções", R`AaBb \times AaBb \to 9 : 3 : 3 : 1 \qquad P(aa) = \frac{1}{4}`, "b"],
+    ["ligado ao X", R`X^{A}X^{a} \times X^{A}Y \qquad X^{h}Y \qquad I^{A}I^{B}`, "b"],
+    ["Hardy-Weinberg", R`p^{2} + 2pq + q^{2} = 1 \qquad p + q = 1`, "b"],
+    ["probabilidade", R`P(A \cap B) = P(A)\cdot P(B) \qquad P(A \cup B) = P(A) + P(B) - P(A\cap B)`, "b"],
+    ["quadro de Punnett (array)", R`\begin{array}{c|cc} & A & a \\ \hline A & AA & Aa \\ a & Aa & aa \end{array}`, "b"],
+    ["fotossíntese", R`6\,\mathrm{CO_2} + 6\,\mathrm{H_2O} \xrightarrow{\text{luz}} \mathrm{C_6H_{12}O_6} + 6\,\mathrm{O_2}`, "b"],
+    ["respiração (\\ce)", R`\ce{C6H12O6 + 6O2 -> 6CO2 + 6H2O} + \text{energia}`, "b"],
+    ["ploidia", R`2n = 46 \qquad n = 23`, "b"],
+  ],
+  "Casos difíceis": [
+    ["\\ce: complexo, base, ácido fraco", R`\ce{[Cu(NH3)4]^2+} \quad \ce{Ca(OH)2 + 2HCl -> CaCl2 + 2H2O} \quad \ce{CH3COOH <=>[H2O] CH3COO- + H+}`, "b"],
+    ["\\ce: beta, polímero, meio O2, Hg2", R`\ce{^{0}_{-1}e} \quad \ce{(C2H4)n} \quad \ce{1/2O2} \quad \ce{Hg2^2+} \quad \ce{H3O+ + OH- <=> 2H2O}`, "b"],
+    ["\\pu (grandeza do mhchem)", R`\pu{9,8 m/s^2} \qquad \pu{1,6e-19 C} \qquad \pu{286 kJ.mol^-1}`, "b"],
+    ["conjuntos e intervalos", R`x \in \mathbb{R} \qquad A = \{1, 2, 3\} \qquad ]a, b[ \qquad |x - 1| < 2 \qquad P(A|B)`, "b"],
+    ["simplificação riscada", R`\frac{\cancel{6}\,x}{\cancel{6}} = x \qquad \overset{?}{=} \qquad a \not\in B`, "b"],
+    ["sistema com chave e alinhado", R`\left\{ \begin{aligned} x + y &= 10 \\ x - y &= 2 \end{aligned} \right.`, "b"],
+    ["matriz inversa e tabela com bordas", R`\begin{bmatrix} 2 & 1 \\ 1 & 1 \end{bmatrix}^{-1} \qquad \begin{array}{|l|r|} \hline \text{massa} & 12\,\mathrm{g} \\ \hline \text{volume} & 4\,\mathrm{mL} \\ \hline \end{array}`, "b"],
+    ["letras especiais", R`\mathcal{L}\{f\} \qquad \boldsymbol{\omega} = \frac{d\boldsymbol{\theta}}{dt} \qquad \mathbf{v} \cdot \mathbf{w} \qquad x \pmod{3}`, "b"],
+  ],
+};
+
+const gal = document.getElementById("galeria");
+for (const [area, casos] of Object.entries(AREAS)) {
+  const sec = document.createElement("section");
+  sec.id = area.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\w]+/g, "-").toLowerCase();
+  sec.innerHTML = `<h2>${area}</h2>`;
+  for (const [nome, fonte, modo] of casos) {
+    const c = document.createElement("div");
+    c.className = "caso";
+    const esq = document.createElement("div");
+    esq.innerHTML = `<span class="nome"></span><code></code>`;
+    esq.querySelector(".nome").textContent = nome;
+    esq.querySelector("code").textContent = fonte;
+    const dir = document.createElement("div");
+    dir.className = "desenho";
+    if (modo === "f") {
+      for (const pd of pedacos(fonte)) dir.append(pd.tipo === "texto" ? pd.v : tex(pd.v, pd.tipo === "bloco"));
+    } else if (modo === "b") {
+      const f = document.createElement("div");
+      f.className = "formula";
+      f.append(tex(fonte, true));
+      dir.append(f);
+    } else dir.append(tex(fonte));
+    c.append(esq, dir);
+    sec.append(c);
+  }
+  gal.append(sec);
+}
+// conferência automática: comando desconhecido ou fórmula que caiu em texto cru
+const erros = [...document.querySelectorAll(".caso")].flatMap((c) => [...c.querySelectorAll(".tex-erro")].map((e) => c.querySelector(".nome").textContent + ": " + e.textContent));
+const aviso = document.createElement("span");
+aviso.id = "conferencia";
+aviso.style.cssText = "margin-left:auto;font-weight:600;color:" + (erros.length ? "var(--errado)" : "var(--certo)");
+aviso.textContent = erros.length ? `${erros.length} erro(s): ${erros.join(" · ")}` : `${document.querySelectorAll(".caso").length} casos, nenhum comando desconhecido`;
+document.querySelector(".barra-topo").append(aviso);
+</script>
+</body>
+</html>

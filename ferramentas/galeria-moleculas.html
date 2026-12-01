@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Galeria de moléculas</title>
+<!-- GALERIA DE MOLÉCULAS DO SUMMA (app/ui/js/lib/mol.js): todas as formas de fórmula, cada molécula
+     conferida pela fórmula molecular calculada e as cunhas conferidas por R/S (CIP).
+     Abra por servidor local: python -m http.server 8791 --directory "<raiz do repositório>"
+     → http://localhost:8791/ferramentas/galeria-moleculas.html   (?papel para o fundo claro) -->
+<link rel="stylesheet" href="../app/ui/css/summa.css">
+<style>
+  body { overflow: auto; height: auto; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
+  h1 { font: 600 22px "Segoe UI"; margin: 0 0 6px; }
+  h2 { font: 600 14px "Segoe UI"; letter-spacing: .1em; text-transform: uppercase; color: var(--ouro); margin: 34px 0 12px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+  .cartao { background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 10px 12px 12px; display: grid; gap: 6px; align-content: start; font-size: 19px; }
+  .cartao .nome { font: 600 13.5px "Segoe UI"; color: var(--texto); }
+  .cartao .funcao, .cartao code, .cartao .mf { font: 12px "Segoe UI"; color: var(--mudo); }
+  .cartao code { font-family: Consolas, monospace; word-break: break-all; }
+  .cartao .molecula { margin: 4px 0 !important; }
+  table.formas { border-collapse: collapse; width: 100%; background: var(--painel); font-size: 18px; }
+  table.formas th { font: 600 12.5px "Segoe UI"; color: var(--texto); background: rgba(91,167,232,.18); padding: 8px; }
+  table.formas td { border-top: 1px solid var(--borda); padding: 8px 10px; text-align: center; vertical-align: middle; }
+  table.formas td.mol { font: 18px 'Cambria Math', Cambria, serif; }
+  .ok { color: var(--certo); } .nok { color: var(--errado); font-weight: 600; }
+  .painel { background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 8px 14px; margin-bottom: 12px; font-size: 19px; }
+  body.papel { --fundo: #f6f1e7; --painel: #fffdf8; --texto: #26231e; --mudo: #7a746a; --borda: #ddd3c2; background: var(--fundo); }
+  #resumo { font: 600 13px "Segoe UI"; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Galeria de moléculas</h1>
+  <div id="resumo"></div>
+  <div id="lista"></div>
+</main>
+<script type="module">
+import { lerSmiles, svgMolecula, figuraMolecula, formulaMolecular, formulaUsual, contarLigacoes, arranjar, cunhas } from "../app/ui/js/lib/mol.js";
+if (new URLSearchParams(location.search).has("papel")) document.body.classList.add("papel");
+const lista = document.getElementById("lista");
+let total = 0, certos = 0;
+const conta = (ok) => { total++; if (ok) certos++; return ok; };
+const secao = (titulo) => { const h = document.createElement("h2"); h.textContent = titulo; lista.append(h); };
+const sub = (t) => t.replace(/(\d+)/g, "<sub>$1</sub>");
+
+// 1. A tabela das imagens do dono: fórmula molecular, Lewis, plana e tipos de ligação
+secao("Das imagens: molecular, eletrônica (Lewis), estrutural plana e ligações");
+const TABELA = [["H2", "[H][H]", "1 simples"], ["Cl2", "ClCl", "1 simples"], ["O2", "O=O", "1 dupla"], ["N2", "N#N", "1 tripla"],
+  ["H2O", "O", "2 simples"], ["NH3", "N", "3 simples"], ["CH4", "C", "4 simples"], ["HCN", "C#N", "1 simples e 1 tripla"],
+  ["CH2O", "C=O", "2 simples e 1 dupla"], ["CO2", "O=C=O", "2 duplas"]];
+const tb = document.createElement("table");
+tb.className = "formas";
+tb.innerHTML = "<tr><th>Fórmula molecular</th><th>Fórmula eletrônica de Lewis</th><th>Fórmula estrutural plana</th><th>Tipos de ligações</th></tr>";
+for (const [esperada, smiles, lig] of TABELA) {
+  const f = formulaUsual(smiles), r = contarLigacoes(smiles);
+  const tl = [r.simples && `${r.simples} simples`, r.duplas && `${r.duplas} dupla${r.duplas > 1 ? "s" : ""}`, r.triplas && `${r.triplas} tripla${r.triplas > 1 ? "s" : ""}`].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " e $1");
+  const ok = conta(f === esperada) & conta(tl === lig);
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="mol">${sub(f)} <span class="${f === esperada ? "ok" : "nok"}">${f === esperada ? "✓" : "✗ esperada " + esperada}</span></td>`
+    + `<td>${svgMolecula(smiles, { modo: "lewis" })}</td><td>${svgMolecula(smiles, { modo: "plana" })}</td>`
+    + `<td><span class="${tl === lig ? "ok" : "nok"}">${tl}${tl === lig ? "" : " ✗ (" + lig + ")"}</span></td>`;
+  tb.append(tr);
+}
+lista.append(tb);
+
+// 2. As quatro formas de uma substância
+secao("Uma substância, todas as formas");
+for (const [t, extra] of [["CCCO|todas|Propan-1-ol", ""], ["CCCCO|todas cores|Butan-1-ol (com heteroátomo colorido)", ""], ["CCCO|lewis limpa|Fórmula eletrônica sem cores (como no livro)", ""], ["CCCCO|linha condensada molecular|Butan-1-ol: condensada em linha e com traços", ""]]) {
+  const d = document.createElement("div");
+  d.className = "painel";
+  d.innerHTML = figuraMolecula(t) + extra;
+  lista.append(d);
+}
+
+// 3. Cartões: SMILES, desenho e conferência pela fórmula molecular (Hill)
+const cartoes = (titulo, itens) => {
+  secao(titulo);
+  const g = document.createElement("div");
+  g.className = "grade";
+  for (const [nome, funcao, smiles, esperada, modos = "bastao linha"] of itens) {
+    let mf = "", erro = "";
+    try { mf = formulaMolecular(smiles); } catch (e) { erro = e.message; }
+    const ok = conta(mf === esperada);
+    const c = document.createElement("div");
+    c.className = "cartao";
+    c.innerHTML = `<div class="nome"></div><div class="funcao"></div>${figuraMolecula(smiles + "|" + modos)}<code></code><div class="mf"><span class="${ok ? "ok" : "nok"}"></span></div>`;
+    c.querySelector(".nome").textContent = nome;
+    c.querySelector(".funcao").textContent = funcao;
+    c.querySelector("code").textContent = smiles;
+    c.querySelector(".mf span").textContent = erro || (ok ? `✓ ${mf}` : `✗ deu ${mf}, esperada ${esperada}`);
+    g.append(c);
+  }
+  lista.append(g);
+};
+cartoes("Íons e moléculas com carga (Lewis)", [
+  ["cloreto de sódio", "composto iônico", "[Na+].[Cl-]", "ClNa", "lewis molecular"],
+  ["íon amônio", "cátion", "[NH4+]", "H4N+", "lewis molecular"],
+  ["íon hidrônio", "cátion", "[OH3+]", "H3O+", "lewis molecular"],
+  ["íon hidróxido", "ânion", "[OH-]", "HO-", "lewis molecular"],
+  ["íon carbonato", "ânion", "C(=O)([O-])[O-]", "CO32-", "lewis molecular"],
+  ["monóxido de carbono", "carga formal", "[C-]#[O+]", "CO", "lewis plana"],
+  ["ácido nítrico", "oxiácido", "O[N+](=O)[O-]", "HNO3", "lewis molecular"],
+  ["ácido sulfúrico", "oxiácido", "OS(=O)(=O)O", "H2O4S", "plana molecular"],
+]);
+cartoes("Hidrocarbonetos", [
+  ["propano", "alcano", "CCC", "C3H8", "bastao plana"],
+  ["2-metilbutano", "alcano ramificado", "CC(C)CC", "C5H12", "bastao condensada"],
+  ["propeno", "alceno", "C=CC", "C3H6", "bastao plana"],
+  ["but-2-eno cis", "isomeria geométrica", "C/C=C\\C", "C4H8", "bastao plana"],
+  ["but-2-eno trans", "isomeria geométrica", "C/C=C/C", "C4H8", "bastao plana"],
+  ["propino", "alcino", "C#CC", "C3H4", "bastao plana"],
+  ["buta-1,3-dieno", "alcadieno", "C=CC=C", "C4H6"],
+  ["ciclo-hexano", "ciclano", "C1CCCCC1", "C6H12", "bastao plana"],
+  ["ciclopenteno", "cicleno", "C1=CCCC1", "C5H8"],
+  ["benzeno", "aromático (círculo e Kekulé)", "c1ccccc1", "C6H6", "bastao plana"],
+  ["tolueno", "aromático", "Cc1ccccc1", "C7H8", "bastao kekule"],
+  ["naftaleno", "aromático fundido", "c1ccc2ccccc2c1", "C10H8"],
+]);
+cartoes("Funções oxigenadas", [
+  ["etanol", "álcool", "CCO", "C2H6O", "bastao condensada linha"],
+  ["fenol", "fenol", "Oc1ccccc1", "C6H6O", "bastao cores"],
+  ["etenol", "enol", "C=CO", "C2H4O", "bastao plana"],
+  ["etoxietano", "éter", "CCOCC", "C4H10O"],
+  ["etanal", "aldeído", "CC=O", "C2H4O", "bastao plana linha"],
+  ["propanona", "cetona", "CC(=O)C", "C3H6O", "bastao plana linha"],
+  ["ácido etanoico", "ácido carboxílico", "CC(=O)O", "C2H4O2", "bastao plana linha"],
+  ["ácido metanoico", "ácido carboxílico", "C(=O)O", "CH2O2", "bastao linha"],
+  ["ácido benzoico", "ácido aromático", "OC(=O)c1ccccc1", "C7H6O2"],
+  ["etanoato de etila", "éster", "CC(=O)OCC", "C4H8O2"],
+  ["etanoato de sódio", "sal de ácido carboxílico", "CC(=O)[O-].[Na+]", "C2H3NaO2"],
+  ["anidrido etanoico", "anidrido", "CC(=O)OC(=O)C", "C4H6O3"],
+]);
+cartoes("Funções nitrogenadas, halogenadas e sulfuradas", [
+  ["etanamina", "amina primária", "CCN", "C2H7N", "bastao plana linha"],
+  ["trimetilamina", "amina terciária", "CN(C)C", "C3H9N"],
+  ["anilina", "amina aromática", "Nc1ccccc1", "C6H7N"],
+  ["etanamida", "amida", "CC(=O)N", "C2H5NO"],
+  ["ureia", "diamida carbônica", "NC(N)=O", "CH4N2O", "bastao plana"],
+  ["etanonitrila", "nitrila", "CC#N", "C2H3N"],
+  ["isocianometano", "isonitrila", "C[N+]#[C-]", "C2H3N"],
+  ["nitrometano", "nitrocomposto", "C[N+](=O)[O-]", "CH3NO2"],
+  ["2-bromopropano", "haleto orgânico", "CC(Br)C", "C3H7Br", "bastao cores linha"],
+  ["cloreto de etanoíla", "haleto de acila", "CC(=O)Cl", "C2H3ClO"],
+  ["etanotiol", "tiol", "CCS", "C2H6S"],
+  ["dimetilsulfeto", "tioéter", "CSC", "C2H6S"],
+  ["ácido benzenossulfônico", "ácido sulfônico", "OS(=O)(=O)c1ccccc1", "C6H6O3S"],
+  ["brometo de etilmagnésio", "Grignard", "CC[Mg]Br", "C2H5BrMg"],
+]);
+cartoes("Biomoléculas", [
+  ["glicose (cadeia aberta)", "aldo-hexose", "OC[C@@H](O)[C@@H](O)[C@H](O)[C@@H](O)C=O", "C6H12O6", "bastao"],
+  ["α-glicose (anel)", "piranose", "OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O", "C6H12O6", "bastao"],
+  ["frutose (anel)", "furanose", "OC[C@H]1O[C@](O)(CO)[C@@H](O)[C@@H]1O", "C6H12O6", "bastao"],
+  ["glicina (zwitteríon)", "íon dipolar", "[NH3+]CC(=O)[O-]", "C2H5NO2"],
+  ["alanina", "aminoácido", "C[C@@H](C(=O)O)N", "C3H7NO2", "bastao"],
+  ["adenina", "base púrica", "NC1=NC=NC2=C1N=CN2", "C5H5N5", "bastao"],
+  ["guanina", "base púrica", "NC1=NC2=C(N=CN2)C(=O)N1", "C5H5N5O", "bastao"],
+  ["citosina", "base pirimídica", "NC1=NC(=O)NC=C1", "C4H5N3O", "bastao"],
+  ["timina", "base pirimídica (DNA)", "CC1=CNC(=O)NC1=O", "C5H6N2O2", "bastao"],
+  ["uracila", "base pirimídica (RNA)", "O=C1NC=CC(=O)N1", "C4H4N2O2", "bastao"],
+]);
+cartoes("Moléculas maiores de vestibular", [
+  ["cafeína", "alcaloide", "CN1C=NC2=C1C(=O)N(C)C(=O)N2C", "C8H10N4O2", "bastao"],
+  ["AAS", "éster + ácido", "CC(=O)OC1=CC=CC=C1C(=O)O", "C9H8O4", "bastao"],
+  ["paracetamol", "amida + fenol", "CC(=O)NC1=CC=C(O)C=C1", "C8H9NO2", "bastao"],
+  ["ibuprofeno", "ácido carboxílico", "CC(C)CC1=CC=C(C=C1)C(C)C(=O)O", "C13H18O2", "bastao"],
+  ["vitamina C", "lactona + enol", "OC[C@H](O)[C@H]1OC(=O)C(O)=C1O", "C6H8O6", "bastao"],
+  ["nicotina", "amina", "CN1CCC[C@H]1C1=CN=CC=C1", "C10H14N2", "bastao"],
+  ["ácido cítrico", "ácido tricarboxílico", "OC(=O)CC(O)(CC(=O)O)C(=O)O", "C6H8O7", "bastao"],
+  ["capsaicina", "amida + fenol (trans)", "COC1=C(O)C=CC(CNC(=O)CCCC/C=C/C(C)C)=C1", "C18H27NO3", "bastao"],
+  ["colesterol", "esteroide", "CC(C)CCC[C@@H](C)[C@H]1CC[C@H]2[C@@H]3CC=C4C[C@@H](O)CC[C@]4(C)[C@H]3CC[C@]12C", "C27H46O", "bastao"],
+  ["mentol", "álcool cíclico", "CC(C)[C@@H]1CC[C@@H](C)C[C@H]1O", "C10H20O", "bastao"],
+]);
+
+// 4. Cunhas conferidas por R/S: lê o desenho como um químico (cunha cheia para fora do papel,
+//    tracejada para dentro, H implícito do lado oposto) e aplica a prioridade de CIP dada à mão.
+secao("Estereoquímica: cunhas conferidas por R/S");
+const RS = [
+  ["L-alanina", "N[C@@H](C)C(=O)O", 1, [0, 3, 2, "H"], "S"],
+  ["D-alanina", "N[C@H](C)C(=O)O", 1, [0, 3, 2, "H"], "R"],
+  ["ácido L-lático", "C[C@@H](C(=O)O)O", 1, [5, 2, 0, "H"], "S"],
+  ["D-gliceraldeído", "C([C@H](C=O)O)O", 1, [4, 2, 0, "H"], "R"],
+];
+const g = document.createElement("div");
+g.className = "grade";
+for (const [nome, smiles, centro, prio, esperado] of RS) {
+  const mol = lerSmiles(smiles), { pos, aneis } = arranjar(mol), cs = cunhas(mol, pos, aneis).filter((c) => c.centro === centro);
+  let rs = "?";
+  if (cs.length) {
+    const c = cs[0], X = pos[centro], z = c.tipo === "cunha" ? 1 : -1;
+    const plano = (id) => { const dx = pos[id].x - X.x, dy = pos[id].y - X.y, n = Math.hypot(dx, dy); return [dx / n, dy / n, 0]; };
+    const viz = mol.viz[centro].map((x) => x.v);
+    const s = viz.map(plano).reduce((t, v) => [t[0] + v[0], t[1] + v[1]], [0, 0]), rH = Math.atan2(-s[1], -s[0]);
+    const vet = (id) => {
+      if (id === "H") return c.viz === "H" ? [Math.cos(rH) * 0.6, Math.sin(rH) * 0.6, 0.8 * z] : [Math.cos(rH) * 0.4, Math.sin(rH) * 0.4, -0.9 * z];
+      const p = plano(id);
+      return id === c.viz ? [p[0] * 0.6, p[1] * 0.6, 0.8 * z] : p;
+    };
+    const [v1, v2, v3, v4] = prio.map(vet), d = (a) => a.map((x, j) => x - v4[j]);
+    const [a, b, e] = [d(v1), d(v2), d(v3)];
+    const det = a[0] * (b[1] * e[2] - b[2] * e[1]) - a[1] * (b[0] * e[2] - b[2] * e[0]) + a[2] * (b[0] * e[1] - b[1] * e[0]);
+    rs = det < 0 ? "R" : "S";
+  }
+  const ok = conta(rs === esperado);
+  const cc = document.createElement("div");
+  cc.className = "cartao";
+  cc.innerHTML = `<div class="nome">${nome}</div>${figuraMolecula(smiles + "|bastao cores")}<code>${smiles}</code><div class="mf"><span class="${ok ? "ok" : "nok"}">${ok ? "✓" : "✗"} desenho lido como ${rs} (esperado ${esperado})</span></div>`;
+  g.append(cc);
+}
+lista.append(g);
+
+const r = document.getElementById("resumo");
+r.className = certos === total ? "ok" : "nok";
+r.textContent = `${certos} de ${total} conferências certas (fórmula molecular, tipos de ligação e R/S)`;
+</script>
+</body>
+</html>

@@ -26,7 +26,7 @@ pt-BR; comentários e textos de tela em português.
 - Versão que está rodando: `summa versao` (programa, modelo, esquema). Depois de compilar ou publicar, copie o `summa.exe` novo para a pasta do atleta (o app faz isso ao abrir, mas só o app instalado).
 - App: `cargo run --release -p summa-app`. CLI: `cargo run --release -p summa-cli -- ajuda`.
 - Testar telas no navegador: `summa servir --porta 8790 --ui app/ui --pasta <pasta de teste>` (nunca a pasta real do atleta).
-- Mexeu em `app/ui/js/lib/mat.js` (fórmulas)? `python -X utf8 ferramentas/sincronizar-mat.py` copia para o modelo de aula (o teste `modelo_de_aula_tem_o_mat_atual` avisa).
+- Mexeu em `app/ui/js/lib/mat.js` (fórmulas) ou `mol.js` (estruturas químicas)? `python -X utf8 ferramentas/sincronizar-mat.py` copia os dois para o modelo de aula (os testes `modelo_de_aula_tem_o_mat_atual` e `…_mol_atual` avisam). Confira o desenho em `ferramentas/galeria-formulas.html` e `ferramentas/galeria-moleculas.html` (servidas por `python -m http.server`; ambas contam sozinhas os erros).
 - Nesta máquina a pasta `target` fica em `C:\summa-ferramentas\alvo` (`.cargo/config.toml` local, fora do Git); Rust em `~/.cargo/bin`.
 
 ## Regras que não se quebram

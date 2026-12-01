@@ -2,6 +2,7 @@
 // Sem framework e sem build: ES modules nativos. Qualquer pessoa (ou IA) lê e muda.
 
 import { tex, pedacos, soFormula } from "./mat.js";
+import { figuraMolecula } from "./mol.js";
 
 const T = window.__TAURI__;
 
@@ -216,8 +217,8 @@ export function icone(nome) {
   return svgEl(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[nome] || ""}</svg>`);
 }
 
-/** Texto da questão ou do comentário: parágrafos, **negrito**, tabelas com "|", imagens [[img:...]]
- *  e fórmulas \( … \) / \[ … \] desenhadas de verdade (frações empilhadas, expoentes, raízes). */
+/** Texto da questão ou do comentário: parágrafos, **negrito**, tabelas com "|", imagens [[img:...]],
+ *  estruturas químicas [[mol:SMILES|modos|legenda]] e fórmulas \( … \) / \[ … \] desenhadas de verdade (frações empilhadas, expoentes, raízes). */
 export function texto(conteudo, { numerar = false } = {}) {
   const frag = document.createDocumentFragment();
   const blocos = String(conteudo || "").replace(/\r/g, "").split(/\n\s*\n/);
@@ -229,6 +230,14 @@ export function texto(conteudo, { numerar = false } = {}) {
       const img = h("img", { alt: linhas.slice(1).join(" ").slice(0, 300) || "figura da questão", loading: "lazy" });
       api("midia", { caminho }).then((r) => (img.src = r.url)).catch(() => img.replaceWith(h("div.aviso", "Imagem não encontrada: " + caminho)));
       frag.append(img); // as linhas seguintes do bloco são só texto alternativo da imagem
+      continue;
+    }
+    if (linhas[0].trimStart().startsWith("[[mol:")) { // estrutura química: [[mol:SMILES|modos|legenda]] (lib/mol.js)
+      const l0 = linhas[0].trim(), fim = l0.lastIndexOf("]]");
+      const caixa = h("div");
+      caixa.innerHTML = figuraMolecula(l0.slice(6, fim > 0 ? fim : undefined)); // SVG gerado pelo mol.js; legenda e SMILES escapados lá
+      frag.append(...caixa.childNodes);
+      if (linhas.length > 1) frag.append(texto(linhas.slice(1).join("\n")));
       continue;
     }
     const formula = soFormula(bloco);
