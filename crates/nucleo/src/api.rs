@@ -99,6 +99,45 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
         "descartar_sessao" => e.b()?.descartar_sessao(i(a, "sessao")?),
         "restaurar_sessao" => e.b()?.restaurar_sessao(i(a, "sessao")?),
         "descartar_historico" => e.b()?.descartar_historico(i(a, "usuario")?),
+        // D-034: "não li" (devolver), excluir de verdade, apagar usuário
+        "devolver" => {
+            let desfazer = a.get("desfazer").and_then(|x| x.as_bool()).unwrap_or(false);
+            if let Some(sid) = a.get("sessao").and_then(|x| x.as_i64()) {
+                e.b()?.devolver_sessao(sid, desfazer)
+            } else {
+                let ids: Vec<i64> = a.get("respostas").and_then(|x| x.as_array()).map(|v| v.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+                if ids.is_empty() {
+                    bail!("falta 'respostas' ou 'sessao'");
+                }
+                e.b()?.devolver(&ids, desfazer)
+            }
+        }
+        "vistas_ao_excluir" => {
+            let b = e.b()?;
+            let ids = match a.get("sessao").and_then(|x| x.as_i64()) {
+                Some(sid) => vec![sid],
+                None => b.descartadas_do_usuario(i(a, "usuario")?)?,
+            };
+            Ok(json!({"partidas": ids.len(), "vistas": b.vistas_das_partidas(&ids)?}))
+        }
+        "excluir_sessao" => {
+            let dev = a.get("devolver").and_then(|x| x.as_bool()).unwrap_or(false);
+            e.b()?.excluir_sessao(i(a, "sessao")?, dev)
+        }
+        "excluir_descartadas" => {
+            let dev = a.get("devolver").and_then(|x| x.as_bool()).unwrap_or(false);
+            e.b()?.excluir_descartadas(i(a, "usuario")?, dev)
+        }
+        "apagar_usuario" => {
+            let b = e.b()?;
+            let u = i(a, "usuario")?;
+            // confirmação digitada: o nome exato do usuário
+            let nome = b.usuario(u)?.nome;
+            if so(a, "confirmacao").map(|x| x.trim()) != Some(nome.trim()) {
+                bail!("para apagar, digite o nome do usuário exatamente: {nome}");
+            }
+            b.apagar_usuario(u)
+        }
         "abandonar" => {
             e.b()?.abandonar(i(a, "sessao")?)?;
             Ok(json!({"ok": true}))

@@ -1,6 +1,6 @@
 // CONFIGURAÇÕES — usuários, concursos e data da prova, pasta, sobre.
-import { api, h, icone, num, data, erro, toast, nativo, local } from "../lib/base.js";
-import { S, recarregarEstado, atualizarTopo, ir } from "../app.js";
+import { api, h, icone, num, data, erro, toast, nativo, local, confirmarDigitando } from "../lib/base.js";
+import { S, recarregarEstado, atualizarTopo, ir, iniciar } from "../app.js";
 
 export async function render(el) {
   const st = await recarregarEstado();
@@ -18,6 +18,19 @@ export async function render(el) {
   });
 
   const nomeNovo = h("input", { type: "text", placeholder: "Nome", maxlength: 40 });
+
+  // D-034: apagar de verdade, com o nome digitado (não tem "desfazer" no app)
+  async function apagarUsuario(u) {
+    const ok = await confirmarDigitando(`Apagar o usuário ${u.nome}?`,
+      `Apaga para sempre tudo o que é de ${u.nome}: partidas, respostas, rating, revisão, cadernos, marcações e o relatório da IA. As questões e as aulas ficam (são de todos). Não dá para desfazer pelo app; por segurança, uma cópia do banco vai para a pasta backups e some sozinha no rodízio de 14 cópias.`,
+      u.nome, "Apagar para sempre");
+    if (!ok) return;
+    try {
+      await api("apagar_usuario", { usuario: u.id, confirmacao: u.nome });
+      toast(`Usuário ${u.nome} apagado`);
+      if (u.id === S.usuario.id) iniciar(); else ir("config");
+    } catch (e) { erro(e); }
+  }
   const meuNome = h("input", { type: "text", value: S.usuario.nome, maxlength: 40 });
 
   el.append(
@@ -28,7 +41,8 @@ export async function render(el) {
     h("div.grade.g2", { style: { marginTop: "16px" } },
       h("div.card",
         h("h3", "Usuários"),
-        h("table.tabela", (st.usuarios || []).map((u) => h("tr", h("td", { style: { width: "40px" } }, h("div.avatar", { style: { background: u.cor || "#D9A441", width: "28px", height: "28px", fontSize: "12px" } }, u.nome[0].toUpperCase())), h("td", u.nome, u.id === S.usuario.id ? h("span.chip.ouro", { style: { marginLeft: "8px" } }, "você") : null), h("td.mudo.num", "desde " + data(u.criado))))),
+        h("table.tabela", (st.usuarios || []).map((u) => h("tr", h("td", { style: { width: "40px" } }, h("div.avatar", { style: { background: u.cor || "#D9A441", width: "28px", height: "28px", fontSize: "12px" } }, u.nome[0].toUpperCase())), h("td", u.nome, u.id === S.usuario.id ? h("span.chip.ouro", { style: { marginLeft: "8px" } }, "você") : null), h("td.mudo.num", "desde " + data(u.criado)),
+          h("td", { style: { textAlign: "right" } }, h("button.btn.peq.fantasma", { title: "Apagar este usuário e tudo o que é dele", style: { color: "var(--errado)" }, on: { click: () => apagarUsuario(u) } }, "Apagar"))))),
         h("div.linha", { style: { marginTop: "12px" } }, meuNome, h("button.btn", { on: { click: async () => { await api("renomear_usuario", { usuario: S.usuario.id, nome: meuNome.value }); toast("Nome salvo"); } } }, "Renomear")),
         h("div.linha", { style: { marginTop: "8px" } }, nomeNovo, h("button.btn", { on: { click: async () => {
           if (!nomeNovo.value.trim()) return;

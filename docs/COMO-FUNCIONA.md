@@ -42,7 +42,7 @@ atleta clica  →  api.rs "responder"  →  tabela respostas (y, certeza, ms, pr
 ```
 Tudo é **recalculado do zero** a cada painel (replay de todas as respostas válidas). Não há
 estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso existe
-`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **4**).
+`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **5**).
 
 ## 2. Mapa do código (o essencial; detalhes em [`ARQUITETURA.md`](ARQUITETURA.md))
 | Arquivo | Faz |
@@ -56,9 +56,9 @@ estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso exi
 | `crates/motor/src/fsrs.rs` | FSRS-6 por questão com dia D |
 | `crates/motor/src/meta.rs` | metacognição (certeza × acerto), curva de cansaço |
 | `crates/motor/src/estrategia.rs` | redação do atleta, regra de responder/deixar em branco, meta conservadora |
-| `crates/nucleo/src/esquema.rs` | tabelas e visões do SQLite (migrações só por acréscimo; hoje esquema **5**) |
+| `crates/nucleo/src/esquema.rs` | tabelas e visões do SQLite (migrações só por acréscimo; hoje esquema **6**) |
 | `crates/nucleo/src/banco.rs` | questões, concursos, busca, `questao_tela` (gabarito só com `revelar`) |
-| `crates/nucleo/src/sessao.rs` | sessões, `responder`, `finalizar`, seleção adaptativa, `ordenar_por_valor`, descartar |
+| `crates/nucleo/src/sessao.rs` | sessões, `responder`, `finalizar`, seleção adaptativa, `ordenar_por_valor`, descartar, devolver, excluir |
 | `crates/nucleo/src/analise.rs` | modelos do usuário, painel, armadilhas, plano do dia, relatório da IA |
 | `crates/nucleo/src/importar.rs` | pacotes JSON, specs, correções, Órbita, pasta `entrada/` |
 | `crates/nucleo/src/api.rs` | **API única** das telas (`despachar(ação, args)`) |
@@ -82,8 +82,9 @@ branco), `y` (1, 0, fração da discursiva, NULL), `certeza` (0 chute, 1 dúvida
 | Visão | Regra | Usada em |
 |---|---|---|
 | `respostas_nao_alcancadas` | em branco, sem tempo (`ms` 0), em simulado/sob medida, **depois da última questão tocada** (D-028) | excluída das outras duas |
-| `respostas_validas` | fora de partida descartada (D-027) e não alcançada | modelos, revisão, estatísticas |
-| `respostas_vistas` | resposta de verdade, ou qualquer uma fora de partida descartada, menos as não alcançadas | "já vista" (rating justo, inéditas) |
+| `respostas_validas` | não devolvida, fora de partida descartada (D-027) e não alcançada | modelos, revisão, estatísticas |
+| `respostas_vistas` | não devolvida e não alcançada; em partida descartada, só a resposta de verdade (não em branco) que **mostrou o gabarito** (simulado entregue; treino/ranqueada mostram na hora). Simulado descartado sem entrega não queima nada (D-034) | base do "já vista" |
+| `questoes_vistas` | (usuario, questao) de `respostas_vistas` + `vistas_guardadas` (marca que sobra de partida excluída) | **a única pergunta "já viu?"** do programa: rating justo, inéditas, gabarito no prompt da IA |
 
 **Spec** (`concursos/*.json`, [`FORMATOS.md`](FORMATOS.md) §2): disciplinas com nº de
 questões, formato, peso, assuntos (`questoes` do edital, `historico` de provas, `taxon`),
@@ -232,6 +233,26 @@ Nota pela regra da banca com tudo o que foi entregue (em branco = em branco). Qu
 resposta viram linhas em branco; as **omitidas** (antes da última tocada) contam como "não
 sabia" se inéditas; as **não alcançadas** (depois dela) ficam só na nota (D-028). Partida pode
 ser **descartada** e restaurada (D-027): sai de tudo, nada se apaga.
+
+### 4.14 "Já vista" e o atleta tem volta (D-034)
+Uma questão só fica "já vista" (deixa de contar no rating) quando o **gabarito apareceu** para
+você. O que protege o perfil de ser "contaminado":
+- **Pular** (sessões com gabarito na hora): passa adiante sem gravar nada; a pulada continua
+  inédita e o gabarito dela não aparece nem depois de encerrar.
+- **"Você leu a questão?"**: confirmar mais rápido do que `leitura_minima_ms` (palavras do
+  enunciado + alternativas a 15/s, entre 1,5 s e 8 s; `banco.rs`) abre a pergunta ANTES do
+  gabarito: "Pular sem contar" ou "Li, ver o gabarito". O relógio da questão (`ms`) só zera
+  quando a questão muda (até a 0.3.1 zerava a cada clique e gravava só o último intervalo).
+- **Não li** (devolver, `respostas.devolvida`): no resultado da partida, por questão ou todas;
+  a resposta sai de todas as contas, a questão volta a ser inédita, o gabarito some da tela e
+  do prompt. "Desfazer" traz de volta. Só em partida encerrada. Confia no atleta (a tela avisa
+  que devolver o que leu engana só o próprio rating).
+- **Excluir para sempre** (só partida descartada): some partida, respostas, correções e pontos
+  do gráfico; das questões com gabarito visto fica só a marca em `vistas_guardadas` (sem
+  resposta, sem nota), a não ser que você diga "não li". Antes, cópia do banco em `backups/`.
+- **Apagar usuário** (Configurações, digitando o nome): some tudo dele (também o
+  `saida/desempenho-<id>-*.json`); questões e aulas ficam; reportes ficam sem dono (usuario 0),
+  porque falam da questão e podem segurar uma suspensa. Antes, cópia do banco em `backups/`.
 
 ## 5. As telas e o que cada número quer dizer
 | Tela | Número | De onde vem |

@@ -204,6 +204,116 @@ mod testes {
     }
 
     #[test]
+    fn devolver_excluir_e_apagar_usuario() {
+        // D-034: "já vista" só com o gabarito à mostra, e o atleta tem volta
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let r0 = b.rating(u, "tc", None).unwrap().r;
+        let ineditas = |b: &Banco| {
+            let mut f = Filtro::default();
+            f.usuario = Some(u);
+            f.concurso = Some("tc".into());
+            f.estado = Some("nao-resolvidas".into());
+            b.buscar(&f).unwrap()["total"].as_i64().unwrap()
+        };
+        assert_eq!(ineditas(&b), 12);
+
+        // (1) simulado descartado antes de entregar: o gabarito nunca apareceu, nada queima
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("tc-prova".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        b.responder(sid, "tc-q00", Some("A"), None, Some(5_000)).unwrap();
+        b.responder(sid, "tc-q01", Some("C"), None, Some(5_000)).unwrap();
+        b.descartar_sessao(sid).unwrap();
+        assert_eq!(ineditas(&b), 12);
+        assert!(b.sessao(sid).unwrap()["itens"][0]["correta"].is_null(), "simulado não entregue não mostra gabarito");
+
+        // (2) ranqueada: respondeu, viu o gabarito, devolveu ("não li")
+        let a = b.iniciar_sessao(u, &OpcoesSessao { modo: "avulsa".into(), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+        let aid = a["id"].as_i64().unwrap();
+        let q = a["itens"][0]["id"].as_str().unwrap().to_string();
+        let fb = b.responder(aid, &q, Some("C"), Some(2), Some(30_000)).unwrap();
+        assert_eq!(fb["contou_no_rating"], true);
+        let rid = fb["resposta"].as_i64().unwrap();
+        assert!(b.devolver(&[rid], false).is_err(), "partida aberta: encerre antes de devolver");
+        b.finalizar(aid, None).unwrap();
+        let r1 = b.rating(u, "tc", None).unwrap().r;
+        assert!(r1 > r0);
+        assert_eq!(ineditas(&b), 11);
+        assert_eq!(b.devolver(&[rid], false).unwrap()["alteradas"], 1);
+        assert_eq!(ineditas(&b), 12, "devolvida volta a ser inédita");
+        assert_eq!(b.respostas_usuario(u).unwrap().len(), 0, "e sai de todas as contas");
+        assert!((b.rating(u, "tc", None).unwrap().r - r0).abs() < 1e-9);
+        let v = b.sessao(aid).unwrap();
+        assert!(v["itens"][0]["correta"].is_null() && v["itens"][0]["resposta"]["y"].is_null(), "devolvida esconde o gabarito");
+        assert!(!v["itens"][0]["resposta"]["devolvida"].is_null());
+        assert_eq!(b.sessoes_recentes(u, 10).unwrap().iter().find(|h| h["id"] == aid).unwrap()["devolvidas"], 1);
+        // desfazer traz tudo de volta
+        b.devolver(&[rid], true).unwrap();
+        assert_eq!(ineditas(&b), 11);
+        assert!((b.rating(u, "tc", None).unwrap().r - r1).abs() < 1e-9);
+
+        // (3) excluir para sempre uma partida descartada: some tudo, fica só a marca "já vista"
+        assert!(b.excluir_sessao(aid, false).is_err(), "só partida descartada");
+        b.descartar_sessao(aid).unwrap();
+        assert_eq!(ineditas(&b), 11, "respondeu vendo o gabarito: continua vista");
+        assert_eq!(b.vistas_das_partidas(&[aid]).unwrap(), 1);
+        let x = b.excluir_sessao(aid, false).unwrap();
+        assert_eq!(x["ficaram_vistas"], 1);
+        assert!(b.sessao(aid).is_err());
+        let n: i64 = b.c.query_row("SELECT COUNT(*) FROM respostas WHERE sessao = ?1", [aid], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+        assert_eq!(ineditas(&b), 11, "a marca guardada mantém o rating justo");
+        // responder de novo a questão marcada não conta como 1ª
+        let s2 = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("tc-prova".into()), ..Default::default() }).unwrap();
+        let sid2 = s2["id"].as_i64().unwrap();
+        b.responder(sid2, &q, Some("C"), None, Some(40_000)).unwrap();
+        b.finalizar(sid2, None).unwrap();
+        let primeira: i64 = b.c.query_row("SELECT primeira FROM respostas WHERE sessao = ?1 AND questao = ?2", rusqlite::params![sid2, q], |r| r.get(0)).unwrap();
+        assert_eq!(primeira, 0);
+        // excluir dizendo "não li nenhuma": não guarda marca nova
+        b.descartar_sessao(sid2).unwrap();
+        let x = b.excluir_sessao(sid2, true).unwrap();
+        assert_eq!(x["ficaram_vistas"], 0);
+        assert_eq!(ineditas(&b), 11);
+        // excluir todas as descartadas (sobrou o simulado do passo 1)
+        assert_eq!(b.excluir_descartadas(u, false).unwrap()["excluidas"], 1);
+        assert!(b.sessoes_recentes(u, 10).unwrap().is_empty());
+        // refazer as marcas de todos (migração) não muda nada
+        b.refazer_marcas_de_todos().unwrap();
+        assert_eq!(ineditas(&b), 11);
+
+        // (4) apagar usuário: tudo dele some, o outro fica intacto
+        let o = b.criar_usuario("B", None).unwrap();
+        b.definir_concurso_ativo(o, "tc").unwrap();
+        let ao = b.iniciar_sessao(o, &OpcoesSessao { modo: "avulsa".into(), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+        b.responder(ao["id"].as_i64().unwrap(), ao["itens"][0]["id"].as_str().unwrap(), Some("C"), Some(2), Some(30_000)).unwrap();
+        b.criar_caderno(u, "meu", &[q.clone()], None).unwrap();
+        b.reportar(u, &q, "gabarito", None, false).unwrap();
+        let r = b.apagar_usuario(u).unwrap();
+        assert_eq!(r["nome"], "A");
+        assert!(b.usuario(u).is_err());
+        for t in ["respostas", "sessoes", "historico_rating", "cadernos", "vistas_guardadas"] {
+            let n: i64 = b.c.query_row(&format!("SELECT COUNT(*) FROM {t} WHERE usuario = ?1"), [u], |r| r.get(0)).unwrap();
+            assert_eq!(n, 0, "{t}");
+        }
+        let n: i64 = b.c.query_row("SELECT COUNT(*) FROM reportes WHERE usuario = 0", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "o reporte fica, sem dono (fala da questão, não do usuário)");
+        assert_eq!(b.respostas_usuario(o).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn leitura_minima_pelo_tamanho_da_questao() {
+        use crate::banco::leitura_minima_ms;
+        assert_eq!(leitura_minima_ms("Certo?", None), 1500, "piso");
+        let longo = "palavra ".repeat(300);
+        assert_eq!(leitura_minima_ms(&longo, None), 8000, "teto");
+        // 45 palavras no enunciado + 5 alternativas de 3 = 60 palavras = 4 s
+        let alts = json!({"A": "um dois três", "B": "um dois três", "C": "um dois três", "D": "um dois três", "E": "um dois três"});
+        assert_eq!(leitura_minima_ms(&"x ".repeat(45), Some(&alts)), 4000);
+    }
+
+    #[test]
     fn armadilhas_dos_distratores() {
         let mut b = banco_com_concurso();
         let pacote = |dist: serde_json::Value| {

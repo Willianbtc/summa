@@ -217,6 +217,23 @@ mod testes {
     }
 }
 
+/// Cópia do banco logo antes de apagar algo de verdade (usuário, partida excluída). Entra no
+/// mesmo rodízio dos backups diários (`summa-…`, ficam os 14 mais recentes): o que foi apagado
+/// some do app na hora e dos backups depois de alguns dias.
+pub fn backup_antes_de_apagar(p: &Path) -> Result<Option<PathBuf>> {
+    let db = p.join("summa.db");
+    if !db.exists() {
+        return Ok(None);
+    }
+    let dir = p.join("backups");
+    fs::create_dir_all(&dir)?;
+    let agora = chrono::Local::now();
+    let destino = dir.join(format!("summa-{}-antes-de-apagar-{}.db", agora.format("%Y-%m-%d"), agora.format("%H%M%S%3f")));
+    let c = rusqlite::Connection::open(&db)?;
+    c.execute("VACUUM INTO ?1", [destino.to_string_lossy().to_string()])?;
+    Ok(Some(destino))
+}
+
 /// Copia o banco para `backups/` (no máximo um por dia; mantém os 14 mais recentes).
 pub fn backup_diario(p: &Path) -> Result<Option<PathBuf>> {
     let db = p.join("summa.db");

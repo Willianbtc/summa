@@ -1,9 +1,9 @@
 // RESULTADO de uma sessão: nota pela regra da banca, rating antes/depois, desempenho e correção.
-import { api, h, icone, num, pct, sinal, duracao, dataHora, erro } from "../lib/base.js";
+import { api, h, icone, num, pct, sinal, duracao, dataHora, erro, toast, confirmar } from "../lib/base.js";
 import { emblema, CORES_FAIXA } from "../lib/graficos.js";
 import { caixaAulasDaQuestao } from "../lib/aulas.js";
 import { caixaArmadilha, rotuloArmadilha } from "../lib/base.js";
-import { S, ir } from "../app.js";
+import { S, ir, atualizarTopo } from "../app.js";
 import { iniciarSessao } from "./jogar.js";
 import { descartarPartida } from "./historico.js";
 
@@ -13,7 +13,11 @@ export async function render(el, params) {
   const obj = itens.filter((q) => q.tipo === "me" || q.tipo === "ce");
   const certas = obj.filter((q) => q.resposta?.y === 1).length;
   const erradas = obj.filter((q) => q.resposta?.marcada && q.resposta?.y === 0).length;
-  const brancas = obj.length - certas - erradas;
+  const devolvidas = itens.filter((q) => q.resposta?.devolvida != null).length;
+  const brancas = obj.length - certas - erradas - obj.filter((q) => q.resposta?.devolvida != null).length;
+  // "Não li" (D-034): partida encerrada, resposta gravada e ainda não devolvida
+  const podeDevolver = (q) => s.estado !== "aberta" && q.resposta?.id && q.resposta?.devolvida == null;
+  const devolviveis = itens.filter(podeDevolver);
   const tempo = itens.reduce((t, q) => t + (q.resposta?.ms || 0), 0);
   const n = s.nota;
   let ratingNovo = null;
@@ -27,8 +31,10 @@ export async function render(el, params) {
         h("div", { style: { marginTop: "6px", fontWeight: 600, color: n.aprovado ? "var(--certo)" : "var(--errado)" } }, n.aprovado ? (n.pendente ? "Habilitado na objetiva (redação pendente)" : "Habilitado") : "Eliminado"),
         (n.motivos || []).map((m) => h("div.mudo", { style: { fontSize: "12.5px" } }, "· " + m)))
         : h("div.kpi.num", `${certas}/${obj.length}`),
-      h("div.linha", { style: { marginTop: "12px", gap: "14px" } },
-        h("span.certo.num", `✓ ${certas}`), h("span.errado.num", `✗ ${erradas}`), h("span.mudo.num", `○ ${brancas} em branco`), h("span.mudo.num", `⏱ ${duracao(tempo)}`)),
+      h("div.linha", { style: { marginTop: "12px", gap: "6px 14px", flexWrap: "wrap", whiteSpace: "nowrap" } },
+        h("span.certo.num", `✓ ${certas}`), h("span.errado.num", `✗ ${erradas}`), h("span.mudo.num", `○ ${brancas} em branco`),
+        devolvidas ? h("span.mudo.num", { title: "Questões que você disse não ter lido: fora das contas e inéditas de novo" }, `↩ ${devolvidas} devolvida${devolvidas > 1 ? "s" : ""}`) : null,
+        h("span.mudo.num", `⏱ ${duracao(tempo)}`)),
       s.nao_alcancadas ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" }, title: "Na psicometria, questão não alcançada não mede o que você sabe" },
         `${s.nao_alcancadas} em branco depois da última que você tocou: contam na nota, como na prova real, mas não no rating nem no domínio (você não chegou nelas). Voltam como inéditas.`) : null),
     h("div.card",
@@ -43,8 +49,33 @@ export async function render(el, params) {
         erradas + brancas > 0 ? h("button.btn.prim", { on: { click: () => criarRevisao() } }, icone("revisao"), `Treinar as ${erradas + brancas} que não acertou`) : null,
         h("button.btn", { on: { click: () => ir("painel") } }, icone("painel"), "Voltar ao painel"),
         h("button.btn.fantasma", { on: { click: () => ir("jogar") } }, icone("jogar"), "Jogar de novo"),
-        s.descartada == null ? h("button.btn.fantasma", { title: "Não fez a sério? Tira esta partida de todas as contas", on: { click: async () => { if (await descartarPartida(s.id)) ir("historico"); } } }, "Descartar esta partida") : h("div.mudo", "Partida descartada: não conta em nada.")),
+        s.descartada == null ? h("button.btn.fantasma", { title: "Não fez a sério? Tira esta partida de todas as contas", on: { click: async () => { if (await descartarPartida(s.id)) ir("historico"); } } }, "Descartar esta partida") : h("div.mudo", "Partida descartada: não conta em nada."),
+        devolviveis.length > 1 ? h("button.btn.fantasma", { title: "Marcou sem ler? As questões voltam a ser inéditas", on: { click: () => devolverTodas() } }, "Não li nenhuma: devolver todas") : null),
       h("div.mudo", { style: { fontSize: "12px", marginTop: "10px" } }, "As erradas já entraram na revisão FSRS: voltam no momento certo.")));
+
+  async function devolver(q, desfazer = false) {
+    try {
+      await api("devolver", { respostas: [q.resposta.id], desfazer });
+      S.painel = null;
+      atualizarTopo();
+      toast(desfazer ? "Devolução desfeita: a resposta volta a contar" : "Questão devolvida: inédita de novo, fora de todas as contas");
+      ir("resultado", { sessao: s.id });
+    } catch (e) { erro(e); }
+  }
+
+  async function devolverTodas() {
+    const ok = await confirmar("Devolver todas as questões desta partida?",
+      `As ${devolviveis.length} respostas saem de todas as contas (rating, domínio, revisão, estatísticas), as questões voltam a ser inéditas e o gabarito delas some desta tela. Dá para desfazer uma a uma. Se você leu alguma e lembra do gabarito, devolvê-la só engana o seu próprio rating.`,
+      "Devolver todas");
+    if (!ok) return;
+    try {
+      await api("devolver", { sessao: s.id });
+      S.painel = null;
+      atualizarTopo();
+      toast("Questões devolvidas: voltam como inéditas");
+      ir("resultado", { sessao: s.id });
+    } catch (e) { erro(e); }
+  }
 
   async function criarRevisao() {
     const ids = obj.filter((q) => q.resposta?.y !== 1).map((q) => q.id);
@@ -65,14 +96,21 @@ export async function render(el, params) {
 
   const lista = h("div.card", { style: { marginTop: "16px" } },
     h("h3", "Correção questão a questão"),
+    devolviveis.length || devolvidas ? h("p.mudo", { style: { fontSize: "12.5px", marginTop: 0 } },
+      "Marcou alguma sem ler? Use \"Não li\": a resposta sai de todas as contas e a questão volta a ser inédita (o gabarito dela some daqui). Só vale para a que você não leu de verdade; se leu e lembra do gabarito, devolver engana só o seu rating.") : null,
     h("table.tabela", h("tr", h("th", "#"), h("th", "Assunto"), h("th", "Sua"), h("th", "Gabarito"), h("th", "Tempo"), h("th", "")),
       itens.map((q, i) => h("tr.clicavel", { on: { click: () => verQuestao(q) } },
         h("td.num", i + 1),
         h("td", q.assunto_nome || q.taxon_caminho?.slice(-1)[0] || "—"),
-        h("td.num", { style: { color: q.resposta?.y === 1 ? "var(--certo)" : q.resposta?.marcada ? "var(--errado)" : "var(--mudo)" } }, q.tipo === "disc" || q.tipo === "red" ? "texto" : q.resposta?.marcada || "—"),
+        h("td.num", { style: { color: q.resposta?.devolvida != null ? "var(--mudo)" : q.resposta?.y === 1 ? "var(--certo)" : q.resposta?.marcada ? "var(--errado)" : "var(--mudo)" } }, q.tipo === "disc" || q.tipo === "red" ? "texto" : q.resposta?.marcada || "—"),
         h("td.num", q.correta || "—"),
         h("td.num.mudo", q.resposta?.ms ? duracao(q.resposta.ms) : "—"),
-        h("td", q.resposta?.certeza === 0 ? h("span.chip", "chute") : null)))));
+        h("td", { style: { textAlign: "right", whiteSpace: "nowrap" } },
+          q.resposta?.certeza === 0 && q.resposta?.devolvida == null ? h("span.chip", "chute") : null,
+          q.resposta?.devolvida != null
+            ? [h("span.chip", { style: { marginLeft: "6px" } }, "devolvida"),
+               h("button.btn.peq.fantasma", { title: "A resposta volta a contar", on: { click: (e) => { e.stopPropagation(); devolver(q, true); } } }, "Desfazer")]
+            : podeDevolver(q) ? h("button.btn.peq.fantasma", { title: "Marquei sem ler: devolver a questão (volta a ser inédita)", on: { click: (e) => { e.stopPropagation(); devolver(q); } } }, "Não li") : null)))));
 
   function verQuestao(q) {
     import("../lib/base.js").then(({ modal, texto }) => {
@@ -82,10 +120,10 @@ export async function render(el, params) {
         q.alternativas ? h("div.alts", Object.entries(q.alternativas).map(([L, t]) => h("div.alt.trava" + (L === q.correta ? ".certa" : L === q.resposta?.marcada ? ".errada" : ""), h("span.letra", L), h("span", texto(t))))) : null,
         caixaArmadilha(rotuloArmadilha(q.extra?.distratores, q.resposta?.y === 0 ? q.resposta?.marcada : null)),
         q.comentario ? h("div.feedback", h("div.comentario", texto(q.comentario)), q.base ? h("div.mudo", { style: { fontSize: "12px" } }, "Base: " + q.base) : null) : null,
-        // sessão já finalizada: o gabarito está à mostra, a aula pode aparecer
-        caixaAulasDaQuestao(q.id)]);
+        // a aula contém o gabarito: só quando ele está à mostra (não em pulada nem em devolvida)
+        q.correta != null ? caixaAulasDaQuestao(q.id) : null]);
     });
   }
 
-  el.append(topo, tabelaDisc, lista);
+  el.append(...[topo, tabelaDisc, lista].filter(Boolean)); // sem tabela por disciplina, não escreve "null"
 }

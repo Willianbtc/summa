@@ -148,6 +148,38 @@ export function confirmar(titulo, texto, ok = "Confirmar") {
     ]);
   });
 }
+/** Confirmação com uma caixinha de opção. Devolve null (cancelou) ou { opcao: true/false }. */
+export function confirmarOpcao(titulo, texto, ok, rotuloOpcao, marcada = false) {
+  return new Promise((res) => {
+    const caixa = h("input", { type: "checkbox", checked: marcada });
+    const m = modal([
+      h("h2", titulo),
+      h("p.mudo", texto),
+      rotuloOpcao ? h("label.linha", { style: { fontSize: "13.5px", color: "var(--texto-2)", alignItems: "flex-start", gap: "8px" } }, caixa, h("span", rotuloOpcao)) : null,
+      h("div.linha", { style: { justifyContent: "flex-end", marginTop: "16px" } },
+        h("button.btn.fantasma", { on: { click: () => { m.fechar(); res(null); } } }, "Cancelar"),
+        h("button.btn.prim", { on: { click: () => { m.fechar(); res({ opcao: caixa.checked }); } } }, ok)),
+    ], { fechar: false });
+  });
+}
+/** Confirmação de algo que não tem volta: só libera o botão com a palavra digitada. */
+export function confirmarDigitando(titulo, texto, palavra, ok) {
+  return new Promise((res) => {
+    const campo = h("input", { type: "text", placeholder: palavra, style: { width: "100%" } });
+    const botao = h("button.btn.perigo", { disabled: true, on: { click: () => { m.fechar(); res(true); } } }, ok);
+    campo.addEventListener("input", () => { botao.disabled = campo.value.trim() !== palavra.trim(); });
+    const m = modal([
+      h("h2", titulo),
+      h("p.mudo", texto),
+      h("div.mudo", { style: { fontSize: "13px", margin: "12px 0 6px" } }, "Para confirmar, digite ", h("b", { style: { color: "var(--texto)" } }, palavra), ":"),
+      campo,
+      h("div.linha", { style: { justifyContent: "flex-end", marginTop: "16px" } },
+        h("button.btn.fantasma", { on: { click: () => { m.fechar(); res(false); } } }, "Cancelar"),
+        botao),
+    ], { fechar: false });
+    setTimeout(() => campo.focus(), 50);
+  });
+}
 
 // ---------------- armazenamento local (conveniência) ----------------
 export const local = {

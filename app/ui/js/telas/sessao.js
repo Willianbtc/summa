@@ -24,6 +24,8 @@ export async function render(el, params) {
     if (q.resposta?.certeza != null) { certeza[q.id] = q.resposta.certeza; chute[q.id] = q.resposta.certeza === 0; }
   }
   let inicioQ = Date.now();
+  let qNaTela = null;     // o relógio da questão só zera quando a questão muda
+  let travado = false;    // pergunta "você leu?" aberta: o teclado espera
   const inicioSessao = s.inicio;
   const fim = s.duracao_min && !imediato ? s.inicio + s.duracao_min * 60000 : null;
   const venceuFora = fim != null && fim <= Date.now();
@@ -94,7 +96,9 @@ export async function render(el, params) {
     const q = s.itens[idx];
     if (!q) return;
     atualizarProgresso();
-    inicioQ = Date.now();
+    // antes zerava a cada redesenho (marcar alternativa, escolher a certeza) e gravava só o
+    // tempo desde o último clique (D-034)
+    if (q.id !== qNaTela) { qNaTela = q.id; inicioQ = Date.now(); }
     const respondida = !!q.resposta?.id && imediato;
     const revelada = respondida || s.estado === "finalizada";
     const comTexto = !!q.texto?.conteudo;
@@ -137,6 +141,7 @@ export async function render(el, params) {
         colQ.append(h("div.acoes-q",
           h("span.rotulo", "Certeza"), cz,
           h("button.btn.prim", { disabled: !pronto, on: { click: () => confirmarResposta(q) } }, pronto ? "Confirmar" : escolha[q.id] ? "Marque a certeza" : "Escolha uma alternativa", h("span.tecla", "Enter")),
+          h("button.btn.fantasma.peq", { title: "Passa sem responder: nada é gravado e a questão continua inédita", on: { click: () => pular() } }, "Pular"),
           h("button.btn.fantasma.peq", { on: { click: () => estudar(q) } }, icone("ia"), "Estudar com a IA")));
       } else if (!imediato && s.estado !== "finalizada") {
         colQ.append(h("div.acoes-q",
@@ -180,7 +185,16 @@ export async function render(el, params) {
   }
 
   async function confirmarResposta(q) {
+    if (travado) return;
     const ms = Date.now() - inicioQ;
+    // confirmou mais rápido do que dá para ler: pergunta ANTES de mostrar o gabarito (D-034)
+    if (q.leitura_min_ms && ms < q.leitura_min_ms) {
+      travado = true;
+      const r = await perguntarSeLeu(q, ms);
+      travado = false;
+      if (r === "voltar") return;
+      if (r === "pular") return pular();
+    }
     try {
       const r = await api("responder", { sessao: s.id, questao: q.id, resposta: escolha[q.id], certeza: certeza[q.id], ms });
       q.resposta = { id: r.resposta, marcada: escolha[q.id], y: r.y, certeza: certeza[q.id] };
@@ -189,6 +203,32 @@ export async function render(el, params) {
       if (r.rating) atualizarTopo();
       desenhar();
     } catch (e) { erro(e); }
+  }
+
+  const seg = (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+
+  function perguntarSeLeu(q, ms) {
+    return new Promise((res) => {
+      const fim = (r) => { m.fechar(); res(r); };
+      const m = modal([
+        h("h2", "Você leu a questão?"),
+        h("p.mudo", `Você confirmou em ${seg(ms)}, menos do que leva para ler ${q.tipo === "ce" ? "o item" : "o enunciado e as alternativas"} (uns ${seg(q.leitura_min_ms)}).`),
+        h("p.mudo", "Marcou sem ler? Pule: a resposta não é gravada, o gabarito não aparece e a questão continua inédita para o rating."),
+        h("div.linha", { style: { justifyContent: "flex-end", marginTop: "16px", gap: "8px", flexWrap: "wrap" } },
+          h("button.btn.fantasma", { on: { click: () => fim("voltar") } }, "Voltar à questão"),
+          h("button.btn", { on: { click: () => fim("pular") } }, "Pular sem contar"),
+          h("button.btn.prim", { on: { click: () => fim("li") } }, "Li, ver o gabarito")),
+      ], { fechar: false });
+    });
+  }
+
+  /** Passa adiante sem responder: nada é gravado, a questão continua inédita. */
+  async function pular() {
+    if (s.modo !== "avulsa" && idx >= s.itens.length - 1) {
+      const ok = await confirmar("Era a última questão", "Pular esta e encerrar a sessão? As que você não respondeu não contam em nada e continuam inéditas.", "Encerrar");
+      if (!ok) return;
+    }
+    await proxima();
   }
 
   function blocoFeedback(q) {
@@ -322,6 +362,7 @@ export async function render(el, params) {
   // teclado: A–E marca, 1/2/3 certeza, Enter confirma, setas navegam, K chute
   const tecla = (e) => {
     if (!document.body.contains(corpo)) return document.removeEventListener("keydown", tecla);
+    if (travado || document.querySelector(".modal-fundo")) return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
     const q = s.itens[idx];
     if (!q) return;

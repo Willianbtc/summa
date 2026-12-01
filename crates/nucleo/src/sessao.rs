@@ -44,7 +44,7 @@ fn feedback_imediato(modo: &str) -> bool {
 
 impl Banco {
     fn vistas(&self, usuario: i64) -> Result<HashSet<String>> {
-        let mut st = self.c.prepare("SELECT DISTINCT questao FROM respostas_vistas WHERE usuario = ?1")?;
+        let mut st = self.c.prepare("SELECT DISTINCT questao FROM questoes_vistas WHERE usuario = ?1")?;
         let v = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
         Ok(v)
     }
@@ -391,7 +391,7 @@ impl Banco {
         let modo = s["modo"].as_str().unwrap_or("").to_string();
         let finalizada = s["estado"] == "finalizada";
         let mut st = self.c.prepare(
-            "SELECT i.ordem, i.questao, r.id, r.resposta, r.y, r.certeza, r.causa, r.ms
+            "SELECT i.ordem, i.questao, r.id, r.resposta, r.y, r.certeza, r.causa, r.ms, r.devolvida
              FROM sessao_itens i LEFT JOIN respostas r ON r.sessao = i.sessao AND r.questao = i.questao
              WHERE i.sessao = ?1 ORDER BY i.ordem",
         )?;
@@ -406,17 +406,20 @@ impl Banco {
                     r.get::<_, Option<i64>>(5)?,
                     r.get::<_, Option<String>>(6)?,
                     r.get::<_, Option<i64>>(7)?,
+                    r.get::<_, Option<i64>>(8)?,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         drop(st);
         let mut itens = Vec::new();
-        for (ordem, q, rid, resp, y, cz, causa, ms) in linhas {
+        for (ordem, q, rid, resp, y, cz, causa, ms, devolvida) in linhas {
             let respondida = rid.is_some();
-            let revelar = finalizada || (feedback_imediato(&modo) && respondida);
+            // gabarito: no simulado, depois de entregar; nos outros modos, só da que você respondeu
+            // (pulada não mostra, nem depois de encerrar). Devolvida ("não li") nunca mostra (D-034).
+            let revelar = devolvida.is_none() && if feedback_imediato(&modo) { respondida } else { finalizada };
             let mut qv = self.questao_tela(&q, revelar)?;
             qv["ordem"] = json!(ordem);
-            qv["resposta"] = json!({"id": rid, "marcada": resp, "y": if revelar { json!(y) } else { Value::Null }, "certeza": cz, "causa": causa, "ms": ms});
+            qv["resposta"] = json!({"id": rid, "marcada": resp, "y": if revelar { json!(y) } else { Value::Null }, "certeza": cz, "causa": causa, "ms": ms, "devolvida": devolvida});
             itens.push(qv);
         }
         let mut out = s;
@@ -468,7 +471,7 @@ impl Banco {
         }
         let primeira: bool = self
             .c
-            .query_row("SELECT COUNT(*) FROM respostas_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, questao], |r| r.get::<_, i64>(0))?
+            .query_row("SELECT COUNT(*) FROM questoes_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, questao], |r| r.get::<_, i64>(0))?
             == 0;
         let conta = ranqueada && primeira && !it.anulada && (it.tipo == "me" || it.tipo == "ce");
         // rating antes (só na avulsa: o "+12" na hora, como nos problemas do chess.com)
@@ -550,7 +553,7 @@ impl Banco {
                 let t = agora();
                 for (q, _, rid) in &linhas {
                     if rid.is_none() {
-                        let primeira: bool = self.c.query_row("SELECT COUNT(*) FROM respostas_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, q], |r| r.get::<_, i64>(0))? == 0;
+                        let primeira: bool = self.c.query_row("SELECT COUNT(*) FROM questoes_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, q], |r| r.get::<_, i64>(0))? == 0;
                         let ordem: i64 = self.c.query_row("SELECT ordem FROM sessao_itens WHERE sessao = ?1 AND questao = ?2", params![sid, q], |r| r.get(0))?;
                         let conta = primeira && itens.get(q).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce"));
                         self.c.execute(
@@ -582,7 +585,8 @@ impl Banco {
 
     /// Tira uma partida do histórico (D-027): sai do rating, do domínio, da revisão e das
     /// estatísticas. Não apaga nada; `restaurar_sessao` desfaz. Partida aberta é encerrada
-    /// sem nota (as questões em branco não viram erro).
+    /// sem nota (as questões em branco não viram erro). Simulado descartado antes de entregar
+    /// não queima nenhuma questão: o gabarito nunca apareceu (D-034).
     pub fn descartar_sessao(&mut self, sid: i64) -> Result<Value> {
         let usuario: i64 = self.c.query_row("SELECT usuario FROM sessoes WHERE id = ?1", [sid], |r| r.get(0)).optional()?.ok_or_else(|| anyhow!("sessão {sid} não existe"))?;
         let t = agora();
@@ -639,11 +643,9 @@ impl Banco {
         Ok(json!({"ok": true, "descartadas": n}))
     }
 
-    /// Refaz as marcas "1ª resposta" e "conta no rating" depois de descartar/restaurar: uma
-    /// questão só deixa de ser inédita por uma resposta válida ou por uma resposta de verdade
-    /// (não em branco) numa partida descartada.
+    /// Refaz as marcas "1ª resposta" e "conta no rating" depois de descartar/restaurar/devolver
+    /// (todas as questões da partida, ou todas as do usuário).
     fn recalcular_primeiras(&mut self, usuario: i64, sessao: Option<i64>) -> Result<()> {
-        let itens = self.itens()?;
         let questoes: Vec<String> = match sessao {
             Some(s) => {
                 let mut st = self.c.prepare("SELECT questao FROM sessao_itens WHERE sessao = ?1 UNION SELECT questao FROM respostas WHERE sessao = ?1")?;
@@ -656,26 +658,57 @@ impl Banco {
                 v
             }
         };
+        self.recalcular_questoes(usuario, &questoes)
+    }
+
+    /// Uma questão deixa de ser inédita (D-027, D-028, D-034) por:
+    /// - uma resposta válida (fora de partida descartada, não devolvida, não "não alcançada");
+    /// - uma resposta de verdade (não em branco) numa partida descartada que MOSTROU o gabarito
+    ///   (simulado entregue, ou treino/ranqueada, que mostram na hora);
+    /// - a marca de uma partida excluída para sempre (`vistas_guardadas`).
+    /// Devolvida e não alcançada não contam em nada. Mesma regra da visão `respostas_vistas`.
+    fn recalcular_questoes(&mut self, usuario: i64, questoes: &[String]) -> Result<()> {
+        let itens = self.itens()?;
         let tx = self.c.transaction()?;
         {
-            // não alcançada (D-028) se comporta como em branco de partida descartada: não torna
-            // a questão vista nem conta em nada.
             let mut st = tx.prepare(
-                "SELECT r.id, r.resposta IS NOT NULL,
-                        s.descartada IS NOT NULL OR r.id IN (SELECT id FROM respostas_nao_alcancadas),
-                        COALESCE(s.ranqueada, 0), r.sessao IS NULL, r.ranqueada
+                "SELECT r.id, r.resposta IS NOT NULL, s.descartada IS NOT NULL,
+                        COALESCE(s.modo IN ('simulado', 'sob-medida') AND s.estado <> 'finalizada', 0),
+                        r.devolvida IS NOT NULL, r.id IN (SELECT id FROM respostas_nao_alcancadas),
+                        COALESCE(s.ranqueada, 0), r.sessao IS NULL, r.ranqueada, r.t
                  FROM respostas r LEFT JOIN sessoes s ON s.id = r.sessao WHERE r.usuario = ?1 AND r.questao = ?2 ORDER BY r.t, r.id",
             )?;
+            let mut guardada = tx.prepare("SELECT t FROM vistas_guardadas WHERE usuario = ?1 AND questao = ?2")?;
             let mut up = tx.prepare("UPDATE respostas SET primeira = ?1, ranqueada = ?2 WHERE id = ?3")?;
-            for q in &questoes {
+            for q in questoes {
                 let conta_tipo = itens.get(q).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce"));
+                let vista_em: Option<i64> = guardada.query_row(params![usuario, q], |r| r.get(0)).optional()?;
                 let linhas = st
-                    .query_map(params![usuario, q], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?, r.get::<_, i64>(3)? != 0, r.get::<_, bool>(4)?, r.get::<_, i64>(5)? != 0)))?
+                    .query_map(params![usuario, q], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, bool>(1)?,
+                            r.get::<_, bool>(2)?,
+                            r.get::<_, bool>(3)?,
+                            r.get::<_, bool>(4)?,
+                            r.get::<_, bool>(5)?,
+                            r.get::<_, i64>(6)? != 0,
+                            r.get::<_, bool>(7)?,
+                            r.get::<_, i64>(8)? != 0,
+                            r.get::<_, i64>(9)?,
+                        ))
+                    })?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 let mut vista = false;
-                for (id, respondeu, descartada, sessao_ranq, sem_sessao, ranq_atual) in linhas {
+                for (id, respondeu, descartada, prova_sem_entrega, devolvida, nao_alcancada, sessao_ranq, sem_sessao, ranq_atual, t) in linhas {
+                    if vista_em.map_or(false, |g| g <= t) {
+                        vista = true;
+                    }
+                    if devolvida || nao_alcancada {
+                        continue;
+                    }
                     if descartada {
-                        vista |= respondeu;
+                        vista |= respondeu && !prova_sem_entrega;
                         continue;
                     }
                     let primeira = !vista;
@@ -689,6 +722,140 @@ impl Banco {
         Ok(())
     }
 
+    /// DEVOLVER (D-034): "não li esta questão". A resposta sai de todas as contas (rating,
+    /// domínio, revisão, estatísticas), a questão volta a ser inédita e o gabarito dela deixa de
+    /// aparecer. `desfazer` traz de volta. Vale para respostas de partidas já encerradas.
+    /// Quem devolve uma questão cujo gabarito leu engana só o próprio rating: a tela avisa.
+    pub fn devolver(&mut self, respostas: &[i64], desfazer: bool) -> Result<Value> {
+        let t = agora();
+        let mut por_usuario: HashMap<i64, HashSet<String>> = HashMap::new();
+        let mut n = 0;
+        for &rid in respostas {
+            let (usuario, questao, estado): (i64, String, Option<String>) = self
+                .c
+                .query_row(
+                    "SELECT r.usuario, r.questao, s.estado FROM respostas r LEFT JOIN sessoes s ON s.id = r.sessao WHERE r.id = ?1",
+                    [rid],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?
+                .ok_or_else(|| anyhow!("resposta {rid} não existe"))?;
+            if estado.as_deref() == Some("aberta") {
+                bail!("encerre a partida antes de devolver questões dela");
+            }
+            n += if desfazer {
+                self.c.execute("UPDATE respostas SET devolvida = NULL WHERE id = ?1 AND devolvida IS NOT NULL", [rid])?
+            } else {
+                self.c.execute("UPDATE respostas SET devolvida = ?1 WHERE id = ?2 AND devolvida IS NULL", params![t, rid])?
+            };
+            por_usuario.entry(usuario).or_default().insert(questao);
+        }
+        for (u, qs) in por_usuario {
+            let qs: Vec<String> = qs.into_iter().collect();
+            self.recalcular_questoes(u, &qs)?;
+            self.novo_ponto_rating(u)?;
+        }
+        Ok(json!({"ok": true, "alteradas": n}))
+    }
+
+    /// Todas as respostas de uma partida encerrada (para "não li nenhuma destas").
+    pub fn devolver_sessao(&mut self, sid: i64, desfazer: bool) -> Result<Value> {
+        let ids: Vec<i64> = {
+            let mut st = self.c.prepare("SELECT id FROM respostas WHERE sessao = ?1")?;
+            let v = st.query_map([sid], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            v
+        };
+        self.devolver(&ids, desfazer)
+    }
+
+    /// EXCLUIR PARA SEMPRE uma partida já descartada (D-034). Some a partida, as respostas, as
+    /// correções e os pontos dela no gráfico. Não dá para restaurar. Fica só a marca "esta
+    /// questão já foi vista" das que você respondeu vendo o gabarito (`vistas_guardadas`), para o
+    /// rating continuar justo; com `devolver`, nem isso (você diz que não leu nenhuma).
+    pub fn excluir_sessao(&mut self, sid: i64, devolver: bool) -> Result<Value> {
+        let (usuario, descartada): (i64, Option<i64>) = self
+            .c
+            .query_row("SELECT usuario, descartada FROM sessoes WHERE id = ?1", [sid], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?
+            .ok_or_else(|| anyhow!("sessão {sid} não existe"))?;
+        if descartada.is_none() {
+            bail!("só dá para excluir partida descartada: descarte antes");
+        }
+        let copia = crate::pasta::backup_antes_de_apagar(&self.pasta)?;
+        let (vistas, questoes) = self.excluir_sessoes(usuario, &[sid], devolver)?;
+        Ok(json!({"ok": true, "excluidas": 1, "ficaram_vistas": vistas, "questoes": questoes, "copia": copia.map(|p| p.to_string_lossy().to_string())}))
+    }
+
+    /// Exclui para sempre TODAS as partidas descartadas do usuário.
+    pub fn excluir_descartadas(&mut self, usuario: i64, devolver: bool) -> Result<Value> {
+        let ids: Vec<i64> = {
+            let mut st = self.c.prepare("SELECT id FROM sessoes WHERE usuario = ?1 AND descartada IS NOT NULL")?;
+            let v = st.query_map([usuario], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            v
+        };
+        if ids.is_empty() {
+            return Ok(json!({"ok": true, "excluidas": 0, "ficaram_vistas": 0, "questoes": 0}));
+        }
+        let copia = crate::pasta::backup_antes_de_apagar(&self.pasta)?;
+        let (vistas, questoes) = self.excluir_sessoes(usuario, &ids, devolver)?;
+        Ok(json!({"ok": true, "excluidas": ids.len(), "ficaram_vistas": vistas, "questoes": questoes, "copia": copia.map(|p| p.to_string_lossy().to_string())}))
+    }
+
+    /// Quantas questões destas partidas ficariam marcadas como vistas se fossem excluídas agora
+    /// (para a tela dizer antes de excluir).
+    pub fn vistas_das_partidas(&self, sessoes: &[i64]) -> Result<i64> {
+        let mut qs = HashSet::new();
+        let mut st = self.c.prepare("SELECT DISTINCT questao FROM respostas_vistas WHERE sessao = ?1")?;
+        for s in sessoes {
+            for q in st.query_map([s], |r| r.get::<_, String>(0))? {
+                qs.insert(q?);
+            }
+        }
+        Ok(qs.len() as i64)
+    }
+
+    pub fn descartadas_do_usuario(&self, usuario: i64) -> Result<Vec<i64>> {
+        let mut st = self.c.prepare("SELECT id FROM sessoes WHERE usuario = ?1 AND descartada IS NOT NULL")?;
+        let v = st.query_map([usuario], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
+    /// Devolve (vistas guardadas, questões tocadas).
+    fn excluir_sessoes(&mut self, usuario: i64, sessoes: &[i64], devolver: bool) -> Result<(i64, usize)> {
+        let t = agora();
+        let mut questoes: HashSet<String> = HashSet::new();
+        let tx = self.c.transaction()?;
+        let mut guardadas = 0i64;
+        for &sid in sessoes {
+            {
+                let mut st = tx.prepare("SELECT questao FROM sessao_itens WHERE sessao = ?1 UNION SELECT questao FROM respostas WHERE sessao = ?1")?;
+                for q in st.query_map([sid], |r| r.get::<_, String>(0))? {
+                    questoes.insert(q?);
+                }
+            }
+            if devolver {
+                tx.execute("UPDATE respostas SET devolvida = ?1 WHERE sessao = ?2 AND devolvida IS NULL", params![t, sid])?;
+            }
+            // a marca "já vista" das que tiveram o gabarito à mostra (a mais antiga vale)
+            guardadas += tx.execute(
+                "INSERT INTO vistas_guardadas (usuario, questao, t)
+                 SELECT usuario, questao, MIN(t) FROM respostas_vistas WHERE sessao = ?1 GROUP BY usuario, questao
+                 ON CONFLICT (usuario, questao) DO UPDATE SET t = MIN(t, excluded.t)",
+                [sid],
+            )? as i64;
+            tx.execute("DELETE FROM correcoes WHERE resposta IN (SELECT id FROM respostas WHERE sessao = ?1)", [sid])?;
+            tx.execute("DELETE FROM respostas WHERE sessao = ?1", [sid])?;
+            tx.execute("DELETE FROM sessao_itens WHERE sessao = ?1", [sid])?;
+            tx.execute("DELETE FROM historico_rating WHERE sessao = ?1", [sid])?;
+            tx.execute("DELETE FROM sessoes WHERE id = ?1 AND usuario = ?2", params![sid, usuario])?;
+        }
+        tx.commit()?;
+        let qs: Vec<String> = questoes.into_iter().collect();
+        self.recalcular_questoes(usuario, &qs)?;
+        self.novo_ponto_rating(usuario)?;
+        Ok((guardadas, qs.len()))
+    }
+
     pub fn abandonar(&self, sid: i64) -> Result<()> {
         self.c.execute("UPDATE sessoes SET estado = 'abandonada', fim = ?1 WHERE id = ?2 AND estado = 'aberta'", params![agora(), sid])?;
         Ok(())
@@ -700,7 +867,8 @@ impl Banco {
                     (SELECT COUNT(*) FROM sessao_itens i WHERE i.sessao = s.id),
                     (SELECT COUNT(*) FROM respostas r WHERE r.sessao = s.id AND r.y >= 0.5),
                     (SELECT COUNT(*) FROM respostas r WHERE r.sessao = s.id AND r.resposta IS NOT NULL),
-                    s.descartada
+                    s.descartada,
+                    (SELECT COUNT(*) FROM respostas r WHERE r.sessao = s.id AND r.devolvida IS NOT NULL)
              FROM sessoes s WHERE s.usuario = ?1 ORDER BY s.inicio DESC LIMIT ?2",
         )?;
         let v = st
@@ -712,7 +880,7 @@ impl Banco {
                     "desempenho": r.get::<_, Option<f64>>(9)?,
                     "nota": nota.and_then(|n| serde_json::from_str::<Value>(&n).ok()).map(|n| json!({"pontos": n["pontos"], "max": n["max"], "aprovado": n["aprovado"]})),
                     "itens": r.get::<_, i64>(11)?, "acertos": r.get::<_, i64>(12)?, "respondidas": r.get::<_, i64>(13)?,
-                    "descartada": r.get::<_, Option<i64>>(14)?}))
+                    "descartada": r.get::<_, Option<i64>>(14)?, "devolvidas": r.get::<_, i64>(15)?}))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)

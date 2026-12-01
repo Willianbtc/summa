@@ -278,6 +278,40 @@ const MIGRACOES: &[&str] = &[
                OR NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = r.sessao AND s.descartada IS NOT NULL))
           AND r.id NOT IN (SELECT id FROM respostas_nao_alcancadas);
     "#,
+    // v6 — "já vista" = viu o gabarito, e o atleta tem volta (D-034).
+    // (1) Resposta DEVOLVIDA (`respostas.devolvida`): o atleta diz "não li esta questão"; a
+    //     resposta sai de todas as contas, a questão volta a ser inédita e o gabarito dela deixa
+    //     de aparecer. Reversível (devolvida = NULL).
+    // (2) Simulado descartado ANTES de entregar nunca mostrou o gabarito: o que foi marcado nele
+    //     não queima a questão.
+    // (3) `vistas_guardadas`: partida descartada excluída para sempre deixa só a marca "esta
+    //     questão já foi vista" (sem resposta, sem nota), para o rating continuar justo.
+    // `questoes_vistas` (usuario, questao) é a ÚNICA pergunta "já viu?" do programa.
+    r#"
+    ALTER TABLE respostas ADD COLUMN devolvida INTEGER;
+    CREATE TABLE vistas_guardadas (
+        usuario INTEGER NOT NULL,
+        questao TEXT NOT NULL,
+        t INTEGER NOT NULL,
+        PRIMARY KEY (usuario, questao)
+    );
+    DROP VIEW respostas_validas;
+    DROP VIEW respostas_vistas;
+    CREATE VIEW respostas_validas AS
+        SELECT r.* FROM respostas r
+        WHERE r.devolvida IS NULL
+          AND NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = r.sessao AND s.descartada IS NOT NULL)
+          AND r.id NOT IN (SELECT id FROM respostas_nao_alcancadas);
+    CREATE VIEW respostas_vistas AS
+        SELECT r.* FROM respostas r
+        WHERE r.devolvida IS NULL
+          AND r.id NOT IN (SELECT id FROM respostas_nao_alcancadas)
+          AND NOT EXISTS (SELECT 1 FROM sessoes s WHERE s.id = r.sessao AND s.descartada IS NOT NULL
+                AND (r.resposta IS NULL OR (s.modo IN ('simulado', 'sob-medida') AND s.estado <> 'finalizada')));
+    CREATE VIEW questoes_vistas AS
+        SELECT usuario, questao FROM respostas_vistas
+        UNION SELECT usuario, questao FROM vistas_guardadas;
+    "#,
 ];
 
 /// Versão do esquema que este programa conhece.
@@ -339,6 +373,31 @@ mod testes {
         c.execute("INSERT INTO aulas (arquivo, mtime, tamanho, indexado) VALUES ('a.html', 1, 2, 3)", []).unwrap();
         // rodar de novo não refaz nada
         assert_eq!(migrar(&c).unwrap(), MIGRACOES.len() as u32);
+    }
+
+    #[test]
+    fn migracao_v6_libera_simulado_descartado_sem_entrega() {
+        // banco v5: simulado largado no meio e descartado, com uma questão marcada
+        let c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRACOES[..5].iter().enumerate() {
+            c.execute_batch(&format!("BEGIN; {sql}; PRAGMA user_version = {}; COMMIT;", i + 1)).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO sessoes (id, usuario, modo, inicio, estado, descartada) VALUES (1, 1, 'simulado', 0, 'abandonada', 5);
+             INSERT INTO sessoes (id, usuario, modo, inicio, estado, descartada) VALUES (2, 1, 'avulsa', 0, 'finalizada', 5);
+             INSERT INTO respostas (usuario, sessao, questao, resposta, ms, t, ordem) VALUES (1, 1, 'q1', 'A', 3000, 1, 1);
+             INSERT INTO respostas (usuario, sessao, questao, resposta, ms, t, ordem) VALUES (1, 2, 'q2', 'B', 3000, 2, 1);",
+        )
+        .unwrap();
+        let vistas = |c: &Connection| -> i64 { c.query_row("SELECT COUNT(*) FROM respostas_vistas", [], |r| r.get(0)).unwrap() };
+        assert_eq!(vistas(&c), 2, "antes: as duas queimavam");
+        migrar(&c).unwrap();
+        let qs: Vec<String> = {
+            let mut st = c.prepare("SELECT questao FROM questoes_vistas").unwrap();
+            let v = st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+            v
+        };
+        assert_eq!(qs, vec!["q2".to_string()], "o simulado sem entrega não mostrou gabarito; a ranqueada mostrou");
     }
 
     #[test]

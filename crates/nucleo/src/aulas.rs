@@ -184,7 +184,7 @@ impl Banco {
                 .query_row("SELECT concurso, assunto, taxon FROM questoes WHERE id = ?1", [q], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .optional()?;
             let respondida = match usuario {
-                Some(u) => Some(self.c.query_row("SELECT COUNT(*) FROM respostas_vistas WHERE usuario = ?1 AND questao = ?2", params![u, q], |r| r.get::<_, i64>(0))? > 0),
+                Some(u) => Some(self.c.query_row("SELECT COUNT(*) FROM questoes_vistas WHERE usuario = ?1 AND questao = ?2", params![u, q], |r| r.get::<_, i64>(0))? > 0),
                 None => None,
             };
             let (concurso, assunto, taxon) = r.clone().unwrap_or_default();

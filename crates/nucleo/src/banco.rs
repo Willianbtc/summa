@@ -55,6 +55,18 @@ pub fn rotulo_dificuldade(b: f64) -> &'static str {
     }
 }
 
+/// Menor tempo em que dá para LER a questão (enunciado + alternativas; o texto-base fica de
+/// fora, porque costuma ser lido uma vez para várias questões). Leitura dinâmica rápida é
+/// ~700–900 palavras por minuto; aqui, 15 palavras por segundo (900/min), entre 1,5 s e 8 s.
+/// Confirmar antes disso é marcar sem ler: a tela pergunta antes de mostrar o gabarito (D-034).
+pub fn leitura_minima_ms(enunciado: &str, alternativas: Option<&Value>) -> i64 {
+    let mut palavras = enunciado.split_whitespace().count();
+    if let Some(o) = alternativas.and_then(|a| a.as_object()) {
+        palavras += o.values().filter_map(|v| v.as_str()).map(|t| t.split_whitespace().count()).sum::<usize>();
+    }
+    ((palavras as f64 * 1000.0 / 15.0).round() as i64).clamp(1500, 8000)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Usuario {
     pub id: i64,
@@ -96,9 +108,9 @@ impl Banco {
         let antes = esquema::versao_do_banco(&c)?;
         esquema::migrar(&c)?;
         let mut b = Banco { c, pasta: pasta.to_path_buf(), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None) };
-        if antes > 0 && antes < 5 {
-            // v5 (D-028) mudou o que torna uma questão "já vista": refaz as marcas de 1ª resposta
-            // e grava um ponto novo no gráfico do rating com o valor certo.
+        if antes > 0 && antes < 6 {
+            // v5 (D-028) e v6 (D-034) mudaram o que torna uma questão "já vista": refaz as marcas
+            // de 1ª resposta e grava um ponto novo no gráfico do rating com o valor certo.
             b.refazer_marcas_de_todos()?;
         }
         Ok(b)
@@ -153,6 +165,48 @@ impl Banco {
     pub fn renomear_usuario(&self, id: i64, nome: &str, cor: Option<&str>) -> Result<()> {
         self.c.execute("UPDATE usuarios SET nome = ?1, cor = COALESCE(?2, cor) WHERE id = ?3", params![nome.trim(), cor, id])?;
         Ok(())
+    }
+
+    /// Apaga o usuário e TUDO o que é dele (D-034): partidas, respostas, correções, gráfico do
+    /// rating, cadernos, marcações, foco, vistas guardadas e o relatório em `saida/`. As questões
+    /// e as aulas ficam (são de todos). Os reportes de questão ficam sem dono (usuario = 0),
+    /// porque falam do banco de questões e podem estar segurando uma questão suspensa.
+    /// Antes, uma cópia do banco vai para `backups/` (some no rodízio de 14).
+    pub fn apagar_usuario(&mut self, usuario: i64) -> Result<Value> {
+        let nome = self.usuario(usuario)?.nome;
+        let copia = crate::pasta::backup_antes_de_apagar(&self.pasta)?;
+        let tx = self.c.transaction()?;
+        let respostas: i64 = tx.query_row("SELECT COUNT(*) FROM respostas WHERE usuario = ?1", [usuario], |r| r.get(0))?;
+        let partidas: i64 = tx.query_row("SELECT COUNT(*) FROM sessoes WHERE usuario = ?1", [usuario], |r| r.get(0))?;
+        for sql in [
+            "DELETE FROM correcoes WHERE usuario = ?1",
+            "DELETE FROM respostas WHERE usuario = ?1",
+            "DELETE FROM sessao_itens WHERE sessao IN (SELECT id FROM sessoes WHERE usuario = ?1)",
+            "DELETE FROM sessoes WHERE usuario = ?1",
+            "DELETE FROM historico_rating WHERE usuario = ?1",
+            "DELETE FROM caderno_itens WHERE caderno IN (SELECT id FROM cadernos WHERE usuario = ?1)",
+            "DELETE FROM cadernos WHERE usuario = ?1",
+            "DELETE FROM marcacoes WHERE usuario = ?1",
+            "DELETE FROM foco WHERE usuario = ?1",
+            "DELETE FROM vistas_guardadas WHERE usuario = ?1",
+            "UPDATE reportes SET usuario = 0 WHERE usuario = ?1",
+            "DELETE FROM usuarios WHERE id = ?1",
+        ] {
+            tx.execute(sql, [usuario])?;
+        }
+        tx.commit()?;
+        // relatórios da IA deste usuário (`saida/desempenho-<id>-<concurso>.json`)
+        let prefixo = format!("desempenho-{usuario}-");
+        if let Ok(ls) = std::fs::read_dir(self.pasta.join("saida")) {
+            for e in ls.flatten() {
+                let n = e.file_name().to_string_lossy().to_string();
+                if n.starts_with(&prefixo) && n.ends_with(".json") {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        Ok(json!({"ok": true, "nome": nome, "partidas": partidas, "respostas": respostas,
+            "copia": copia.map(|p| p.to_string_lossy().to_string())}))
     }
 
     pub fn definir_concurso_ativo(&self, usuario: i64, concurso: &str) -> Result<()> {
@@ -355,6 +409,7 @@ impl Banco {
         if let Some(t) = v["taxon"].as_str().map(String::from) {
             v["taxon_caminho"] = json!(self.caminho_taxon(&t)?);
         }
+        v["leitura_min_ms"] = json!(leitura_minima_ms(v["enunciado"].as_str().unwrap_or(""), v.get("alternativas")));
         if !revelar {
             for k in ["correta", "comentario", "base"] {
                 v[k] = Value::Null;
@@ -442,7 +497,7 @@ impl Banco {
         }
         if let (Some(u), Some(st)) = (f.usuario, f.estado.as_deref()) {
             let sub = match st {
-                "nao-resolvidas" => Some(format!("NOT EXISTS (SELECT 1 FROM respostas_vistas r WHERE r.usuario = {u} AND r.questao = q.id)")),
+                "nao-resolvidas" => Some(format!("NOT EXISTS (SELECT 1 FROM questoes_vistas r WHERE r.usuario = {u} AND r.questao = q.id)")),
                 "erradas" => Some(format!("EXISTS (SELECT 1 FROM respostas_validas r WHERE r.usuario = {u} AND r.questao = q.id AND r.y < 0.5)")),
                 "acertadas" => Some(format!("EXISTS (SELECT 1 FROM respostas_validas r WHERE r.usuario = {u} AND r.questao = q.id AND r.y >= 0.5)")),
                 "marcadas" => Some(format!("EXISTS (SELECT 1 FROM marcacoes m WHERE m.usuario = {u} AND m.questao = q.id)")),

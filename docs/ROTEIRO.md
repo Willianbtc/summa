@@ -23,6 +23,7 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
 - [x] (29/11) Importar os pacotes baixados do site Órbita (taxonomia + imagens embutidas no mesmo .json).
 - [x] (29/11) **Atualização automática** do app (plugin updater do Tauri lendo o GitHub Releases, instalador assinado). Receita: `docs/PUBLICAR-VERSAO.md`.
+- [x] (30/11) **O atleta tem volta** (D-034): "já vista" só com gabarito visto; botão Pular; pergunta "você leu?" antes do gabarito quando confirma rápido demais; "Não li" (devolver, com desfazer); excluir partida descartada para sempre; apagar usuário. Corrigido o relógio da questão, que zerava a cada clique.
 - [ ] Exportar/importar os dados de um usuário (levar para outro PC).
 - [ ] PIN opcional por usuário (privacidade entre quem divide o computador).
 

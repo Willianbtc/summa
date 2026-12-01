@@ -293,7 +293,7 @@ impl Banco {
         };
         let disponiveis: i64 = self.c.query_row(
             "SELECT COUNT(*) FROM questoes q WHERE q.concurso = ?1 AND q.anulada = 0 AND q.suspensa = 0 AND q.tipo IN ('me','ce')
-             AND NOT EXISTS (SELECT 1 FROM respostas_vistas r WHERE r.usuario = ?2 AND r.questao = q.id)",
+             AND NOT EXISTS (SELECT 1 FROM questoes_vistas r WHERE r.usuario = ?2 AND r.questao = q.id)",
             params![concurso, usuario],
             |r| r.get(0),
         )?;
