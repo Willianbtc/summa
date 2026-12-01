@@ -2,6 +2,7 @@
 import { api, h, icone, limpar, texto, pct, num, sinal, duracao, erro, toast, copiar, confirmar, modal, caixaArmadilha, rotuloArmadilha } from "../lib/base.js";
 import { emblema, CORES_FAIXA } from "../lib/graficos.js";
 import { caixaAulasDaQuestao } from "../lib/aulas.js";
+import { copiarParaIa } from "../lib/ia.js";
 import { S, ir, atualizarTopo } from "../app.js";
 import { descartarPartida } from "./historico.js";
 
@@ -300,7 +301,7 @@ export async function render(el, params) {
   }
 
   async function estudar(q) {
-    try { const r = await api("prompt_estudo", { questao: q.id, usuario: S.usuario.id }); copiar(r.texto, "Aula de engenharia reversa copiada. Cole na sua IA (Claude Code)."); } catch (e) { erro(e); }
+    await copiarParaIa("prompt_estudo", { questao: q.id, usuario: S.usuario.id });
   }
 
   async function adicionarCaderno(q) {

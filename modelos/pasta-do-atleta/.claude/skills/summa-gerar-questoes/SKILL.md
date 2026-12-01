@@ -16,7 +16,7 @@ description: Gera questões inéditas de concurso no estilo e nível da banca e 
 - `distratores`: para **cada alternativa errada**, o equívoco que leva a marcá-la, num rótulo curto e reutilizável (ex.: `{"A": "Aplica juros simples onde o regime é composto", "D": "Esquece de converter a taxa anual para mensal"}`). Use o mesmo rótulo para o mesmo equívoco em questões diferentes: é assim que o Summa conta as armadilhas recorrentes do atleta. A correta nunca entra.
 - `dificuldade`: `facil`, `media` ou `dificil` de verdade, comparando com as oficiais da banca no mesmo assunto (não marque tudo como `media`: o rating usa esse rótulo para pesar acerto em questão difícil).
 - Resolva do zero, **sem olhar o gabarito que você pensou**; depois, numa segunda passagem independente, confira. Se divergir, corrija ou descarte.
-- `comentario`: por que a certa é certa, por que o distrator mais tentador engana, e a base (artigo, regra, conta). 200–600 caracteres, em 2 ou 3 parágrafos curtos (linha em branco entre eles), nunca um bloco só.
+- `comentario`: por que a certa é certa, por que o distrator mais tentador engana, e a base (artigo, regra, conta). 200–600 caracteres, em 2 ou 3 parágrafos curtos (linha em branco entre eles), nunca um bloco só. Escrito para iniciante: palavras simples e toda sigla com o significado entre parênteses ("RGPS (Regime Geral de Previdência Social)").
 - Fórmulas e contas (enunciado, alternativas e comentário) na escrita LaTeX de `FORMATOS.md` (`\(…\)` na frase, `\[…\]` em destaque, frações com `\frac`): o Summa as desenha como num caderno. Nada de `a/b` ou `x^2` no texto.
 - `origem: "ia"`, `banca` = banca imitada (é o estilo, não a autoria), sem `ano` de prova.
 - Ids: `<concurso>-ia-<assunto>-<AAAAMMDD>-<nnn>`.

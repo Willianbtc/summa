@@ -12,6 +12,7 @@ pub mod esquema;
 pub mod importar;
 pub mod pasta;
 pub mod prompts;
+pub mod semente;
 pub mod sessao;
 
 /// Que programa gerou um número: versão do Summa, do modelo matemático e do esquema do banco.

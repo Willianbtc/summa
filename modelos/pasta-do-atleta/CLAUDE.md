@@ -48,4 +48,5 @@ summa reportes                               questões que o atleta reportou: co
 3. **Ids estáveis** e únicos; nunca reutilize um id para outra questão.
 4. O rating do Summa é justo: questão já vista não conta. Não tente "ajudar" o rating; gere questões novas e boas.
 5. Não apague nada da pasta sem o atleta pedir.
-6. **Aulas não se perdem**: antes de criar aula, veja `summa aulas --questao <id>`; se já existir, continue a que existe. Toda aula leva o bloco `summa-aula` (atualizado ao continuar), e as questões inéditas dela, verificadas, vão também como pacote em `entrada/` (origem `ia`). A aula contém o gabarito: não a mostre antes de o atleta responder.
+6. **Didática para iniciante total** em toda explicação (aula, comentário de questão, plano): palavras simples, exemplo antes da regra, nenhum termo sem tradução, **sigla sempre com o significado entre parênteses** (e de novo quando voltar), um passo de cada vez, repetir o que vale repetir. Detalhes na habilidade `summa-aula`.
+7. **Aulas não se perdem**: antes de criar aula, veja `summa aulas --questao <id>`; se já existir, continue a que existe. Toda aula leva o bloco `summa-aula` (atualizado ao continuar), e as questões inéditas dela, verificadas, vão também como pacote em `entrada/` (origem `ia`). A aula contém o gabarito: não a mostre antes de o atleta responder.

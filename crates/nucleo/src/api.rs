@@ -7,6 +7,7 @@
 use crate::banco::{Banco, Filtro};
 use crate::importar::agora;
 use crate::pasta;
+use crate::prompts::ModoIa;
 use crate::sessao::OpcoesSessao;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
@@ -53,6 +54,7 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
                 out["usuarios"] = json!(b.listar_usuarios()?);
                 out["concursos"] = json!(b.listar_concursos()?);
                 out["estatisticas"] = b.estatisticas()?;
+                out["plantada"] = json!(b.plantada);
             }
             Ok(out)
         }
@@ -70,6 +72,28 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
         "renomear_usuario" => {
             e.b()?.renomear_usuario(i(a, "usuario")?, s(a, "nome")?, so(a, "cor"))?;
             Ok(json!({"ok": true}))
+        }
+        // D-040: que IA o atleta usa ("chat" = gratuita no navegador, "code" = Claude Code)
+        "definir_ia" => {
+            let u = i(a, "usuario")?;
+            let modo = if ModoIa::de(so(a, "ia")) == ModoIa::Chat { "chat" } else { "code" };
+            let b = e.b()?;
+            let mut cfg = b.usuario(u)?.config;
+            cfg["ia"] = json!(modo);
+            b.salvar_config(u, &cfg)?;
+            Ok(json!({"ia": modo}))
+        }
+        // D-039: o pacote inicial que vem no instalador
+        "semente" => {
+            let Some(sem) = crate::semente::semente_padrao() else { return Ok(json!({"disponivel": false})) };
+            let mut v = crate::semente::resumo(&sem);
+            v["disponivel"] = json!(true);
+            v["faltando"] = e.b()?.semente_faltando(&sem)?;
+            Ok(v)
+        }
+        "mesclar_semente" => {
+            let sem = crate::semente::semente_padrao().ok_or_else(|| anyhow!("o pacote inicial não veio com esta instalação"))?;
+            e.b()?.mesclar_semente(&sem)
         }
         "definir_concurso" => {
             e.b()?.definir_concurso_ativo(i(a, "usuario")?, s(a, "concurso")?)?;
@@ -181,7 +205,8 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             e.b()?.adicionar_ao_caderno(i(a, "caderno")?, s(a, "questao")?)?;
             Ok(json!({"ok": true}))
         }
-        "prompt_estudo" => Ok(json!({"texto": e.b()?.prompt_estudo(s(a, "questao")?, a.get("usuario").and_then(|x| x.as_i64()))?})),
+        "prompt_estudo" => Ok(json!({"texto": e.b()?.prompt_estudo_modo(s(a, "questao")?, a.get("usuario").and_then(|x| x.as_i64()), ModoIa::de(so(a, "modo")))?})),
+        "prompt_treinador" => Ok(json!({"texto": e.b()?.prompt_treinador(i(a, "usuario")?, s(a, "concurso")?, ModoIa::de(so(a, "modo")))?})),
         "prompt_correcao" => Ok(json!({"texto": e.b()?.prompt_correcao(i(a, "resposta")?)?})),
         "colar_correcao" => {
             let v = crate::prompts::extrair_bloco(s(a, "texto")?)?;
@@ -268,7 +293,7 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             Ok(json!(e.b()?.aulas(&f)?))
         }
         "aulas_da_questao" => Ok(json!(e.b()?.aulas_da_questao(s(a, "questao")?, a.get("usuario").and_then(|x| x.as_i64()))?)),
-        "prompt_aula" => Ok(json!({"texto": e.b()?.prompt_continuar_aula(s(a, "arquivo")?, a.get("usuario").and_then(|x| x.as_i64()))?})),
+        "prompt_aula" => Ok(json!({"texto": e.b()?.prompt_continuar_aula_modo(s(a, "arquivo")?, a.get("usuario").and_then(|x| x.as_i64()), ModoIa::de(so(a, "modo")))?})),
         outro => bail!("ação '{outro}' desconhecida"),
     }
 }

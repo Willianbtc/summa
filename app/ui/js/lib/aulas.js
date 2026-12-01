@@ -2,6 +2,7 @@
 // A aula contém o gabarito: quem chama a caixa só a mostra DEPOIS de o atleta responder.
 import { api, h, icone, nativo, copiar, confirmar, erro } from "./base.js";
 import { S } from "../app.js";
+import { copiarParaIa } from "./ia.js";
 
 /** Abre a aula (no app: navegador padrão; no `summa servir`: nova aba isolada). */
 export async function abrirAula(a) {
@@ -16,12 +17,10 @@ export async function abrirAula(a) {
   window.open("/aulas/" + encodeURIComponent(a.arquivo), "_blank", "noopener");
 }
 
-/** Copia o prompt que manda a IA reabrir o arquivo, continuar de onde parou e atualizar os metadados. */
+/** Copia o prompt para continuar a aula: no Claude Code, reabre o arquivo e atualiza os metadados; na IA
+ *  gratuita, leva o texto da aula dentro do prompt. */
 export async function continuarAula(a) {
-  try {
-    const r = await api("prompt_aula", { arquivo: a.arquivo, usuario: S.usuario?.id });
-    copiar(r.texto, "Prompt copiado. Cole na sua IA (Claude Code, na pasta do Summa).");
-  } catch (e) { erro(e); }
+  await copiarParaIa("prompt_aula", { arquivo: a.arquivo, usuario: S.usuario?.id });
 }
 
 export const ESTADOS = { "em-andamento": ["em andamento", "info"], concluida: ["concluída", "certo"] };

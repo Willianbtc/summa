@@ -14,6 +14,11 @@ Quem instalou o Summa recebe a versão nova sozinho: 8 s depois de abrir, o app 
 1. Suba a versão nos dois lugares: `version` do `Cargo.toml` da raiz e de `app/src-tauri/tauri.conf.json`.
 2. `cargo test -p summa-motor -p summa-nucleo` e `cargo build --release -p summa-cli`.
 3. Copie `C:\summa-ferramentas\alvo\release\summa.exe` para `app/src-tauri/binarios/summa-x86_64-pc-windows-msvc.exe`.
+3b. Gere o pacote inicial (o banco que vem no instalador, sem dado de usuário; D-039), a partir da
+   pasta do atleta do projeto, e confira os números que ele imprime:
+   ```bash
+   C:/summa-ferramentas/alvo/release/summa.exe gerar-semente app/src-tauri/semente --pasta "<pasta do atleta>"
+   ```
 4. Em `app/`, com a chave no ambiente:
    ```bash
    export TAURI_SIGNING_PRIVATE_KEY='C:\summa-ferramentas\chaves\summa-atualizacao.key'

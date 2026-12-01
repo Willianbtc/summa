@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Summa",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "org.summa.desktop",
   "build": {
     "frontendDist": "../ui"
@@ -43,7 +43,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../../modelos/pasta-do-atleta/": "modelos/"
+      "../../modelos/pasta-do-atleta/": "modelos/",
+      "semente/": "semente/"
     },
     "windows": {
       "webviewInstallMode": {

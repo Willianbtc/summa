@@ -13,14 +13,19 @@ agendar, gerar questões, corrigir discursivas e dar aula.
 - **FSRS-6** por questão, com o dia da prova como alvo (e data fictícia conservadora quando não há data).
 - **Modos**: questão ranqueada adaptativa, simulado, sob medida, pontos fracos, revisão, treino com super filtro, cadernos.
 - **Qualquer questão**: múltipla escolha, certo/errado, discursiva, redação (correção pela sua IA com retorno estruturado).
-- **Qualquer concurso**: o edital é um JSON (spec). O repositório traz o programa, não questões: o banco entra por pacotes JSON (a sua IA gera) ou pelo importador do site Órbita.
-- **Feito para quem usa IA** (Claude Code): pasta do atleta com `CLAUDE.md`, formatos, 5 habilidades prontas e a linha de comando `summa`.
+- **Já vem com o banco**: o instalador traz mais de 6.500 questões (INSS Técnico, Banco do Brasil Escriturário, Caixa Técnico Bancário, Transpetro 2026), 68 provas e simulados, os editais como dado e aulas prontas. Você só cria o seu usuário.
+- **Qualquer concurso**: o edital é um JSON (spec). Concurso novo entra por pacotes JSON (a sua IA gera) ou pelo importador do site Órbita.
+- **Funciona com qualquer IA**: com a **IA gratuita** (ChatGPT, Gemini, Claude, Copilot), o botão *Estudar com a IA* copia uma aula completa para colar na conversa, com didática para iniciante total; com o **Claude Code**, a pasta do atleta traz `CLAUDE.md`, formatos, 5 habilidades prontas e a linha de comando `summa` (a IA cria aulas visuais e questões novas direto no Summa).
 - **Foco**: pomodoro, respiração (suspiro cíclico, quadrada, 4-7-8), meditação, tela cheia.
 - **Local e privado**: tudo num SQLite na sua pasta, com backup diário. Vários usuários no mesmo computador.
 
-## Baixar
-- **Programa (Windows 10 e 11):** o instalador `Summa_x.y.z_x64-setup.exe` está em [Releases](https://github.com/Willianbtc/summa/releases/latest). Para saber das versões novas, use *Watch → Custom → Releases* aqui no GitHub.
-- **Questões:** pacotes prontos (provas oficiais e questões inéditas) na página de [simulados do site Órbita](https://wmec.willian300801.workers.dev/simulados.html#summa). No Summa: *IA e pasta → Importar arquivo .json*.
+## Baixar e começar (Windows 10 e 11)
+1. Abra a [última versão](https://github.com/Willianbtc/summa/releases/latest) e, em **Assets**, clique em **`Summa_x.y.z_x64-setup.exe`**.
+2. Abra o arquivo baixado. Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo** (o instalador ainda não tem certificado pago; o código está todo aqui).
+3. No Summa, toque em **Usar esta pasta** e crie o seu usuário. Pronto: as questões, as provas e as aulas já estão lá.
+4. Para estudar com IA: em **IA e pasta**, escolha **IA gratuita** (ChatGPT, Gemini, Claude…) ou **Claude Code**. Depois de responder uma questão, **Estudar com a IA** copia a aula; cole na sua IA.
+
+O Summa se atualiza sozinho (aviso "Summa X disponível"). Quem já tinha o Summa traz as questões e aulas novas em **IA e pasta → Pacote do Summa**. Mais pacotes de questões: [simulados do site Órbita](https://wmec.willian300801.workers.dev/simulados.html#summa) (*IA e pasta → Importar arquivo .json*).
 
 ## Começar (código)
 ```powershell

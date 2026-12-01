@@ -60,6 +60,11 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Taxonomias para outras áreas (saúde, jurídica, fiscal, militar) e outros países.
 - [ ] Interface em inglês/espanhol.
 
+## F4.5 — Para todo mundo (01/12)
+- [x] (01/12) O instalador já vem com o banco: questões, provas, concursos, imagens e aulas do projeto, sem dado de usuário (D-039). Quem já tinha pasta traz o que falta em IA e pasta.
+- [x] (01/12) Prompts para IA gratuita (ChatGPT, Gemini, Claude) e para Claude Code, escolhidos no app; didática para iniciante total em todos (D-040).
+- [ ] Colar no Summa o pacote JSON que a IA gratuita gerar (questões novas sem Claude Code).
+
 ## F5 — Código aberto
 - [x] (29/11) Licença **AGPL-3.0-or-later** confirmada pelo dono; texto oficial em `LICENSE`.
 - [x] (29/11) Repositório público: https://github.com/Willianbtc/summa

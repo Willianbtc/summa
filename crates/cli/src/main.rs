@@ -28,15 +28,22 @@ USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUM
   importar-orbita <site/dados>           importa o banco do site Órbita (questões, specs, taxonomia, imagens)
   validar <arquivo.json>                 confere sem gravar
   esquema                                exemplo de pacote de questões
-  prompt-estudo <questao> [--usuario N]  aula de engenharia reversa (sem gabarito se ainda não respondeu)
+  prompt-estudo <questao> [--usuario N] [--modo chat|code]
+                                         aula de engenharia reversa (sem gabarito se ainda não respondeu);
+                                         --modo chat = para IA gratuita no navegador (padrão: code)
+  prompt-treinador --usuario N [--concurso X] [--modo chat|code]
+                                         pedido ao treinador (chat leva o resumo do desempenho dentro)
   prompt-correcao <resposta>             prompt de correção de discursiva/redação
   aulas [--questao X] [--concurso X] [--taxon T] [--assunto A] [--texto T] [--estado E]
                                          biblioteca de aulas/ (com metadados summa-aula); estado: concluida|em-andamento|sem-vinculo
-  prompt-aula <arquivo.html> [--usuario N]  prompt para continuar uma aula de onde parou
+  prompt-aula <arquivo.html> [--usuario N] [--modo chat|code]
+                                         prompt para continuar uma aula (chat leva o texto da aula dentro)
   buscar [--concurso X] [--texto T] [--taxon T] [--limite N]
   questao <id>                           questão com gabarito (cuidado: revela a resposta)
   reportes [--todos]                     questões reportadas pelo atleta (corrija e reimporte o mesmo id)
   backup                                 cópia do banco em backups/
+  pacote-inicial [--trazer]              o pacote de questões e aulas que vem com o programa; --trazer copia o que falta
+  gerar-semente <destino>                monta o pacote inicial a partir desta pasta (sem dados de usuário; para publicar)
   servir [--porta 8790] [--ui app/ui]    servidor local das telas (desenvolvimento e testes no navegador)
 "#;
 
@@ -220,7 +227,12 @@ fn rodar() -> Result<()> {
         "prompt-estudo" => {
             let q = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa prompt-estudo <questao> [--usuario N]"))?;
             let u = a.opts.get("usuario").and_then(|x| x.parse().ok());
-            println!("{}", b.prompt_estudo(q, u)?);
+            println!("{}", b.prompt_estudo_modo(q, u, summa_nucleo::prompts::ModoIa::de(a.opts.get("modo").map(String::as_str)))?);
+        }
+        "prompt-treinador" => {
+            let u = usuario(&a)?;
+            let c = concurso(&a, &b)?;
+            println!("{}", b.prompt_treinador(u, &c, summa_nucleo::prompts::ModoIa::de(a.opts.get("modo").map(String::as_str)))?);
         }
         "prompt-correcao" => {
             let r: i64 = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa prompt-correcao <resposta>"))?.parse()?;
@@ -255,7 +267,8 @@ fn rodar() -> Result<()> {
             let f = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa prompt-aula <arquivo.html> [--usuario N]"))?;
             // aceita "aulas/x.html" ou só "x.html"
             let nome = std::path::Path::new(f).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-            println!("{}", b.prompt_continuar_aula(&nome, a.opts.get("usuario").and_then(|x| x.parse().ok()))?);
+            let modo = summa_nucleo::prompts::ModoIa::de(a.opts.get("modo").map(String::as_str));
+            println!("{}", b.prompt_continuar_aula_modo(&nome, a.opts.get("usuario").and_then(|x| x.parse().ok()), modo)?);
         }
         "reportes" => imprimir(&json!(b.listar_reportes(!a.opts.contains_key("todos"))?)),
         "questao" => imprimir(&b.questao_tela(a.pos.get(1).ok_or_else(|| anyhow!("uso: summa questao <id>"))?, true)?),
@@ -264,6 +277,22 @@ fn rodar() -> Result<()> {
             let porta: u16 = a.opts.get("porta").and_then(|x| x.parse().ok()).unwrap_or(8790);
             let ui = PathBuf::from(a.opts.get("ui").cloned().unwrap_or_else(|| "app/ui".into()));
             servir(&dir, &ui, porta)?;
+        }
+        "pacote-inicial" => {
+            let sem = summa_nucleo::semente::semente_padrao().ok_or_else(|| anyhow!("o pacote inicial não está instalado (vem com o instalador do Summa)"))?;
+            if a.opts.contains_key("trazer") {
+                imprimir(&b.mesclar_semente(&sem)?);
+            } else {
+                let mut v = summa_nucleo::semente::resumo(&sem);
+                v["pasta_do_pacote"] = json!(sem.to_string_lossy());
+                v["faltando_aqui"] = b.semente_faltando(&sem)?;
+                imprimir(&v);
+            }
+        }
+        "gerar-semente" => {
+            let destino = PathBuf::from(a.pos.get(1).ok_or_else(|| anyhow!("uso: summa gerar-semente <destino> [--pasta <pasta do atleta>]"))?);
+            drop(b);
+            imprimir(&summa_nucleo::semente::gerar(&dir, &destino)?);
         }
         "backup" => {
             drop(b);

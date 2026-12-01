@@ -7,3 +7,6 @@ app/src-tauri/gen/
 /pasta-do-atleta-dev/
 /ferramentas/saida/
 app/src-tauri/binarios/
+# pacote inicial: gerado na hora de publicar (só o LEIA-ME vai para o Git)
+app/src-tauri/semente/*
+!app/src-tauri/semente/LEIA-ME.md

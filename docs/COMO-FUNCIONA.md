@@ -272,6 +272,14 @@ você. O que protege o perfil de ser "contaminado":
 | Resultado | nota, desempenho da partida, não alcançadas | 4.13 |
 
 ## 6. A IA do estudante
+- **Dois jeitos (D-040)**: IA gratuita no navegador (`ModoIa::Chat`: o prompt leva a questão, o
+  texto da aula ou o resumo do desempenho, e a aula acontece na conversa) ou Claude Code na pasta
+  (`ModoIa::Code`). Escolha em `usuarios.config.ia`, na tela IA e pasta. Todo prompt de aula e de
+  treinador leva o bloco `DIDATICA` (iniciante total, sigla sempre explicada, repetir é bom).
+- **Pacote inicial (D-039)**: o instalador traz `semente/` (banco só de conteúdo, aulas, imagens
+  usadas, specs). Pasta nova nasce com ele (`Banco::abrir` → `semente::plantar`); quem já tem
+  banco traz o que falta (`mesclar_semente`, só `INSERT OR IGNORE`). Gerado na publicação com
+  `summa gerar-semente`.
 - **Pasta do atleta**: `CLAUDE.md` + `FORMATOS.md` + 5 habilidades em `.claude/skills/`
   (treinador, gerar questões, corrigir, aula, novo concurso). O Summa atualiza esses arquivos
   sozinho enquanto o estudante não os editar (manifesto de hashes).

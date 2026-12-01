@@ -94,12 +94,19 @@ pub struct Banco {
     pub pasta: PathBuf,
     cache_concursos: RefCell<HashMap<String, Arc<Concurso>>>,
     cache_itens: RefCell<Option<Arc<HashMap<String, ItemInfo>>>>,
+    /// A pasta era nova e nasceu agora com o pacote inicial (semente): a tela dá as boas-vindas.
+    pub plantada: bool,
 }
 
 impl Banco {
-    /// Abre (ou cria) a pasta do atleta e o banco.
+    /// Abre (ou cria) a pasta do atleta e o banco. Pasta nova (sem `summa.db`) nasce com o
+    /// pacote inicial instalado com o programa (`semente.rs`): questões, provas, aulas e imagens.
     pub fn abrir(pasta: &Path) -> Result<Banco> {
         std::fs::create_dir_all(pasta)?;
+        let plantada = match crate::semente::semente_padrao() {
+            Some(s) => crate::semente::plantar(&s, pasta)?,
+            None => false,
+        };
         let c = Connection::open(pasta.join("summa.db"))?;
         // Antes de mexer em qualquer arquivo da pasta: um programa mais velho que o banco não
         // pode nem "atualizar" os modelos (voltaria as habilidades da IA para a versão velha).
@@ -107,7 +114,7 @@ impl Banco {
         crate::pasta::preparar(pasta)?;
         let antes = esquema::versao_do_banco(&c)?;
         esquema::migrar(&c)?;
-        let mut b = Banco { c, pasta: pasta.to_path_buf(), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None) };
+        let mut b = Banco { c, pasta: pasta.to_path_buf(), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None), plantada };
         if antes > 0 && antes < 6 {
             // v5 (D-028) e v6 (D-034) mudaram o que torna uma questão "já vista": refaz as marcas
             // de 1ª resposta e grava um ponto novo no gráfico do rating com o valor certo.
@@ -120,7 +127,7 @@ impl Banco {
     pub fn em_memoria() -> Result<Banco> {
         let c = Connection::open_in_memory()?;
         esquema::migrar(&c)?;
-        Ok(Banco { c, pasta: PathBuf::from("."), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None) })
+        Ok(Banco { c, pasta: PathBuf::from("."), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None), plantada: false })
     }
 
     pub fn limpar_cache(&self) {

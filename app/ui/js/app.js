@@ -103,11 +103,15 @@ async function telaPasta() {
   limpar(raiz, h("div.boas-vindas", h("div.caixa",
     h("img.logo-grande", { src: "img/summa-simbolo.svg", alt: "" }),
     h("h1", "Bem-vindo ao Summa"),
-    h("p", "Primeiro, a ", h("b", "pasta do atleta"), ": onde ficam suas respostas, as questões e tudo o que a sua IA criar. Pode ser qualquer pasta (dá para mudar depois)."),
+    h("p", "Primeiro, a ", h("b", "pasta do atleta"), ": onde ficam suas respostas, as questões e tudo o que a sua IA criar. Pode ser qualquer pasta (dá para mudar depois). Pasta nova já recebe o banco de questões e as aulas que vêm com o Summa."),
     h("div.linha", { style: { margin: "22px 0 10px" } }, campo,
       h("button.btn", { on: { click: async () => { const p = await nativo.escolherPasta(); if (p) campo.value = p; } } }, icone("pasta"), "Procurar")),
     h("button.btn.prim.grande", { on: { click: async () => {
-      try { S.estado = await api("escolher_pasta", { pasta: campo.value.trim() }); iniciar(); } catch (e) { erro(e); }
+      try {
+        S.estado = await api("escolher_pasta", { pasta: campo.value.trim() });
+        if (S.estado.plantada) toast(`Pronto: o Summa já veio com ${num(S.estado.estatisticas?.questoes)} questões e ${num(S.estado.estatisticas?.provas)} provas.`);
+        iniciar();
+      } catch (e) { erro(e); }
     } } }, "Usar esta pasta"))));
 }
 
@@ -128,6 +132,7 @@ async function telaPerfis() {
   limpar(raiz, h("div.boas-vindas", h("div.caixa",
     h("img.logo-grande", { src: "img/summa-simbolo.svg", alt: "", style: { height: "84px" } }),
     h("h1", us.length ? "Quem vai treinar?" : "Crie o seu perfil de atleta"),
+    !us.length && S.estado.estatisticas?.questoes ? h("p.mudo", `${num(S.estado.estatisticas.questoes)} questões de ${num(S.estado.estatisticas.concursos)} concursos já estão aqui. Só falta o seu nome.`) : null,
     us.length ? h("div.perfis", us.map((u) => h("div.perfil", { on: { click: () => entrar(u) } },
       h("div.avatar", { style: { background: u.cor || "#D9A441" } }, u.nome[0].toUpperCase()), h("div", { style: { fontWeight: 600 } }, u.nome)))) : null,
     h("div.linha", { style: { justifyContent: "center", marginTop: "18px" } }, nome, h("button.btn" + (us.length ? "" : ".prim"), { on: { click: criar } }, us.length ? "Novo usuário" : "Criar")),
