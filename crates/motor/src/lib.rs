@@ -33,4 +33,4 @@ pub use medida::{Evento, Modelo};
 pub use spec::{Chave, Concurso, Spec};
 
 /// Versão do modelo (sobe quando a matemática muda de um jeito que altera números exibidos).
-pub const VERSAO_MODELO: u32 = 5; // 2: detector de mudança de nível (D-027) · 3: não alcançadas e auditoria só com inéditas (D-028) · 4: redação, portão e regra do certo/errado na previsão (D-032) · 5: "já vista" só com gabarito visto, devolvidas fora das contas (D-034)
+pub const VERSAO_MODELO: u32 = 6; // 2: detector de mudança de nível (D-027) · 3: não alcançadas e auditoria só com inéditas (D-028) · 4: redação, portão e regra do certo/errado na previsão (D-032) · 5: "já vista" só com gabarito visto, devolvidas fora das contas (D-034) · 6: questão de aula fora do rating e dificuldade de IA mais incerta (D-042)

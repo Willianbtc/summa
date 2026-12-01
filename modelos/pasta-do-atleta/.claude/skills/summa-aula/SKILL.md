@@ -15,13 +15,13 @@ Objetivo: o atleta entender de verdade e conseguir fazer na prova, com papel e c
 5. **Sempre** grave no `<head>` o bloco de metadados (formato completo em `FORMATOS.md`, seção "Aula"). É assim que o Summa liga a aula à questão, ao assunto e ao concurso e a mostra ao atleta depois que ele responde:
    ```html
    <script type="application/json" id="summa-aula">
-   {"versao":1,"questoes":["<id da questão>"],"taxons":["<nó da taxonomia>"],"concurso":"<id>",
+   {"versao":1,"questoes":["<id da questão>","<id inédita 1>"],"pratica":["<id inédita 1>"],"taxons":["<nó da taxonomia>"],"concurso":"<id>",
     "titulo":"...","resumo":"uma frase","estado":"concluida|em-andamento","criada":"AAAA-MM-DD",
     "continuacao":"onde parou / o que falta"}
    </script>
    ```
-   Ao **continuar** uma aula, atualize o bloco: `estado`, `continuacao`, `atualizada` (AAAA-MM-DD) e as novas `questoes`/`taxons`. Se a aula antiga não tiver bloco, crie-o.
-6. No fim da aula, 3 a 5 questões inéditas no nível da banca. Resolva cada uma do zero, verifique numa segunda passagem e grave-as **também como pacote em `entrada/`** (origem `ia`, comentário que ensina, com as fórmulas na mesma escrita `\( \)`/`\[ \]`; uma `prova` com elas facilita responder como simulado), para as respostas contarem no Summa. Na aula, peça que ele responda primeiro no Summa e deixe a correção escondida. Mais prática: `summa-gerar-questoes`.
+   Ao **continuar** uma aula, atualize o bloco: `estado`, `continuacao`, `atualizada` (AAAA-MM-DD) e as novas `questoes`/`pratica`/`taxons`. Se a aula antiga não tiver bloco, crie-o.
+6. No fim da aula, 3 a 5 questões inéditas no nível da banca. Resolva cada uma do zero, verifique numa segunda passagem e grave-as **também como pacote em `entrada/`** (origem `ia`, comentário que ensina, com as fórmulas na mesma escrita `\( \)`/`\[ \]`) e ponha os ids delas em `questoes` **e** em `pratica` no bloco da aula. **Não crie `prova`** para o treino da aula: o atleta responde pelo botão "Resolver N questões desta aula" (correção na hora). O treino da aula **não conta no rating** (o método acabou de ser ensinado; D-042): ele entra no domínio, na revisão e no progresso da aula. Na aula, peça que ele responda primeiro no Summa e deixe a correção escondida. Mais prática: `summa-gerar-questoes`.
 7. **Ensinar de volta**: peça que ele explique a resolução com as próprias palavras e corrija a explicação. Entender não é saber fazer.
 
 A aula revela o gabarito: se o atleta ainda não respondeu a questão, não mostre nem cite a aula antes de ele tentar. Nunca escreva no `summa.db`: a aula é só o arquivo HTML.

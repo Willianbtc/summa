@@ -26,9 +26,13 @@ export async function render(el, params) {
 
   const topo = h("div.grade.g3",
     h("div.card",
-      h("h3", n ? "Nota (regra da banca)" : "Resultado"),
+      h("h3", n ? (n.parcial ? "Nota do treino" : "Nota (regra da banca)") : "Resultado"),
       n ? h("div", h("div.linha", { style: { alignItems: "baseline", gap: "10px" } }, h("div.kpi.num", num(n.final_ ?? n.pontos, 2)), h("span.mudo", "de " + num(n.max, 0))),
-        h("div", { style: { marginTop: "6px", fontWeight: 600, color: n.aprovado ? "var(--certo)" : "var(--errado)" } }, n.aprovado ? (n.pendente ? "Habilitado na objetiva (redação pendente)" : "Habilitado") : "Eliminado"),
+        // D-042: treino curto (aula, mini simulado) não é prova; os mínimos do edital valem para a prova inteira
+        n.parcial
+          ? h("div.mudo", { style: { marginTop: "6px", fontSize: "12.5px" } },
+            `Treino: ${obj.length} de ${num(n.questoes_edital, 0)} questões da prova. Habilitado ou eliminado só se julga numa prova com pelo menos 80% das questões do edital.`)
+          : h("div", { style: { marginTop: "6px", fontWeight: 600, color: n.aprovado ? "var(--certo)" : "var(--errado)" } }, n.aprovado ? (n.pendente ? "Habilitado na objetiva (redação pendente)" : "Habilitado") : "Eliminado"),
         (n.motivos || []).map((m) => h("div.mudo", { style: { fontSize: "12.5px" } }, "· " + m)))
         : h("div.kpi.num", `${certas}/${obj.length}`),
       h("div.linha", { style: { marginTop: "12px", gap: "6px 14px", flexWrap: "wrap", whiteSpace: "nowrap" } },

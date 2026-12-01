@@ -6,7 +6,7 @@ import { copiarParaIa, botaoTrocarIa } from "../lib/ia.js";
 import { S, ir, atualizarTopo } from "../app.js";
 import { descartarPartida } from "./historico.js";
 
-const NOMES_MODO = { simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno" };
+const NOMES_MODO = { simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Questões da aula" };
 const CAUSAS = [["nao-sabia", "Não sabia o conteúdo"], ["li-errado", "Li errado / pulei palavra"], ["conta", "Erro de conta"], ["pegadinha", "Caí na pegadinha"], ["tempo", "Pressa / tempo"], ["troquei", "Troquei a certa no fim"], ["chute", "Chutei"]];
 const ORIGEM = { oficial: ["Oficial", "ouro"], professor: ["Professor", "info"], ia: ["IA", ""], adaptada: ["Adaptada", ""] };
 

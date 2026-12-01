@@ -44,9 +44,12 @@ com outro número de alternativas, a tela mostra o acerto equivalente (o acaso m
 - **Questão avulsa ranqueada**: escolhida para informar ao máximo (acerto previsto ~65%), com o assunto sorteado pela composição do edital (a mistura da prova real). O "+12/−9" aparece na hora.
 - **Simulado e sob medida**: contam só as questões inéditas para você. Em branco **omitida** (antes da última questão que você tocou) conta como "não sabia" (peso 0,7); em branco **não alcançada** (depois dela: o tempo acabou ou você parou) conta só na nota da partida e volta a ser inédita (D-028).
 - **Rating de desempenho** da partida: máxima verossimilhança só com as respostas dela (o "performance rating" de torneio de xadrez).
-- **Treino, pontos fracos, revisão, caderno**: não mexem no rating (mas alimentam o modelo de conhecimento).
+- **Treino, pontos fracos, revisão, caderno, aula**: não mexem no rating (mas alimentam o modelo de conhecimento).
+- **Treino de aula** (questão listada em `pratica` numa aula, respondida depois de a aula estar na pasta): nunca conta, em modo nenhum, e a ranqueada e o sob medida não a sorteiam. O método acabou de ser ensinado numa questão gêmea: a resposta mede o efeito da aula, não a habilidade no dia da prova. O aprendizado chega ao rating quando você acerta, dias depois, questões novas do mesmo assunto (D-042).
+- **Veredito do edital** ("Habilitado"/"Eliminado"): só numa prova com pelo menos 80% das questões do edital. Treino curto (aula, mini simulado) mostra "Nota do treino", sem mínimos por bloco, e não vale como o simulado completo que a faixa Mestre exige (D-042).
 
 ## 5. Limites conhecidos (e o próximo passo)
 - Dificuldade dos itens ainda vem do rótulo/prior (`b0`); com poucos usuários a calibração empírica demora. Próximo: prior hierárquico por nó da taxonomia e calibração conjunta quando houver dados (ver `ROTEIRO.md`).
 - Discriminação fixa (Rasch). Próximo: 2PL quando houver centenas de respostas por item.
 - Questões de IA podem ter gabarito errado: o reporte e a anulação tiram a questão do rating retroativamente (replay).
+- Questão de IA conta, mas a dificuldade dela é a que a própria IA disse: fica mais incerta (`vb` 1,0 em vez de 0,35) até ser medida, e cada resposta pesa uns 10% menos (D-042).

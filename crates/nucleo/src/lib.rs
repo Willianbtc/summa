@@ -91,6 +91,122 @@ mod testes {
     }
 
     #[test]
+    fn treino_da_aula_fica_fora_do_rating() {
+        // D-042: questão de treino de aula respondida depois de a aula estar na pasta não conta
+        // no rating, a avulsa não a sorteia, e a questão de IA tem dificuldade mais incerta.
+        let dir = std::env::temp_dir().join(format!("summa-teste-d042-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("aulas")).unwrap();
+        let mut b = banco_com_concurso();
+        b.pasta = dir.clone();
+        let q = |id: &str| json!({"id": id, "disciplina": "lp", "assunto": "lp-a", "enunciado": id, "origem": "ia",
+            "alternativas": {"A": "a", "B": "b", "C": "c", "D": "d", "E": "e"}, "correta": "C", "comentario": "porque C"});
+        b.importar_valor(
+            &json!({"summa": 1, "tipo": "pacote", "id": "ia", "concurso": "tc", "questoes": [q("tc-ia1"), q("tc-ia2"), q("tc-ia3")],
+                "provas": [{"id": "p1", "concurso": "tc", "questoes": ["tc-ia1"]}, {"id": "p2", "concurso": "tc", "questoes": ["tc-ia2", "tc-q01"]}]}),
+            "x",
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        let itens = b.itens().unwrap();
+        assert_eq!(itens["tc-ia1"].vb, summa_motor::medida::param::VB_IA);
+        assert_eq!(itens["tc-q00"].vb, summa_motor::medida::param::VB);
+        let u = b.criar_usuario("A", None).unwrap();
+        let simulado = |b: &mut Banco, prova: &str| {
+            let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some(prova.into()), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+            let sid = s["id"].as_i64().unwrap();
+            for it in s["itens"].as_array().unwrap() {
+                b.responder(sid, it["id"].as_str().unwrap(), Some("C"), Some(2), Some(30_000)).unwrap();
+            }
+            b.finalizar(sid, None).unwrap();
+        };
+        let contou = |b: &Banco, questao: &str| -> bool {
+            b.c.query_row("SELECT ranqueada FROM respostas WHERE usuario = ?1 AND questao = ?2", rusqlite::params![u, questao], |r| r.get::<_, i64>(0)).unwrap() != 0
+        };
+        // respondida ANTES de existir a aula: conta
+        simulado(&mut b, "p1");
+        assert!(contou(&b, "tc-ia1"));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        // aula antiga (sem `pratica`): treino = as de origem ia listadas; a questão explicada (oficial) não é treino
+        std::fs::write(
+            dir.join("aulas/a.html"),
+            r#"<script type="application/json" id="summa-aula">{"questoes":["tc-q00","tc-ia1","tc-ia2"]}</script>"#,
+        )
+        .unwrap();
+        // aula nova: o treino vem do campo `pratica`, mesmo que seja oficial
+        std::fs::write(dir.join("aulas/b.html"), r#"<script type="application/json" id="summa-aula">{"questoes":["tc-q02"],"pratica":["tc-q02"]}</script>"#).unwrap();
+        let de_aula = b.questoes_de_aula().unwrap();
+        let mut ks: Vec<&String> = de_aula.keys().collect();
+        ks.sort();
+        assert_eq!(ks, vec!["tc-ia1", "tc-ia2", "tc-q02"]);
+        // respondida DEPOIS: não conta; a oficial da mesma partida conta
+        simulado(&mut b, "p2");
+        assert!(!contou(&b, "tc-ia2"));
+        assert!(contou(&b, "tc-q01"));
+        // a avulsa (ranqueada) nunca sorteia treino de aula
+        let mut ja = HashSet::new();
+        while let Some(id) = b.proxima_avulsa(u, "tc", &ja).unwrap() {
+            assert!(!de_aula.contains_key(&id), "a avulsa sorteou {id}");
+            ja.insert(id);
+        }
+        assert!(ja.contains("tc-ia3"));
+        // refazer as marcas (migração v7) respeita o instante: a de antes da aula continua contando
+        b.refazer_marcas_de_todos().unwrap();
+        assert!(contou(&b, "tc-ia1"));
+        assert!(!contou(&b, "tc-ia2"));
+        // progresso do treino na aula, fora do rating
+        let aulas = b.aulas(&crate::aulas::FiltroAulas { usuario: Some(u), ..Default::default() }).unwrap();
+        let a = aulas.iter().find(|a| a["arquivo"] == "a.html").unwrap();
+        assert_eq!(a["treino"], json!({"total": 2, "respondidas": 2, "certas": 2}));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn treino_curto_nao_tem_veredito_do_edital() {
+        // D-042: o treino da aula (3 questões de um edital de 4, menos de 80%) acertou tudo e
+        // aparecia "Eliminado" pelo mínimo do bloco. Prova curta não tem veredito do edital.
+        let mut b = banco_com_concurso();
+        b.importar_valor(
+            &json!({"summa": 1, "tipo": "pacote", "id": "aula", "concurso": "tc", "questoes": [],
+                "provas": [{"id": "tc-treino-aula", "concurso": "tc", "titulo": "Treino da aula", "duracao_min": 15, "questoes": ["tc-q00", "tc-q01", "tc-q02"]}]}),
+            "x",
+            &Default::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        let u = b.criar_usuario("A", None).unwrap();
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("tc-treino-aula".into()), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        for it in s["itens"].as_array().unwrap() {
+            b.responder(sid, it["id"].as_str().unwrap(), Some("C"), Some(2), Some(30_000)).unwrap();
+        }
+        let fim = b.finalizar(sid, None).unwrap();
+        assert_eq!(fim["nota"]["pontos"], 3.0);
+        assert_eq!(fim["nota"]["parcial"], true);
+        assert_eq!(fim["nota"]["questoes_edital"], 4.0);
+        assert_eq!(fim["nota"]["motivos"].as_array().unwrap().len(), 0);
+        assert_eq!(fim["nota"]["blocos"].as_array().unwrap().len(), 0);
+        assert_eq!(b.sessoes_recentes(u, 5).unwrap()[0]["nota"]["parcial"], true);
+        let provas = b.listar_provas(Some("tc"), Some(u)).unwrap();
+        let p = provas.iter().find(|p| p["id"] == "tc-treino-aula").unwrap();
+        assert_eq!(p["feita"]["nota"]["parcial"], true);
+        // não vale como "simulado completo" para a exigência de Mestre
+        assert!(!b.ativo_em_simulado(u, "tc").unwrap());
+        // a prova inteira continua com o veredito do edital
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("tc-prova".into()), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        for it in s["itens"].as_array().unwrap() {
+            b.responder(sid, it["id"].as_str().unwrap(), Some("A"), Some(0), Some(30_000)).unwrap();
+        }
+        let fim = b.finalizar(sid, None).unwrap();
+        assert_eq!(fim["nota"]["parcial"], false);
+        assert_eq!(fim["nota"]["aprovado"], false);
+        assert!(!fim["nota"]["motivos"].as_array().unwrap().is_empty());
+        assert!(b.ativo_em_simulado(u, "tc").unwrap());
+    }
+
+    #[test]
     fn repetida_nao_conta_no_rating() {
         let mut b = banco_com_concurso();
         let u = b.criar_usuario("A", None).unwrap();
@@ -108,6 +224,22 @@ mod testes {
         let fb2 = b.responder(tid, &q, Some("A"), Some(0), None).unwrap();
         assert_eq!(fb2["contou_no_rating"], false);
         assert_eq!(fb2["correta"], "C");
+    }
+
+    #[test]
+    fn sessao_de_aula_so_leva_as_questoes_pedidas() {
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("A", None).unwrap();
+        // na ordem da aula; ids que não estão no banco e repetições ficam de fora
+        let s = b
+            .iniciar_sessao(u, &OpcoesSessao { modo: "aula".into(), ids: Some(vec!["tc-q05".into(), "nao-existe".into(), "tc-q02".into(), "tc-q05".into()]), ..Default::default() })
+            .unwrap();
+        assert_eq!(s["modo"], "aula");
+        assert_eq!(s["ranqueada"], false);
+        let ids: Vec<&str> = s["itens"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, vec!["tc-q05", "tc-q02"]);
+        // lista sem nenhuma questão válida não abre sessão
+        assert!(b.iniciar_sessao(u, &OpcoesSessao { modo: "aula".into(), ids: Some(vec!["nao-existe".into()]), ..Default::default() }).is_err());
     }
 
     #[test]

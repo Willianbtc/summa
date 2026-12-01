@@ -312,6 +312,13 @@ const MIGRACOES: &[&str] = &[
         SELECT usuario, questao FROM respostas_vistas
         UNION SELECT usuario, questao FROM vistas_guardadas;
     "#,
+    // v7 — questão de TREINO de aula fora do rating (D-042). `aulas.criada` = o instante mais
+    // antigo em que a aula esteve na pasta (criação do arquivo, data de modificação ou a data
+    // `criada` do bloco, a menor). Resposta a uma questão de treino dada depois disso não conta
+    // no rating: a aula com o método e a correção já estava ao alcance do atleta.
+    r#"
+    ALTER TABLE aulas ADD COLUMN criada INTEGER;
+    "#,
 ];
 
 /// Versão do esquema que este programa conhece.

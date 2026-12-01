@@ -6,7 +6,7 @@
 import { api, h, num, sinal, dataHora, confirmarOpcao, erro, toast, limpar } from "../lib/base.js";
 import { S, ir, atualizarTopo } from "../app.js";
 
-const MODO = { simulado: "Simulado", "sob-medida": "Sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno" };
+const MODO = { simulado: "Simulado", "sob-medida": "Sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Aula" };
 const NAO_LI = "Não li as questões que marquei nesta partida: devolver todas (voltam a ser inéditas e o gabarito delas some)";
 
 /** Pergunta e descarta uma partida. Devolve true se descartou. */
@@ -89,7 +89,7 @@ export async function render(el) {
               s.devolvidas ? h("span.chip", { style: { marginLeft: "6px" }, title: "Questões que você disse não ter lido: fora das contas e inéditas de novo" }, s.devolvidas === 1 ? "1 devolvida" : `${s.devolvidas} devolvidas`) : null),
             h("td.num", `${s.respondidas}/${s.itens}`),
             h("td.num", s.respondidas ? `${s.acertos} (${Math.round((100 * s.acertos) / Math.max(1, s.respondidas))}%)` : "—"),
-            h("td.num", s.nota ? h("span", { style: { color: s.nota.aprovado ? "var(--certo)" : "var(--errado)" } }, `${num(s.nota.pontos, 1)}/${num(s.nota.max)}`) : "—"),
+            h("td.num", s.nota ? h("span", { style: { color: s.nota.parcial ? "var(--texto)" : s.nota.aprovado ? "var(--certo)" : "var(--errado)" } }, `${num(s.nota.pontos, 1)}/${num(s.nota.max)}`) : "—"),
             h("td.num", s.rating_depois != null ? num(s.rating_depois) : "—", d != null ? h("span.delta.num." + (d >= 0 ? "pos" : "neg"), { style: { marginLeft: "6px", fontSize: "12.5px" } }, sinal(d)) : null),
             h("td.num", s.desempenho != null ? num(s.desempenho) : "—"),
             h("td", { style: { textAlign: "right", whiteSpace: "nowrap" } }, s.estado === "aberta" && !fora ? h("span.mudo", { style: { marginRight: "8px" } }, "continuar →") : null, acao));

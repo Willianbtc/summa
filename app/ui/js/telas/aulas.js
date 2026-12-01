@@ -1,7 +1,7 @@
 // AULAS — biblioteca das aulas que a IA cria em `aulas/` (HTML com animações e simulações),
 // ligadas a questões, assuntos (taxonomia) e concursos pelo bloco de metadados summa-aula.
 import { api, h, icone, data, dataHora, copiar, limpar, erro } from "../lib/base.js";
-import { abrirAula, continuarAula, chipEstado } from "../lib/aulas.js";
+import { abrirAula, continuarAula, chipEstado, botaoResolverAula } from "../lib/aulas.js";
 import { botaoTrocarIa } from "../lib/ia.js";
 import { S } from "../app.js";
 
@@ -79,12 +79,19 @@ export async function render(el, params = {}) {
         h("div", { style: { fontWeight: 600 } }, a.titulo),
         a.resumo ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "2px" } }, a.resumo) : null,
         a.continuacao && a.estado !== "concluida" ? h("div.mudo", { style: { fontSize: "12px", marginTop: "2px" } }, "Falta: " + a.continuacao) : null,
+        // D-042: o treino da aula não mexe no rating; o progresso dele aparece aqui
+        a.treino ? h("div", { style: { fontSize: "12.5px", marginTop: "4px" },
+          title: "Treino da aula: não conta no rating, porque o método foi ensinado logo antes. O rating sobe quando você acerta, dias depois, questões novas do mesmo assunto." },
+          h("b", "Treino: "), `${a.treino.respondidas} de ${a.treino.total} respondidas, ${a.treino.certas} ${a.treino.certas === 1 ? "certa" : "certas"}`,
+          h("span.mudo", " · fora do rating")) : null,
         h("div.linha", { style: { flexWrap: "wrap", gap: "6px", marginTop: "6px" } },
           a.concursos.map((c) => h("span.chip.ouro", nomesConc.get(c.id) || c.id)),
           a.taxons.map((t) => h("span.chip", { title: (t.caminho || []).join(" › ") || t.id }, t.caminho?.length ? t.caminho.slice(-1)[0] : t.id)),
           a.questoes.map((q) => h("span.chip" + (q.existe ? "" : ".errado"),
             { title: !q.existe ? "Questão não está no banco" : q.respondida === false ? "Você ainda não respondeu: a aula revela o gabarito" : (q.assunto_nome || q.id) },
-            q.id, q.respondida === false ? " · não respondida" : "")))),
+            q.id, q.respondida === false ? " · não respondida" : ""))),
+        // o que falta desta aula, a um clique (some quando não falta nada)
+        h("div", { style: { marginTop: "8px" } }, botaoResolverAula(a) || (a.questoes?.length ? h("span.mudo", { style: { fontSize: "12.5px" } }, "Todas as questões desta aula já foram respondidas.") : null))),
       h("td", chipEstado(a)),
       h("td.num.mudo", { title: "Arquivo modificado em " + dataHora(a.modificado) }, dia),
       h("td", { style: { textAlign: "right", whiteSpace: "nowrap" } },

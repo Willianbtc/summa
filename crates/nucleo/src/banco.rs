@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use summa_motor::medida::{b_do_rotulo, param};
+use summa_motor::regras;
 use summa_motor::spec::{chance_acaso, Chave};
 use summa_motor::{Concurso, Spec};
 
@@ -115,9 +116,10 @@ impl Banco {
         let antes = esquema::versao_do_banco(&c)?;
         esquema::migrar(&c)?;
         let mut b = Banco { c, pasta: pasta.to_path_buf(), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None), plantada };
-        if antes > 0 && antes < 6 {
-            // v5 (D-028) e v6 (D-034) mudaram o que torna uma questão "já vista": refaz as marcas
-            // de 1ª resposta e grava um ponto novo no gráfico do rating com o valor certo.
+        if antes > 0 && antes < 7 {
+            // v5 (D-028) e v6 (D-034) mudaram o que torna uma questão "já vista", e v7 (D-042) tirou
+            // do rating o treino de aula: refaz as marcas de 1ª resposta e "conta no rating" e
+            // grava um ponto novo no gráfico do rating com o valor certo.
             b.refazer_marcas_de_todos()?;
         }
         Ok(b)
@@ -281,6 +283,28 @@ impl Banco {
         Ok(())
     }
 
+    /// Nota guardada de uma partida, pronta para a tela (D-042). Ganha `parcial` e
+    /// `questoes_edital`: prova com menos de 80% das questões do edital (treino de aula, mini
+    /// simulado) não tem veredito do edital, então sai sem "habilitado/eliminado", sem motivos e
+    /// sem mínimos por bloco. Calculado na leitura: vale também para as notas já guardadas.
+    pub fn nota_lida(&self, concurso: Option<&str>, nota: Option<String>) -> Option<Value> {
+        let mut v = serde_json::from_str::<Value>(&nota?).ok()?;
+        let cc = concurso.and_then(|c| self.concurso(c).ok());
+        if let (Some(cc), Some(o)) = (cc, v.as_object_mut()) {
+            let n: u64 = o.get("por_disc").and_then(|p| p.as_object()).map_or(0, |p| p.values().filter_map(|x| x["n"].as_u64()).sum());
+            let parcial = !regras::prova_completa(&cc, n as u32);
+            o.insert("parcial".into(), json!(parcial));
+            o.insert("questoes_edital".into(), json!(regras::questoes_do_edital(&cc)));
+            if parcial {
+                o.insert("aprovado".into(), json!(false));
+                o.insert("pendente".into(), json!(false));
+                o.insert("motivos".into(), json!([]));
+                o.insert("blocos".into(), json!([]));
+            }
+        }
+        Some(v)
+    }
+
     /// Concurso indexado + mapa para o modelo de conhecimento + dificuldade do banco.
     pub fn concurso(&self, id: &str) -> Result<Arc<Concurso>> {
         if let Some(c) = self.cache_concursos.borrow().get(id) {
@@ -326,7 +350,7 @@ impl Banco {
             return Ok(i.clone());
         }
         let mut st = self.c.prepare(
-            "SELECT id, concurso, disciplina, assunto, taxon, tipo, alternativas, dificuldade, b0, b, b_n, anulada, correta, suspensa FROM questoes",
+            "SELECT id, concurso, disciplina, assunto, taxon, tipo, alternativas, dificuldade, b0, b, b_n, anulada, correta, suspensa, origem FROM questoes",
         )?;
         let mut mapa = HashMap::new();
         let rows = st.query_map([], |r| {
@@ -337,10 +361,12 @@ impl Banco {
             let b0: Option<f64> = r.get(8)?;
             let b: Option<f64> = r.get(9)?;
             let bn: i64 = r.get(10)?;
+            // D-042: sem dificuldade medida, a de questão de IA é mais incerta (o nível é o que a IA disse)
+            let vb0 = if r.get::<_, Option<String>>(14)?.as_deref() == Some("ia") { param::VB_IA } else { param::VB };
             let (bb, vb) = match (b, b0) {
                 (Some(b), _) if bn >= 5 => (b, (param::VB / (1.0 + bn as f64 / 10.0)).max(0.04)),
-                (_, Some(b0)) => (b0, param::VB),
-                _ => (b_do_rotulo(dif.as_deref().unwrap_or("media")), param::VB),
+                (_, Some(b0)) => (b0, vb0),
+                _ => (b_do_rotulo(dif.as_deref().unwrap_or("media")), vb0),
             };
             Ok(ItemInfo {
                 id: r.get(0)?,
@@ -636,7 +662,8 @@ impl Banco {
                     )
                     .optional()?;
                 if let Some((sid, nota)) = feita {
-                    p["feita"] = json!({"sessao": sid, "nota": nota.and_then(|n| serde_json::from_str::<Value>(&n).ok()).map(|n| json!({"pontos": n["pontos"], "max": n["max"], "aprovado": n["aprovado"]}))});
+                    let nota = self.nota_lida(p["concurso"].as_str(), nota);
+                    p["feita"] = json!({"sessao": sid, "nota": nota.map(|n| json!({"pontos": n["pontos"], "max": n["max"], "aprovado": n["aprovado"], "parcial": n["parcial"]}))});
                 }
             }
             out.push(p);

@@ -53,6 +53,9 @@ pub mod param {
     pub const W_BRANCO: f64 = 0.7;
     /// Incerteza da dificuldade de item não calibrado.
     pub const VB: f64 = 0.35;
+    /// Incerteza da dificuldade de questão de IA não calibrada (D-042): o nível é o que a
+    /// própria IA disse, e ela pode errar um nível inteiro (1 logit, de "média" a "difícil").
+    pub const VB_IA: f64 = 1.0;
     /// DETECTOR DE MUDANÇA DE NÍVEL (D-027). Média móvel exponencial da surpresa padronizada
     /// (y − p)/√(p(1−p)) das respostas inéditas: memória de ~12 respostas.
     pub const ALFA_SURPRESA: f64 = 0.08;

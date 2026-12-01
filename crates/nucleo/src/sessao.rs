@@ -34,6 +34,8 @@ pub struct OpcoesSessao {
     pub filtro: Option<Filtro>,
     pub caderno: Option<i64>,
     pub duracao_min: Option<f64>,
+    /// modo "aula": as questões que a aula pede, na ordem dela (D-041)
+    pub ids: Option<Vec<String>>,
 }
 
 const MODOS_PROVA: [&str; 2] = ["simulado", "sob-medida"];
@@ -43,6 +45,11 @@ fn feedback_imediato(modo: &str) -> bool {
 }
 
 impl Banco {
+    /// Questão de treino de aula respondida em `t` depois de a aula estar na pasta? (D-042)
+    fn de_aula(&self, questao: &str, t: i64) -> Result<bool> {
+        Ok(self.questoes_de_aula()?.get(questao).map_or(false, |&desde| desde <= t))
+    }
+
     fn vistas(&self, usuario: i64) -> Result<HashSet<String>> {
         let mut st = self.c.prepare("SELECT DISTINCT questao FROM questoes_vistas WHERE usuario = ?1")?;
         let v = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
@@ -70,6 +77,8 @@ impl Banco {
                 let fator = o.quantidade.map(|q| q as f64 / total.max(1.0)).unwrap_or(1.0).min(1.0);
                 let mut ids = Vec::new();
                 let mut usados = HashSet::new();
+                // treino de aula não entra na prova sob medida (não contaria no rating, D-042)
+                let de_aula = self.questoes_de_aula()?;
                 for x in &cc.comp {
                     let n = ((x.n as f64) * fator).round().max(1.0) as usize;
                     for _ in 0..n {
@@ -89,6 +98,7 @@ impl Banco {
                             it.concurso.as_deref() == Some(cid.as_str())
                                 && !it.anulada
                                 && !usados.contains(&it.id)
+                                && !de_aula.contains_key(&it.id)
                                 && (it.tipo == "me" || it.tipo == "ce")
                         }, |it| {
                             let mut s = 0.0;
@@ -148,6 +158,15 @@ impl Banco {
                 let n = ids.len();
                 (self.ordenar_por_valor(usuario, concurso.as_deref(), ids, n, &mut rng)?, false, None, None)
             }
+            // D-041: as questões de uma aula, na ordem da aula, só as que existem no banco e sem repetição.
+            // Não conta no rating (não ranqueada), como o caderno; o feedback é imediato.
+            "aula" => {
+                let mut vistas_aula = HashSet::new();
+                let ids: Vec<String> = o.ids.clone().unwrap_or_default().into_iter()
+                    .filter(|q| itens.contains_key(q) && vistas_aula.insert(q.clone()))
+                    .collect();
+                (ids, false, None, None)
+            }
             outro => bail!("modo '{outro}' desconhecido"),
         };
         if ids.is_empty() {
@@ -172,6 +191,10 @@ impl Banco {
         let vistas = self.vistas(usuario)?;
         let resps = self.respostas_usuario(usuario)?;
         let mr = modelo_ranqueado(&resps, &itens, None);
+        // D-042: a avulsa é ranqueada; treino de aula não conta, então não é sorteado
+        let mut excluir = excluir.clone();
+        excluir.extend(self.questoes_de_aula()?.into_keys());
+        let excluir = &excluir;
         let t = agora();
         let mut rng = Rng::new(t as u64 ^ 0xA5A5);
         let mut probs: Vec<(String, f64)> = Vec::new();
@@ -381,13 +404,15 @@ impl Banco {
                     Ok(json!({"id": r.get::<_, i64>(0)?, "usuario": r.get::<_, i64>(1)?, "modo": r.get::<_, String>(2)?,
                         "concurso": r.get::<_, Option<String>>(3)?, "prova": r.get::<_, Option<String>>(4)?, "ranqueada": r.get::<_, i64>(5)? != 0,
                         "inicio": r.get::<_, i64>(6)?, "fim": r.get::<_, Option<i64>>(7)?, "duracao_min": r.get::<_, Option<f64>>(8)?,
-                        "estado": r.get::<_, String>(9)?, "nota": r.get::<_, Option<String>>(10)?.and_then(|n| serde_json::from_str::<Value>(&n).ok()),
+                        "estado": r.get::<_, String>(9)?, "nota": r.get::<_, Option<String>>(10)?,
                         "rating_antes": r.get::<_, Option<f64>>(11)?, "rating_depois": r.get::<_, Option<f64>>(12)?, "desempenho": r.get::<_, Option<f64>>(13)?,
                         "redacao_nota": r.get::<_, Option<f64>>(14)?, "descartada": r.get::<_, Option<i64>>(15)?}))
                 },
             )
             .optional()?
             .ok_or_else(|| anyhow!("sessão {sid} não existe"))?;
+        let mut s = s;
+        s["nota"] = json!(self.nota_lida(s["concurso"].as_str(), s["nota"].as_str().map(String::from)));
         let modo = s["modo"].as_str().unwrap_or("").to_string();
         let finalizada = s["estado"] == "finalizada";
         let mut st = self.c.prepare(
@@ -473,7 +498,7 @@ impl Banco {
             .c
             .query_row("SELECT COUNT(*) FROM questoes_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, questao], |r| r.get::<_, i64>(0))?
             == 0;
-        let conta = ranqueada && primeira && !it.anulada && (it.tipo == "me" || it.tipo == "ce");
+        let conta = ranqueada && primeira && !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !self.de_aula(questao, agora())?;
         // rating antes (só na avulsa: o "+12" na hora, como nos problemas do chess.com)
         let rating_antes = if modo == "avulsa" && conta { concurso.as_deref().and_then(|c| self.rating(usuario, c, None).ok()) } else { None };
         let previsto = {
@@ -551,11 +576,13 @@ impl Banco {
                 // última tocada) contam como "não sabia" se inéditas; as não alcançadas (depois
                 // dela) ficam só na nota da partida (visão `respostas_nao_alcancadas`, D-028).
                 let t = agora();
+                let de_aula = self.questoes_de_aula()?;
                 for (q, _, rid) in &linhas {
                     if rid.is_none() {
                         let primeira: bool = self.c.query_row("SELECT COUNT(*) FROM questoes_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, q], |r| r.get::<_, i64>(0))? == 0;
                         let ordem: i64 = self.c.query_row("SELECT ordem FROM sessao_itens WHERE sessao = ?1 AND questao = ?2", params![sid, q], |r| r.get(0))?;
-                        let conta = primeira && itens.get(q).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce"));
+                        let conta = primeira && itens.get(q).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce"))
+                            && de_aula.get(q).map_or(true, |&desde| desde > t);
                         self.c.execute(
                             "INSERT INTO respostas (usuario, sessao, questao, resposta, y, certeza, ms, t, ordem, ranqueada, primeira, modo) VALUES (?1,?2,?3,NULL,NULL,NULL,0,?4,?5,?6,?7,?8)",
                             params![usuario, sid, q, t, ordem, conta as i32, primeira as i32, modo],
@@ -669,6 +696,7 @@ impl Banco {
     /// Devolvida e não alcançada não contam em nada. Mesma regra da visão `respostas_vistas`.
     fn recalcular_questoes(&mut self, usuario: i64, questoes: &[String]) -> Result<()> {
         let itens = self.itens()?;
+        let de_aula = self.questoes_de_aula()?;
         let tx = self.c.transaction()?;
         {
             let mut st = tx.prepare(
@@ -682,6 +710,7 @@ impl Banco {
             let mut up = tx.prepare("UPDATE respostas SET primeira = ?1, ranqueada = ?2 WHERE id = ?3")?;
             for q in questoes {
                 let conta_tipo = itens.get(q).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce"));
+                let aula_desde = de_aula.get(q).copied();
                 let vista_em: Option<i64> = guardada.query_row(params![usuario, q], |r| r.get(0)).optional()?;
                 let linhas = st
                     .query_map(params![usuario, q], |r| {
@@ -712,7 +741,8 @@ impl Banco {
                         continue;
                     }
                     let primeira = !vista;
-                    let ranq = if sem_sessao { ranq_atual && primeira } else { sessao_ranq && primeira && conta_tipo };
+                    // D-042: treino de aula respondido depois de a aula estar na pasta não conta
+                    let ranq = if sem_sessao { ranq_atual && primeira } else { sessao_ranq && primeira && conta_tipo && aula_desde.map_or(true, |d| d > t) };
                     up.execute(params![primeira as i32, ranq as i32, id])?;
                     vista = true;
                 }
@@ -874,11 +904,13 @@ impl Banco {
         let v = st
             .query_map(params![usuario, limite as i64], |r| {
                 let nota: Option<String> = r.get(10)?;
+                let concurso: Option<String> = r.get(2)?;
+                let nota = self.nota_lida(concurso.as_deref(), nota);
                 Ok(json!({"id": r.get::<_, i64>(0)?, "modo": r.get::<_, String>(1)?, "concurso": r.get::<_, Option<String>>(2)?,
                     "prova": r.get::<_, Option<String>>(3)?, "inicio": r.get::<_, i64>(4)?, "fim": r.get::<_, Option<i64>>(5)?,
                     "estado": r.get::<_, String>(6)?, "rating_antes": r.get::<_, Option<f64>>(7)?, "rating_depois": r.get::<_, Option<f64>>(8)?,
                     "desempenho": r.get::<_, Option<f64>>(9)?,
-                    "nota": nota.and_then(|n| serde_json::from_str::<Value>(&n).ok()).map(|n| json!({"pontos": n["pontos"], "max": n["max"], "aprovado": n["aprovado"]})),
+                    "nota": nota.map(|n| json!({"pontos": n["pontos"], "max": n["max"], "aprovado": n["aprovado"], "parcial": n["parcial"]})),
                     "itens": r.get::<_, i64>(11)?, "acertos": r.get::<_, i64>(12)?, "respondidas": r.get::<_, i64>(13)?,
                     "descartada": r.get::<_, Option<i64>>(14)?, "devolvidas": r.get::<_, i64>(15)?}))
             })?

@@ -184,7 +184,7 @@ impl Banco {
                         s.push_str("A aula contém o gabarito: não a mostre nem a cite antes de eu responder.\n");
                     }
                 }
-                s.push_str("As questões inéditas, depois de resolvidas do zero e verificadas numa segunda passagem, vão também como pacote em `entrada/` (origem \"ia\"), para minhas respostas contarem no Summa.\n");
+                s.push_str("As questões inéditas, depois de resolvidas do zero e verificadas numa segunda passagem, vão também como pacote em `entrada/` (origem \"ia\", sem `prova`), com os ids em `pratica` no bloco da aula. Eu as resolvo pelo botão \"Resolver N questões desta aula\"; o treino da aula não conta no rating.\n");
             }
         }
         if !respondeu {

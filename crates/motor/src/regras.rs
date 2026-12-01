@@ -192,6 +192,22 @@ pub fn pontuar(cc: &Concurso, itens: &[ItemCorrigido]) -> Nota {
     avaliar_regras(cc, por_disc)
 }
 
+/// D-042: só uma prova com pelo menos esta fração das questões do edital recebe o veredito do
+/// edital (habilitado/eliminado) e vale como "simulado completo". Treino de aula e mini simulado
+/// de 3 questões não são prova: os mínimos por bloco foram feitos para a prova inteira.
+pub const FRACAO_PROVA_COMPLETA: f64 = 0.8;
+
+/// Questões objetivas previstas no edital (soma das disciplinas).
+pub fn questoes_do_edital(cc: &Concurso) -> f64 {
+    cc.spec.disciplinas.iter().map(|d| d.questoes.max(0.0)).sum()
+}
+
+/// A prova corrigida com `n` questões tem tamanho de prova do edital?
+pub fn prova_completa(cc: &Concurso, n: u32) -> bool {
+    let total = questoes_do_edital(cc);
+    total <= 0.0 || n as f64 + 1e-9 >= FRACAO_PROVA_COMPLETA * total
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -245,5 +261,16 @@ mod testes {
         let cc = cesgranrio();
         let n = pontuar(&cc, &[ItemCorrigido { d: "lp".into(), y: Some(0.0), anulada: true }]);
         assert_eq!(n.pontos, 1.0);
+    }
+
+    #[test]
+    fn treino_curto_nao_e_prova_do_edital() {
+        // D-042: edital de 20 questões; 3 questões é treino, 16 (80%) já é prova
+        let cc = cesgranrio();
+        assert_eq!(questoes_do_edital(&cc), 20.0);
+        assert!(!prova_completa(&cc, 3));
+        assert!(!prova_completa(&cc, 15));
+        assert!(prova_completa(&cc, 16));
+        assert!(prova_completa(&cc, 20));
     }
 }

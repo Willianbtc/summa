@@ -24,7 +24,7 @@ use anyhow::{anyhow, Result};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Filtros da biblioteca (todos opcionais; combinam com "e").
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -97,6 +97,13 @@ fn texto(m: &Value, k: &str) -> Option<String> {
     m[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
 
+/// "AAAA-MM-DD" → meia-noite local, em ms.
+fn meia_noite(d: &str) -> Option<i64> {
+    use chrono::{Local, TimeZone};
+    let nd = chrono::NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok()?;
+    Local.from_local_datetime(&nd.and_hms_opt(0, 0, 0)?).earliest().map(|x| x.timestamp_millis())
+}
+
 fn eh_aula(p: &std::path::Path) -> bool {
     p.extension().and_then(|x| x.to_str()).map_or(false, |x| x.eq_ignore_ascii_case("html") || x.eq_ignore_ascii_case("htm"))
 }
@@ -114,22 +121,31 @@ impl Banco {
                 }
                 let Some(nome) = p.file_name().map(|x| x.to_string_lossy().to_string()) else { continue };
                 let md = e.metadata()?;
-                let mtime = md.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0);
+                let ms = |t: std::io::Result<std::time::SystemTime>| t.ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
+                let mtime = ms(md.modified()).unwrap_or(0);
                 let tamanho = md.len() as i64;
+                // D-042: desde quando a aula está na pasta (o menor entre criação e modificação)
+                let no_disco = ms(md.created()).map_or(mtime, |c| c.min(mtime));
                 vistos.insert(nome.clone());
-                let atual: Option<(i64, i64)> =
-                    self.c.query_row("SELECT mtime, tamanho FROM aulas WHERE arquivo = ?1", [&nome], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
-                if atual == Some((mtime, tamanho)) {
+                let atual: Option<(i64, i64, Option<i64>)> = self
+                    .c
+                    .query_row("SELECT mtime, tamanho, criada FROM aulas WHERE arquivo = ?1", [&nome], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .optional()?;
+                let criada_antes = atual.and_then(|a| a.2);
+                if atual.map_or(false, |a| (a.0, a.1) == (mtime, tamanho)) && criada_antes.is_some() {
                     continue;
                 }
                 let html = String::from_utf8_lossy(&std::fs::read(&p)?).to_string();
                 let (meta, erro) = match ler_metadados(&html) {
-                    Ok(m) => (m.map(|v| v.to_string()), None),
+                    Ok(m) => (m, None),
                     Err(e) => (None, Some(e)),
                 };
+                // a data `criada` do bloco (meia-noite local) também vale: a aula pode ter sido copiada depois
+                let do_bloco = meta.as_ref().and_then(|m| texto(m, "criada")).and_then(|d| meia_noite(&d));
+                let criada = [Some(no_disco), criada_antes, do_bloco].into_iter().flatten().min();
                 self.c.execute(
-                    "INSERT OR REPLACE INTO aulas (arquivo, mtime, tamanho, titulo, meta, erro, indexado) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                    params![nome, mtime, tamanho, ler_titulo(&html), meta, erro, agora()],
+                    "INSERT OR REPLACE INTO aulas (arquivo, mtime, tamanho, titulo, meta, erro, indexado, criada) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+                    params![nome, mtime, tamanho, ler_titulo(&html), meta.map(|v| v.to_string()), erro, agora(), criada],
                 )?;
             }
         }
@@ -139,6 +155,46 @@ impl Banco {
             self.c.execute("DELETE FROM aulas WHERE arquivo = ?1", [a])?;
         }
         Ok(())
+    }
+
+    /// QUESTÕES DE TREINO DE AULA (D-042) → instante em que a primeira aula que as lista apareceu
+    /// na pasta. São as do campo `pratica` do bloco; aula sem esse campo (as antigas): as questões
+    /// de origem `ia` do campo `questoes` (a questão que a aula explica costuma ser oficial; o
+    /// treino é sempre de IA). Resposta dada depois desse instante não conta no rating, e a avulsa
+    /// e o sob medida não escolhem essas questões.
+    pub fn questoes_de_aula(&self) -> Result<HashMap<String, i64>> {
+        self.reindexar_aulas()?;
+        let linhas: Vec<(Option<String>, Option<i64>, i64)> = self
+            .c
+            .prepare("SELECT meta, criada, mtime FROM aulas WHERE meta IS NOT NULL")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out: HashMap<String, i64> = HashMap::new();
+        for (meta, criada, mtime) in linhas {
+            let Some(m) = meta.and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { continue };
+            let desde = criada.unwrap_or(mtime);
+            for q in self.pratica_da_aula(&m)? {
+                let e = out.entry(q).or_insert(desde);
+                *e = (*e).min(desde);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Ids das questões de treino de uma aula (ver `questoes_de_aula`).
+    fn pratica_da_aula(&self, m: &Value) -> Result<Vec<String>> {
+        let pratica = lista(m, "pratica", "pratica");
+        if !pratica.is_empty() {
+            return Ok(pratica);
+        }
+        let mut out = Vec::new();
+        for q in lista(m, "questoes", "questao") {
+            let origem: Option<String> = self.c.query_row("SELECT origem FROM questoes WHERE id = ?1", [&q], |r| r.get(0)).optional()?.flatten();
+            if origem.as_deref() == Some("ia") {
+                out.push(q);
+            }
+        }
+        Ok(out)
     }
 
     /// Biblioteca de aulas, filtrada, mais recentes primeiro.
@@ -215,6 +271,25 @@ impl Banco {
             })
             .collect();
         let nao_respondidas: Vec<&String> = qids.iter().zip(&questoes).filter(|(_, q)| q["respondida"] == false).map(|(id, _)| id).collect();
+        // D-042: o treino da aula não mexe no rating; o progresso aparece aqui
+        let pratica = if m.is_object() { self.pratica_da_aula(&m)? } else { vec![] };
+        let treino = match usuario {
+            Some(u) if !pratica.is_empty() => {
+                let (mut respondidas, mut certas) = (0, 0);
+                for q in &pratica {
+                    let y: Option<Option<f64>> = self
+                        .c
+                        .query_row("SELECT y FROM respostas_validas WHERE usuario = ?1 AND questao = ?2 AND resposta IS NOT NULL ORDER BY t, id LIMIT 1", params![u, q], |r| r.get(0))
+                        .optional()?;
+                    if let Some(y) = y {
+                        respondidas += 1;
+                        certas += y.map_or(0, |v| (v >= 0.5) as i32);
+                    }
+                }
+                json!({"total": pratica.len(), "respondidas": respondidas, "certas": certas})
+            }
+            _ => Value::Null,
+        };
         let titulo = texto(&m, "titulo").or(titulo_html).unwrap_or_else(|| arquivo.trim_end_matches(".html").trim_end_matches(".htm").to_string());
         Ok(json!({
             "arquivo": arquivo,
@@ -234,6 +309,8 @@ impl Banco {
             "erro": erro,
             "vinculada": !qids.is_empty() || !taxons.is_empty() || !concursos.is_empty(),
             "nao_respondidas": nao_respondidas,
+            "pratica": pratica,
+            "treino": treino,
         }))
     }
 }

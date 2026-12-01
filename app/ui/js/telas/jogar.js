@@ -40,7 +40,7 @@ export async function render(el, params = {}) {
           h("td", h("div", { style: { fontWeight: 600 } }, p.titulo), p.descricao ? h("div.mudo", { style: { fontSize: "12px" } }, p.descricao) : null),
           h("td.num", num(p.questoes)),
           h("td.num", p.duracao_min ? Math.floor(p.duracao_min / 60) + "h" + String(Math.round(p.duracao_min % 60)).padStart(2, "0") : "—"),
-          h("td.num", p.feita?.nota ? h("span", { style: { color: p.feita.nota.aprovado ? "var(--certo)" : "var(--errado)" } }, `${num(p.feita.nota.pontos, 1)} / ${num(p.feita.nota.max)}`) : h("span.mudo", "—")),
+          h("td.num", p.feita?.nota ? h("span", { style: { color: p.feita.nota.parcial ? "var(--texto)" : p.feita.nota.aprovado ? "var(--certo)" : "var(--errado)" } }, `${num(p.feita.nota.pontos, 1)} / ${num(p.feita.nota.max)}`) : h("span.mudo", "—")),
           h("td", { style: { textAlign: "right" } },
             p.feita ? h("button.btn.peq.fantasma", { on: { click: () => ir("resultado", { sessao: p.feita.sessao }) } }, "Ver correção") : null,
             h("button.btn.peq" + (p.feita ? "" : ".prim"), { on: { click: () => iniciarSessao({ modo: "simulado", prova: p.id, concurso: c }) } }, p.feita ? "Refazer" : "Iniciar"))))) : h("div.vazio", "Nenhum simulado fixo. Use \"Sob medida\" ou peça à sua IA um simulado inédito."),

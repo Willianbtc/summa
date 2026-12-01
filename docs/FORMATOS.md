@@ -155,6 +155,7 @@ ligar a aula a questões, assuntos e concursos, ela traz no `<head>` **um** bloc
 | `taxons` | nós da taxonomia (`summa taxonomia`); úteis em aula de assunto, sem questão |
 | `concurso` | id do concurso (ou `concursos`: lista) |
 | `estado` | `concluida` · `em-andamento` |
+| `pratica` | ids das questões inéditas de **treino** da aula (também em `questoes`). Não contam no rating quando respondidas depois de a aula estar na pasta, e a ranqueada não as sorteia (D-042). Sem este campo, o Summa trata como treino as de origem `ia` listadas em `questoes` |
 | `continuacao` | o que ainda falta; o botão "Continuar com a IA" manda a IA seguir daqui |
 | `criada`, `atualizada` | `AAAA-MM-DD` |
 

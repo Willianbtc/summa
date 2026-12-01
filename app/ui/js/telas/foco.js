@@ -68,28 +68,43 @@ export async function render(el) {
   }
 
   function respiracao() {
-    let tipo = "suspiro", rodando = false, inicio = 0, timer;
+    let tipo = "suspiro", rodando = false, inicio = 0, timer, relogio;
     const bolha = h("div.bolha", h("div", { style: { textAlign: "center" } }, h("div.kpi.p"), h("div.mudo.num")));
     const desc = h("p.mudo", { style: { maxWidth: "560px", textAlign: "center" } });
     const tipos = h("div.linha", { style: { justifyContent: "center" } });
-    const btn = h("button.btn.prim.grande", { on: { click: () => { rodando = !rodando; btn.textContent = rodando ? "Parar" : "Começar"; if (rodando) { inicio = Date.now(); passo(0); } else { clearTimeout(timer); bolha.style.transform = "scale(.6)"; api("registrar_foco", { usuario: S.usuario.id, tipo: "respiracao", minutos: (Date.now() - inicio) / 60000 }).catch(() => {}); } } } }, "Começar");
+    const btn = h("button.btn.prim.grande", { on: { click: () => {
+      rodando = !rodando; btn.textContent = rodando ? "Parar" : "Começar";
+      if (rodando) {
+        inicio = Date.now(); mostrarTempo(); passo(0);
+        relogio = setInterval(() => { if (!document.body.contains(bolha)) return clearInterval(relogio); mostrarTempo(); }, 250);
+      } else {
+        desligarTimers(); mostrarTempo(); // congela no tempo final
+        bolha.style.transform = "scale(.6)";
+        api("registrar_foco", { usuario: S.usuario.id, tipo: "respiracao", minutos: (Date.now() - inicio) / 60000 }).catch(() => {});
+      }
+    } } }, "Começar");
     function montar() {
       limpar(tipos, Object.entries(RESPIRACOES).map(([k, v]) => h("button.btn.peq" + (k === tipo ? ".prim" : ""), { on: { click: () => { tipo = k; montar(); } } }, v.nome)));
       desc.textContent = RESPIRACOES[tipo].desc;
     }
+    // O relógio tem contador próprio (a cada 250 ms), separado das fases: anda segundo a segundo,
+    // não só quando a bolha troca de fase.
+    function mostrarTempo() {
+      bolha.querySelector(".mudo").textContent = duracao(Date.now() - inicio);
+    }
+    function desligarTimers() { clearTimeout(timer); clearInterval(relogio); }
     function passo(i) {
       if (!rodando || !document.body.contains(bolha)) return;
       const fases = RESPIRACOES[tipo].fases, [nome, seg, esc] = fases[i % fases.length];
       bolha.style.transitionDuration = seg + "s";
       bolha.style.transform = `scale(${esc})`;
       bolha.querySelector(".kpi").textContent = nome;
-      bolha.querySelector(".mudo").textContent = duracao(Date.now() - inicio);
       timer = setTimeout(() => passo(i + 1), seg * 1000);
     }
     bolha.style.transform = "scale(.6)";
     montar();
     limpar(palco, h("div.col", { style: { alignItems: "center", gap: "22px" } }, tipos, bolha, btn, desc));
-    return () => { rodando = false; clearTimeout(timer); };
+    return () => { rodando = false; desligarTimers(); };
   }
 
   function meditacao() {

@@ -164,14 +164,14 @@ impl Banco {
     }
 
     /// Fez simulado completo deste concurso nos últimos 21 dias? (exigência de Mestre ou acima)
+    /// Completo = com tamanho de prova do edital (D-042): treino de aula de 3 questões não vale.
     pub fn ativo_em_simulado(&self, usuario: i64, concurso: &str) -> Result<bool> {
         let desde = agora() - liga::DIAS_ATIVIDADE * DIA_MS as i64;
-        let n: i64 = self.c.query_row(
-            "SELECT COUNT(*) FROM sessoes WHERE usuario = ?1 AND concurso = ?2 AND modo IN ('simulado','sob-medida') AND estado = 'finalizada' AND descartada IS NULL AND fim >= ?3",
-            params![usuario, concurso, desde],
-            |r| r.get(0),
+        let mut st = self.c.prepare(
+            "SELECT nota FROM sessoes WHERE usuario = ?1 AND concurso = ?2 AND modo IN ('simulado','sob-medida') AND estado = 'finalizada' AND descartada IS NULL AND fim >= ?3",
         )?;
-        Ok(n > 0)
+        let notas = st.query_map(params![usuario, concurso, desde], |r| r.get::<_, Option<String>>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(notas.into_iter().any(|n| self.nota_lida(Some(concurso), n).map_or(false, |v| v["parcial"] == false)))
     }
 
     pub fn rating(&self, usuario: i64, concurso: &str, excluir_sessao: Option<i64>) -> Result<Rating> {
