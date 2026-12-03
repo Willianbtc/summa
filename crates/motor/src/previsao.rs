@@ -105,7 +105,6 @@ pub struct ResumoRedacao {
 }
 
 struct Vaga {
-    acum: Vec<(f64, usize)>,
     di: usize,
     c: f64,
     chuta_sempre: bool,
@@ -138,18 +137,22 @@ pub fn prever(m: &Modelo, cc: &Concurso, o: &OpcoesPrevisao) -> Previsao {
     let cls = &cc.spec.classificacao;
     let mb: Vec<(f64, f64)> = asss.iter().map(|a| cc.banco_de(a)).collect();
     let mut vagas = Vec::new();
+    // Composição de cada disciplina (D-047): a incidência é uma estimativa feita com poucas
+    // provas, então cada prova simulada sorteia a SUA composição de uma Dirichlet com média na
+    // incidência e concentração = provas observadas × questões. Banca pouco conhecida, previsão
+    // mais larga. Os sorteios da Dirichlet vêm de um fluxo próprio por prova (semente, índice):
+    // a quantidade de números do fluxo principal não muda e o valor do estudo continua
+    // comparando cenários com números aleatórios comuns.
+    let alfas: Vec<Vec<f64>> = comp.iter().map(|x| x.assuntos.iter().map(|(_, p)| p * x.kappa).collect()).collect();
+    let idx: Vec<Vec<usize>> = comp.iter().map(|x| x.assuntos.iter().map(|(a, _)| a_i[a.as_str()]).collect()).collect();
+    let mut acums: Vec<Vec<(f64, usize)>> = idx.iter().map(|v| Vec::with_capacity(v.len())).collect();
+    let mut sorteio_comp: Vec<f64> = Vec::new();
     for (di, x) in comp.iter().enumerate() {
-        let mut acum = Vec::new();
-        let mut s = 0.0;
-        for (a, p) in &x.assuntos {
-            s += p;
-            acum.push((s, a_i[a.as_str()]));
-        }
         let ev_chute = x.c * pt.certa + (1.0 - x.c) * pt.errada;
         let penaliza = pt.errada < 0.0;
         let chuta_sempre = !penaliza && ev_chute > pt.branco + 1e-9;
         for _ in 0..x.n {
-            vagas.push(Vaga { acum: acum.clone(), di, c: x.c, chuta_sempre, penaliza });
+            vagas.push(Vaga { di, c: x.c, chuta_sempre, penaliza });
         }
     }
     // regra de responder ou deixar em branco (só onde a errada desconta)
@@ -192,7 +195,18 @@ pub fn prever(m: &Modelo, cc: &Concurso, o: &OpcoesPrevisao) -> Previsao {
     let corte0 = cls.corte.unwrap_or(0.5);
     let prim0 = cls.primeiro.unwrap_or(0.9);
     let f_imed = cls.imediatas.unwrap_or(corte0 + 0.6 * (prim0 - corte0));
-    for _ in 0..n {
+    for k in 0..n {
+        let mut rc = Rng::new(o.semente.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (k as u64).wrapping_add(0xD1E1));
+        for (di, alfa) in alfas.iter().enumerate() {
+            rc.dirichlet(alfa, &mut sorteio_comp);
+            let ac = &mut acums[di];
+            ac.clear();
+            let mut s = 0.0;
+            for (p, &ai) in sorteio_comp.iter().zip(&idx[di]) {
+                s += p;
+                ac.push((s, ai));
+            }
+        }
         let tg = g.0 + o.ajuste_global + (g.1 + o.sd_extra * o.sd_extra).sqrt() * r.n();
         for i in 0..discs.len() {
             t_d[i] = dm[i].0 + dm[i].1.sqrt() * r.n();
@@ -205,7 +219,7 @@ pub fn prever(m: &Modelo, cc: &Concurso, o: &OpcoesPrevisao) -> Previsao {
         let (z_corte, z_prim, z_imed, z_portao, z_red, z_dia) = (r.n(), r.n(), r.n(), r.n(), r.n(), r.n());
         let mut pd: Vec<Parcial> = vec![Parcial::default(); discs.len()];
         for s in &vagas {
-            let ai = sortear(&s.acum, r.u());
+            let ai = sortear(&acums[s.di], r.u());
             let b = mb[ai].0 + mb[ai].1 * r.n() + delta;
             let sabe = r.u() < sig(tg + t_d[s.di] + t_a[ai] - b);
             let (u2, u3) = (r.u(), r.u());
@@ -366,6 +380,36 @@ mod testes {
         let exato = 50.0 * e / k as f64;
         assert!((p.esperado - exato).abs() < 0.35, "MC {} x exato {}", p.esperado, exato);
         assert!(p.p_aprov >= p.p_imed && p.p_imed >= p.p1);
+    }
+
+    /// D-047: a composição incerta (poucas provas da banca) alarga a nota provável de quem é
+    /// forte num assunto e fraco no outro; a média quase não muda. Mesma semente, mesmo resultado.
+    #[test]
+    fn incidencia_incerta_alarga_a_nota() {
+        let cc = |provas: f64| -> Concurso {
+            let s: Spec = serde_json::from_str(&format!(
+                r#"{{"id":"t","historico_provas":{provas},"classificacao":{{"corte":0.6}},
+                "disciplinas":[{{"id":"d","questoes":20,"assuntos":[{{"id":"a","questoes":10}},{{"id":"b","questoes":10}}]}}]}}"#
+            ))
+            .unwrap();
+            let mut c = Concurso::novo(s);
+            c.banco.insert("a".into(), (0.0, 0.0));
+            c.banco.insert("b".into(), (0.0, 0.0));
+            c
+        };
+        let m = Modelo::novo();
+        let mut o = OpcoesPrevisao::em(0);
+        o.n = 6000;
+        o.ajuste.insert("a".into(), 4.0);
+        o.ajuste.insert("b".into(), -4.0);
+        let (pouca, muita) = (prever(&m, &cc(1.0), &o), prever(&m, &cc(1000.0), &o));
+        let largura = |p: &Previsao| p.quantis.p90 - p.quantis.p10;
+        assert!(largura(&pouca) > largura(&muita) + 1.0, "{} × {}", largura(&pouca), largura(&muita));
+        assert!((pouca.esperado - muita.esperado).abs() < 0.4, "{} × {}", pouca.esperado, muita.esperado);
+        assert_eq!(prever(&m, &cc(1.0), &o).esperado, pouca.esperado);
+        // sem o campo: o padrão
+        assert_eq!(cc(crate::spec::HISTORICO_PROVAS_PADRAO).comp[0].kappa, Concurso::novo(serde_json::from_str(
+            r#"{"id":"t","disciplinas":[{"id":"d","questoes":20,"assuntos":[{"id":"a","questoes":10}]}]}"#).unwrap()).comp[0].kappa);
     }
 
     /// Transpetro 2026 (7.1.2 d): total alto não basta se os Específicos ficam abaixo do portão.

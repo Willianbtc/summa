@@ -129,6 +129,26 @@ Cole a resposta inteira da IA no Summa (ele acha o bloco) ou salve o JSON em
 `"max"` igual à nota máxima da banca (100 no BB e na Caixa). Toda redação corrigida entra na
 estimativa do seu nível de redação, que pesa na chance de aprovação dos concursos com redação.
 
+## 3b. Dificuldade das questões (pacote `dificuldades`, D-046)
+
+A IA classifica a dificuldade de questões que já estão no banco, pelo protocolo da habilidade
+`summa-dificuldade` (`summa prompt-dificuldade --concurso X` gera o lote):
+
+```json
+{"summa": 1, "tipo": "dificuldades", "protocolo": "ancoras-1", "autor": "claude-opus-5-5",
+ "itens": [{"questao": "tp26-prova-2023-q16", "nivel": 3, "porque": "2 passos (equação com tempo); armadilha: A esquece os 30 min"}]}
+```
+
+- `nivel`: inteiro de 1 (muito fácil, ~82% de acerto do candidato médio) a 5 (muito difícil,
+  ~38%); 3 é a questão média da banca. Vira a dificuldade da TRI: (nível − 3) × 0,6 logit.
+- `autor`: quem classificou. O mesmo autor de novo substitui; autores diferentes somam (média).
+- `protocolo`: hoje só `ancoras-1`. Régua nova terá outro nome (níveis de réguas diferentes não se misturam).
+- Ordem da dificuldade usada no cálculo: calibrada pelas respostas (quando houver 5+) > esta
+  classificação > `b0` > rótulo `dificuldade`. A classificação fica numa tabela própria
+  (sobrevive à reimportação da questão) e vai no pacote inicial do programa.
+- O Summa audita: `summa dificuldades --concurso X --usuario N` e `numeros.auditoria_dificuldade`
+  do relatório comparam o erro das previsões (Brier) com e sem a classificação.
+
 ## 4. Aula (`aulas/*.html`) com metadados
 
 Aula é um arquivo HTML único em `aulas/` (sem internet, sem bibliotecas externas). Para o Summa

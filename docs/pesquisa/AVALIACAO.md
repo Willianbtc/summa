@@ -45,6 +45,7 @@ atacadas hoje; a primeira só se resolve com dados (seção 4.1).
 ## 4. Problemas abertos, em ordem de impacto na nota
 
 ### 4.1 A dificuldade das questões é quase plana (impacto: alto · esforço: médio a alto)
+- **Situação (03/12, D-046):** caminho 2 feito: a IA classifica com a régua "ancoras-1", a classificação entra no cálculo e a auditoria pareada diz se ajuda. Primeiro lote (25 de Matemática da Transpetro) num banco de cópia: veredito "medindo" (só 4 respostas nas classificadas). Falta classificar mais e esperar 30+ respostas para o veredito.
 - **Medido:** 6.388 das 6.585 questões têm `b0`; média −0,01, desvio **0,17 logit**, 80%
   exatamente 0. Rótulos: 2.797 de 2.926 oficiais são "media"; todas as 3.103 de professor também.
 - **Consequência:** o modelo trata quase toda questão como média. "Acertar difícil vale mais"
@@ -82,6 +83,7 @@ atacadas hoje; a primeira só se resolve com dados (seção 4.1).
   falta só a seleção. Bom ganho de inéditas para o treino, custo pequeno.
 
 ### 4.4 Incidência sem incerteza (impacto: médio · esforço: médio)
+**Situação (03/12, D-047):** Dirichlet na previsão feita (κ = provas no histórico × questões da disciplina; campo `historico_provas` na spec, padrão 3). Falta o `summa incidencia` (portar o script).
 Detalhado em [`INCIDENCIA.md`](INCIDENCIA.md) §4b: sortear a composição de uma Dirichlet
 (concentração = tamanho da amostra) em cada prova simulada. A chance de aprovação fica mais
 larga quando a banca é pouco conhecida. Falta também portar o script de incidência para
@@ -147,8 +149,8 @@ mínimos e eliminatórias de cada concurso. Lacunas medidas no código e nas spe
 | ~~2~~ | ~~Ritmo do simulado: orçamento e alerta (4.6)~~ | feito (D-045, 0.6.0) | falta: ritmo no modelo de conhecimento (acerto lento ≠ acerto rápido) |
 | ~~3~~ | ~~Limiar ótimo no certo/errado (4.5)~~ | feito (D-032) | falta medir com as respostas reais do INSS |
 | ~~4~~ | ~~Revisão com questão irmã (4.2)~~ | feito (D-044, 0.6.0) | falta medir: acerto na irmã × acerto na original |
-| 5 | Dificuldade pela IA com protocolo, experimento num assunto (4.1, caminho 2) | médio | destrava a TRI enquanto não há dados populacionais |
-| 6 | Dirichlet na incidência + `summa incidencia` (4.4) | médio | previsão honesta onde a banca é pouco conhecida |
+| ~~5~~ | ~~Dificuldade pela IA com protocolo, experimento num assunto (4.1, caminho 2)~~ | feito (D-046) | falta o veredito da auditoria: 30+ respostas a questões classificadas |
+| 6 | ~~Dirichlet na incidência~~ (feito, D-047) + `summa incidencia` (4.4) | baixo | falta portar o script de incidência para a linha de comando |
 | 7 | Pontos por hora (4.7) | médio | plano que respeita o tempo do atleta |
 | 8 | Calibração populacional pelo site (4.1, caminho 3) | alto | o salto de qualidade da medida |
 | ~~1b~~ | ~~Redação no Monte Carlo e certo/errado como estratégia (4.9)~~ | feito (D-032, D-033) | specs conferidas nos editais; 2 de 4 tinham erro de regra |

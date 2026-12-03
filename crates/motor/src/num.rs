@@ -90,6 +90,52 @@ impl Rng {
         self.guardado = Some(r * ang.sin());
         r * ang.cos()
     }
+
+    /// Gama(k, 1) por Marsaglia & Tsang (2000); k < 1 pelo truque Gama(k+1)·U^(1/k).
+    /// Número de sorteios variável (rejeição): use num fluxo próprio quando a conta depende
+    /// de números aleatórios comuns.
+    pub fn gama(&mut self, k: f64) -> f64 {
+        if !(k > 0.0) {
+            return 0.0;
+        }
+        if k < 1.0 {
+            let mut u = self.u();
+            while u <= 1e-300 {
+                u = self.u();
+            }
+            return self.gama(k + 1.0) * u.powf(1.0 / k);
+        }
+        let d = k - 1.0 / 3.0;
+        let c = 1.0 / (9.0 * d).sqrt();
+        loop {
+            let (mut x, mut v);
+            loop {
+                x = self.n();
+                v = 1.0 + c * x;
+                if v > 0.0 {
+                    break;
+                }
+            }
+            v = v * v * v;
+            let u = self.u();
+            if u < 1.0 - 0.0331 * x * x * x * x || u.ln() < 0.5 * x * x + d * (1.0 - v + v.ln()) {
+                return d * v;
+            }
+        }
+    }
+
+    /// Sorteio de uma Dirichlet(α) em `saida` (soma 1).
+    pub fn dirichlet(&mut self, alfa: &[f64], saida: &mut Vec<f64>) {
+        saida.clear();
+        saida.extend(alfa.iter().map(|&a| self.gama(a)));
+        let s: f64 = saida.iter().sum();
+        if s > 0.0 {
+            saida.iter_mut().for_each(|x| *x /= s);
+        } else {
+            let n = alfa.len().max(1) as f64;
+            saida.iter_mut().for_each(|x| *x = 1.0 / n);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -110,6 +156,41 @@ mod testes {
         let v = s2 / n as f64 - m * m;
         assert!(m.abs() < 0.01, "média {m}");
         assert!((v - 1.0).abs() < 0.02, "variância {v}");
+    }
+
+    #[test]
+    fn gama_e_dirichlet_tem_a_media_e_a_variancia_certas() {
+        let mut r = Rng::new(3);
+        for k in [0.3, 1.0, 4.5] {
+            let n = 100_000;
+            let (mut s, mut s2) = (0.0, 0.0);
+            for _ in 0..n {
+                let x = r.gama(k);
+                s += x;
+                s2 += x * x;
+            }
+            let m = s / n as f64;
+            let v = s2 / n as f64 - m * m;
+            assert!((m - k).abs() < 0.03 * k.max(1.0), "k {k}: média {m}");
+            assert!((v - k).abs() < 0.06 * k.max(1.0), "k {k}: variância {v}");
+        }
+        // Dirichlet(κ·p): média p, variância p(1−p)/(κ+1)
+        let p = [0.5, 0.3, 0.2];
+        let kappa = 20.0;
+        let alfa: Vec<f64> = p.iter().map(|x| x * kappa).collect();
+        let mut out = Vec::new();
+        let (mut s, mut s2) = (0.0, 0.0);
+        let n = 50_000;
+        for _ in 0..n {
+            r.dirichlet(&alfa, &mut out);
+            assert!((out.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+            s += out[1];
+            s2 += out[1] * out[1];
+        }
+        let m = s / n as f64;
+        let v = s2 / n as f64 - m * m;
+        assert!((m - 0.3).abs() < 0.005, "média {m}");
+        assert!((v - 0.3 * 0.7 / 21.0).abs() < 0.0015, "variância {v}");
     }
 
     #[test]

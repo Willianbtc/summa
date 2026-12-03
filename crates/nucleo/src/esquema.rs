@@ -319,6 +319,21 @@ const MIGRACOES: &[&str] = &[
     r#"
     ALTER TABLE aulas ADD COLUMN criada INTEGER;
     "#,
+    // v8 — dificuldade das questões classificada pela IA com protocolo (D-046). Uma linha por
+    // (questão, quem classificou): várias IAs podem classificar a mesma questão e o Summa usa a
+    // média dos níveis. É CONTEÚDO (vai na semente e chega a todo mundo), não dado do atleta;
+    // fica fora de `questoes` para sobreviver à reimportação da questão (que reescreve a linha).
+    r#"
+    CREATE TABLE dificuldades (
+        questao TEXT NOT NULL,
+        autor TEXT NOT NULL,
+        nivel INTEGER NOT NULL CHECK (nivel BETWEEN 1 AND 5),
+        protocolo TEXT NOT NULL,
+        porque TEXT,
+        t INTEGER NOT NULL,
+        PRIMARY KEY (questao, autor)
+    );
+    "#,
 ];
 
 /// Versão do esquema que este programa conhece.

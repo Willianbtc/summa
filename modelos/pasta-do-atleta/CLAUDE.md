@@ -9,7 +9,7 @@ questões); a logística é sua.
 | Caminho | O que é |
 |---|---|
 | `summa.db` | banco SQLite do programa. **Não escreva nele direto.** Leia pela linha de comando `summa` |
-| `entrada/` | solte aqui pacotes `.json` (questões, provas, specs, correções). O Summa importa sozinho e move para `importados/` ou `com-erro/` (com o motivo) |
+| `entrada/` | solte aqui pacotes `.json` (questões, provas, specs, correções, dificuldades). O Summa importa sozinho e move para `importados/` ou `com-erro/` (com o motivo) |
 | `saida/` | o Summa escreve o desempenho do atleta aqui (`desempenho-<usuario>-<concurso>.json`) |
 | `concursos/` | specs de concurso (o edital como dado) |
 | `aulas/` | aulas, animações e simulações que você criar (HTML autossuficiente, **sempre** com o bloco de metadados `summa-aula` no `<head>`: ver `FORMATOS.md`) |
@@ -33,6 +33,8 @@ summa prompt-estudo <questao> [--usuario 1]  aula de engenharia reversa de uma q
 summa aulas [--questao X] [--concurso X] [--taxon T] [--estado em-andamento]   aulas já feitas (antes de criar outra)
 summa prompt-aula <arquivo.html>             prompt para continuar uma aula de onde parou
 summa reportes                               questões que o atleta reportou: confira, corrija e reimporte o MESMO id (volta ao jogo)
+summa dificuldades --concurso X --usuario 1  quanto do edital tem dificuldade classificada e se ela ajuda a prever o acerto
+summa prompt-dificuldade --concurso X [--disciplina D] [--limite 25]   lote para classificar (TRAZ GABARITOS)
 ```
 
 ## Habilidades
@@ -41,6 +43,7 @@ summa reportes                               questões que o atleta reportou: co
 - `summa-corrigir`: corrige discursiva/redação e devolve o bloco estruturado.
 - `summa-aula`: aula visual (HTML interativo, animação, simulação) sobre um assunto ou questão; também continua uma aula incompleta.
 - `summa-novo-concurso`: transforma um edital em spec e prepara o banco.
+- `summa-dificuldade`: classifica a dificuldade das questões (nível 1–5) pelo protocolo com régua e âncoras; o Summa audita se a classificação prevê o acerto real.
 
 ## Regras
 1. **Verdade**: gabarito conferido; questão de IA é resolvida do zero e verificada numa segunda passagem antes de ir para `entrada/`. Nunca invente banca, ano, cargo ou estatística. `origem` honesta (`oficial`, `professor`, `ia`, `adaptada`).

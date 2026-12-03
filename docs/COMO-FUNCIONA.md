@@ -2,7 +2,7 @@
 resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para uma IA que abre o projeto sem contexto. Cada algoritmo com fórmula, parâmetros, arquivo e limitação; dados, telas, relatório da IA e glossário. Leia antes de mexer no programa ou de analisar o desempenho do atleta.
 ---
 
-# Como o Summa funciona (guia para a IA, versão 0.6.0)
+# Como o Summa funciona (guia para a IA, versão 0.7.0)
 
 > **Para quem é:** uma IA (ou pessoa) que abre o Summa sem saber nada. Leia isto inteiro uma
 > vez; depois use os links. Estado medido em **30/11/2026**. Avaliação crítica e o que fazer
@@ -103,6 +103,15 @@ P(acerto) = c + (1 − c) · σ(θ_geral + δ_disciplina + δ_nó − b)
 - `c` = acaso do formato (1/k na múltipla escolha; ½ no certo/errado; 0 na discursiva). `b` =
   dificuldade do item em logits: `dificuldade` facil/media/dificil → −1/0/+1, ou `b0`.
   Incerteza do item `vb` = 0,35.
+- **Dificuldade pela IA (D-046, 0.7.0)**: a IA do atleta classifica a questão num nível de 1 a 5
+  pela régua "ancoras-1" (candidato médio acerta 82 / 72 / 60 / 48 / 38% numa questão de 5
+  alternativas), e `b = (nível − 3) × 0,6` (−1,2 a +1,2), com `vb` = 0,35. Ordem de quem manda:
+  `b` empírico (5+ respostas) > nível da IA (média dos autores) > `b0` > rótulo. Fica na tabela
+  `dificuldades` (esquema 8; chave questão + autor), que sobrevive à reimportação e viaja na
+  semente. **Auditoria pareada**: o Summa refaz a história com × sem a classificação e compara o
+  Brier nas respostas inéditas a questões classificadas (`numeros.auditoria_dificuldade`:
+  `brier_com`, `brier_sem`, `diferenca`, `ep`, `veredito` = medindo / ajuda / atrapalha / empate;
+  veredito só com 30+ respostas e diferença acima de 2 erros padrão).
 - **Três camadas** de habilidade, cada uma com média e variância: geral (V0 = 1,0), disciplina
   (VD = 0,30), nó (VA = 0,45). A camada de cima transfere o que se aprende: errar porcentagem
   baixa um pouco toda a matemática.
@@ -150,11 +159,15 @@ Cada disciplina tem N questões fixas; a chance de cada assunto cair é
 incidência por amostra de provas oficiais é estudada em
 [`pesquisa/INCIDENCIA.md`](pesquisa/INCIDENCIA.md) (paliativo ativo: `historico` da spec
 Transpetro reescrito pela incidência calculada da banca).
+**Incidência incerta (D-047, 0.7.0)**: a média acima não é certeza. Em cada prova simulada, a
+composição de cada disciplina é sorteada numa **Dirichlet** com essa média e concentração
+`κ = provas no histórico × questões da disciplina` (campo `historico_provas` da spec; sem ele, 3).
+Poucas provas conhecidas → mistura de assuntos mais variável → nota prevista mais larga.
 
 ### 4.5 Chance de aprovação: Monte Carlo da prova (`previsao.rs`)
 4.000 provas simuladas. Em cada uma: sorteia θ geral, de disciplina e de nó dentro da
 incerteza; um desvio de dificuldade da prova inteira `N(ajuste_dificuldade, 0,25²)`; para cada
-questão, o assunto pela composição e a dificuldade do item pelo banco daquele assunto; "sabe" com
+questão, o assunto pela composição daquela prova (sorteada na Dirichlet, 4.4) e a dificuldade do item pelo banco daquele assunto; "sabe" com
 `σ(θ − b)`, senão acerta no acaso com chance `c`. Sem desconto por errada, marca tudo. **Onde a
 errada desconta** (Cebraspe), sorteia o nível de certeza dado o acerto (calibração do atleta) e
 aplica a regra do nível: responder ou deixar em branco (4.14). Aplica `regras.rs` (mínimos,
@@ -162,7 +175,8 @@ eliminatórias); sorteia a **redação** do nível do atleta (elimina abaixo do 
 classifica); aplica o **portão** (bloco abaixo do corte do portão = não classificado); compara
 com corte, vagas imediatas e 1º lugar sorteados da spec. Todos esses sorteios de classificação
 acontecem no início de cada prova simulada, sempre em mesmo número (números aleatórios comuns
-de verdade para o valor do estudo). Saída: 4 desfechos, `p_portao`, resumo da redação (chance de
+de verdade para o valor do estudo; a Dirichlet de cada prova usa um fluxo de sorteios próprio
+pelo mesmo motivo). Saída: 4 desfechos, `p_portao`, resumo da redação (chance de
 passar no mínimo), **meta conservadora**, 1º lugar, gabaritar, quantis, histograma, causa da
 eliminação. "Dia da prova" = mesma conta com o ganho projetado (4.8).
 
@@ -256,6 +270,12 @@ Véspera: descanso. Com **menos de 40 respostas inéditas medidas**, a 1ª taref
 diagnóstico** (prova anterior completa, no tempo da prova) e os "pontos fracos" passam a se
 chamar "onde a nota mais rende" (D-030). Depois: revisões vencidas (erros com certeza primeiro),
 treino dos 3 assuntos de maior valor, ranqueadas, simulado conforme a fase.
+**Semana da prova (D-048, 0.7.0)**: com 5 dias ou mais, avisa quando será o ensaio geral; com
+3 ou 4 dias, "Ensaio geral HOJE" (prova completa no horário e na duração reais), a menos que já
+haja simulado completo nos 5 dias antes da prova; com menos de 3 dias, nada de simulado,
+diagnóstico ou ranqueadas: revisão dos erros (até 40), treino curto de 10 e a tarefa
+`logistica` (local, documento, caneta, regras do edital, acordar no horário da prova). A tarefa
+de treino traz `quantidade`, que o botão usa.
 
 ### 4.13 Como uma partida termina (`sessao.rs::finalizar`)
 Nota pela regra da banca com tudo o que foi entregue (em branco = em branco). Questões sem
@@ -309,8 +329,8 @@ você. O que protege o perfil de ser "contaminado":
   usadas, specs). Pasta nova nasce com ele (`Banco::abrir` → `semente::plantar`); quem já tem
   banco traz o que falta (`mesclar_semente`, só `INSERT OR IGNORE`). Gerado na publicação com
   `summa gerar-semente`.
-- **Pasta do atleta**: `CLAUDE.md` + `FORMATOS.md` + 5 habilidades em `.claude/skills/`
-  (treinador, gerar questões, corrigir, aula, novo concurso). O Summa atualiza esses arquivos
+- **Pasta do atleta**: `CLAUDE.md` + `FORMATOS.md` + 6 habilidades em `.claude/skills/`
+  (treinador, gerar questões, corrigir, aula, novo concurso, dificuldade). O Summa atualiza esses arquivos
   sozinho enquanto o estudante não os editar (manifesto de hashes).
 - **`summa.exe`** na pasta do atleta, copiado pelo app ao abrir (por conteúdo, desde D-031).
   Programa mais antigo que o banco **se recusa a abrir** (D-031): antes, um `summa.exe` velho
@@ -318,12 +338,16 @@ você. O que protege o perfil de ser "contaminado":
 - **Relatório** `saida/desempenho-<usuario>-<concurso>.json` (`summa desempenho`): `versao`,
   `como_ler` (lista de avisos de leitura), `horizonte`, `rating`, `previsao_hoje`,
   `previsao_dia_da_prova`, `projecao`, `valor_estudo`, `disciplinas` (domínio por assunto),
-  `revisao`, `numeros` (`respondidas`, `medidas` = inéditas, `auditoria`), `metacognicao`,
+  `revisao`, `numeros` (`respondidas`, `medidas` = inéditas, `auditoria`, `auditoria_dificuldade`), `metacognicao`,
   `armadilhas`, `erros_recentes` (com `marcou`, `correta`, `armadilha`, certeza, causa),
   `causas_do_erro`, `plano` (com `diagnostico` e, sem redação medida, a tarefa `redacao`),
   `estrategia_ce`, `historico_rating`. Em `previsao_hoje`: `meta`, `redacao`, `p_portao`.
 - **Entrada**: a IA escreve JSON em `entrada/`; o app importa em até 5 s (move para
   `importados/` ou `com-erro/` com o motivo). O Summa **não chama IA** (D-012).
+- **Dificuldade (D-046)**: `summa prompt-dificuldade --concurso X [--disciplina d] [--limite 25]`
+  monta o lote (nós por peso na prova, oficiais primeiro, régua do nó); a IA devolve o pacote
+  `dificuldades` (FORMATOS 3b); `summa dificuldades --concurso X [--usuario 1]` mostra a
+  cobertura por disciplina e a auditoria.
 
 ## 7. Números do banco em 30/11/2026 (para dimensionar)
 6.585 questões (2.926 oficiais, 3.103 de professor, 556 de IA), 67 provas, 4 concursos
@@ -333,8 +357,9 @@ Nenhuma questão ainda tem `distratores`.
 
 ## 8. Limitações conhecidas (resumo; análise em [`pesquisa/AVALIACAO.md`](pesquisa/AVALIACAO.md))
 1. Dificuldade dos itens quase plana: a TRI vira, na prática, proporção de acerto com prior.
+   Desde a 0.7.0 a IA pode classificar as questões (D-046); a auditoria diz se isso ajuda.
 2. Calibração empírica dos itens (`b`, `b_n`) ainda não existe; com um usuário só, não há como.
-3. Incidência com amostra pequena e sem incerteza propagada.
+3. Incidência com amostra pequena; desde a 0.7.0 a incerteza entra na previsão (Dirichlet, D-047).
 4. ~~Revisão FSRS repete a mesma questão~~ resolvido na 0.6.0 (questão irmã, D-044).
 5. ~~A ranqueada só usa questões do próprio concurso~~ resolvido na 0.6.0 (pool por nó, D-043).
 6. Tempo de resposta (`ms`) vira ritmo na tela e no relatório (D-045), mas ainda não entra no
@@ -353,3 +378,6 @@ Nenhuma questão ainda tem `distratores`.
 | inédita / medida | 1ª resposta do atleta àquela questão; só ela mede habilidade |
 | omitida / não alcançada | em branco antes / depois da última questão tocada no simulado |
 | distrator / armadilha | alternativa errada / o equívoco que leva a ela |
+| régua "ancoras-1" | protocolo de dificuldade pela IA: nível 1–5 com a chance de acerto do candidato médio em cada nível (D-046) |
+| auditoria pareada | refazer a mesma história duas vezes, com e sem uma informação, e comparar o erro das previsões resposta a resposta |
+| Dirichlet | sorteio de proporções que somam 1 (a mistura de assuntos de uma prova) em torno de uma média; κ (capa) diz o quanto elas variam: quanto maior, menos variação |

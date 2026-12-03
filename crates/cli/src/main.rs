@@ -34,6 +34,12 @@ USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUM
   prompt-treinador --usuario N [--concurso X] [--modo chat|code]
                                          pedido ao treinador (chat leva o resumo do desempenho dentro)
   prompt-correcao <resposta>             prompt de correção de discursiva/redação
+  dificuldades --concurso X [--usuario N]
+                                         quanto do edital tem dificuldade classificada pela IA (e, com
+                                         --usuario, se a classificação ajuda a prever o acerto dele)
+  prompt-dificuldade --concurso X [--disciplina D] [--taxon T] [--limite 25] [--refazer]
+                                         protocolo para a IA classificar a dificuldade de um lote
+                                         (TRAZ GABARITOS: não mostre ao atleta)
   aulas [--questao X] [--concurso X] [--taxon T] [--assunto A] [--texto T] [--estado E]
                                          biblioteca de aulas/ (com metadados summa-aula); estado: concluida|em-andamento|sem-vinculo
   prompt-aula <arquivo.html> [--usuario N] [--modo chat|code]
@@ -237,6 +243,26 @@ fn rodar() -> Result<()> {
         "prompt-correcao" => {
             let r: i64 = a.pos.get(1).ok_or_else(|| anyhow!("uso: summa prompt-correcao <resposta>"))?.parse()?;
             println!("{}", b.prompt_correcao(r)?);
+        }
+        "dificuldades" => {
+            let c = concurso(&a, &b)?;
+            let mut v = b.cobertura_dificuldade(&c)?;
+            if let Some(u) = a.opts.get("usuario").and_then(|x| x.parse::<i64>().ok()) {
+                let resps = b.respostas_usuario(u)?;
+                let itens = b.itens()?;
+                v["auditoria"] = summa_nucleo::analise::auditoria_dificuldade(&resps, &itens);
+            }
+            imprimir(&v);
+        }
+        "prompt-dificuldade" => {
+            let c = concurso(&a, &b)?;
+            let f = summa_nucleo::dificuldade::FiltroDificuldade {
+                disciplina: a.opts.get("disciplina").cloned(),
+                taxon: a.opts.get("taxon").cloned(),
+                limite: a.opts.get("limite").and_then(|x| x.parse().ok()).unwrap_or(25),
+                refazer: a.opts.contains_key("refazer"),
+            };
+            println!("{}", b.prompt_dificuldade(&c, &f)?);
         }
         "buscar" => {
             let f = summa_nucleo::Filtro {

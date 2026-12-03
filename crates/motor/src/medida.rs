@@ -56,6 +56,14 @@ pub mod param {
     /// Incerteza da dificuldade de questão de IA não calibrada (D-042): o nível é o que a
     /// própria IA disse, e ela pode errar um nível inteiro (1 logit, de "média" a "difícil").
     pub const VB_IA: f64 = 1.0;
+    /// Dificuldade classificada pela IA COM PROTOCOLO (D-046): a IA resolve a questão, conta
+    /// passos, conteúdos e armadilhas e compara com a régua e com as oficiais do mesmo nó. Um
+    /// nível vale `PASSO_NIVEL` logit (nível 3 = 0, a questão média; 1 = −1,2; 5 = +1,2). Para
+    /// um candidato médio numa múltipla escolha de 5 alternativas: 82%, 72%, 60%, 48%, 38%.
+    pub const PASSO_NIVEL: f64 = 0.6;
+    /// Incerteza da dificuldade classificada com protocolo: a mesma de uma oficial não calibrada
+    /// (a classificação não é medida; a auditoria com × sem diz se ela ajuda).
+    pub const VB_PROTOCOLO: f64 = 0.35;
     /// DETECTOR DE MUDANÇA DE NÍVEL (D-027). Média móvel exponencial da surpresa padronizada
     /// (y − p)/√(p(1−p)) das respostas inéditas: memória de ~12 respostas.
     pub const ALFA_SURPRESA: f64 = 0.08;
@@ -65,6 +73,12 @@ pub mod param {
     pub const Q_SURPRESA: f64 = 0.01;
     /// Teto da variância geral inflada pela surpresa.
     pub const V_SURPRESA_MAX: f64 = 0.5;
+}
+
+/// Dificuldade em logits de um nível do protocolo (1 muito fácil … 5 muito difícil; aceita a
+/// média de várias classificações, como 3,5).
+pub fn b_do_nivel(nivel: f64) -> f64 {
+    (nivel.clamp(1.0, 5.0) - 3.0) * param::PASSO_NIVEL
 }
 
 /// Dificuldade inicial do item pelo rótulo do autor.

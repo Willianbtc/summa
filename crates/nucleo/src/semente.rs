@@ -31,7 +31,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Tabelas de conteúdo, as únicas que a semente leva. Ordem: pais antes dos filhos.
-pub const CONTEUDO: &[&str] = &["taxon", "textos", "concursos", "questoes", "provas", "prova_itens"];
+pub const CONTEUDO: &[&str] = &["taxon", "textos", "concursos", "questoes", "provas", "prova_itens", "dificuldades"];
 
 /// Subpastas de arquivos que a semente leva (só arquivos que faltam são copiados).
 const PASTAS: &[&str] = &["aulas", "midia", "concursos"];
@@ -245,9 +245,14 @@ impl Banco {
         self.c.execute("ATTACH DATABASE ?1 AS semente", [db.to_string_lossy().to_string()])?;
         let r = (|| -> Result<Value> {
             let mut v = json!({});
-            for (t, chave) in [("questoes", "id"), ("provas", "id"), ("concursos", "id")] {
+            for (t, chave) in [("questoes", "m.id = s.id"), ("provas", "m.id = s.id"), ("concursos", "m.id = s.id"), ("dificuldades", "m.questao = s.questao AND m.autor = s.autor")] {
+                // semente de um esquema anterior pode não ter a tabela
+                if self.colunas_comuns(t)?.is_empty() {
+                    v[t] = json!(0);
+                    continue;
+                }
                 let n: i64 = self.c.query_row(
-                    &format!("SELECT COUNT(*) FROM semente.{t} s WHERE NOT EXISTS (SELECT 1 FROM main.{t} m WHERE m.{chave} = s.{chave})"),
+                    &format!("SELECT COUNT(*) FROM semente.{t} s WHERE NOT EXISTS (SELECT 1 FROM main.{t} m WHERE {chave})"),
                     [],
                     |r| r.get(0),
                 )?;

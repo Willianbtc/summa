@@ -84,12 +84,12 @@ export async function render(el) {
     h("div.mudo", { style: { fontSize: "12px" } }, `Corte estimado ${num(hoje.corte, 1)} · 1º lugar ${num(hoje.primeiro, 1)} — `, h("span", { title: p.concurso.classificacao?.fonte || "" }, "estimativas da spec")));
 
   // ---------- plano do dia ----------
-  const iconeTarefa = { redacao: "caderno", diagnostico: "prova", revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", descanso: "respirar" };
+  const iconeTarefa = { redacao: "caderno", diagnostico: "prova", revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", ensaio: "prova", descanso: "respirar", logistica: "pasta" };
   const acaoTarefa = {
     diagnostico: () => ir("jogar", { aba: "simulados" }),
     redacao: () => toast("Peça à sua IA um tema no estilo da banca, escreva à mão no tempo da prova e peça a correção (habilidade summa-corrigir): a nota entra sozinha pela pasta entrada/."),
     revisao: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }),
-    fracos: () => iniciarSessao(opcoesFracos(S.concurso, 20)),
+    fracos: (t) => iniciarSessao(opcoesFracos(S.concurso, t.quantidade || 20)),
     avulsa: () => iniciarSessao({ modo: "avulsa", concurso: S.concurso }),
     simulado: () => ir("jogar", { aba: "simulados" }),
   };
@@ -100,7 +100,7 @@ export async function render(el) {
       h("div", h("div.t", t.titulo), t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque),
         t.tipo === "fracos" ? h("div.d", "Questões: " + (ORIGENS_FRACOS.find(([v]) => v === origemFracos())?.[1] || "Todas as origens").toLowerCase() + " · ",
           h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("jogar", { aba: "fracos" }); } } }, "mudar")) : null),
-      acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "diagnostico" || t.tipo === "revisao" || (t.tipo === "fracos" && !p.plano.diagnostico) ? ".prim" : ""), { on: { click: acaoTarefa[t.tipo] } }, "Começar") : null)),
+      acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "diagnostico" || t.tipo === "revisao" || (t.tipo === "fracos" && !p.plano.diagnostico) ? ".prim" : ""), { on: { click: () => acaoTarefa[t.tipo](t) } }, "Começar") : null)),
     h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, `Hoje: ${p.numeros.hoje} questões · ${p.numeros.dias_ativos_30} dias de estudo nos últimos 30`));
 
   // ---------- onde o estudo rende mais ----------
@@ -159,7 +159,8 @@ export async function render(el) {
       h("div", h("div.kpi.p.num", pct(p.numeros.acerto)), h("div.rotulo", "acerto geral")),
       h("div", h("div.kpi.p.num", num(p.numeros.disponiveis_ineditas)), h("div.rotulo", { title: p.numeros.disponiveis_mesma_banca ? `Inclui ${num(p.numeros.disponiveis_mesma_banca)} de outros concursos da mesma banca, nos assuntos do seu edital` : "Questões que você nunca viu" }, "inéditas p/ você"),
         p.numeros.disponiveis_mesma_banca ? h("div.mudo.num", { style: { fontSize: "11.5px" } }, `${num(p.numeros.disponiveis_mesma_banca)} da mesma banca`) : null),
-      h("div", h("div.kpi.p.num", aud ? num(aud.brier, 3) : "—"), h("div.rotulo", { title: "Erro de Brier das previsões do próprio modelo (menor é melhor; 0,25 = chute)" }, "auditoria do modelo"))));
+      h("div", h("div.kpi.p.num", aud ? num(aud.brier, 3) : "—"), h("div.rotulo", { title: "Erro de Brier das previsões do próprio modelo (menor é melhor; 0,25 = chute)" }, "auditoria do modelo"))),
+    linhaDificuldade(p.numeros.auditoria_dificuldade));
 
   // ---------- ritmo: o seu tempo por questão contra o passo da prova (D-045) ----------
   const rt = p.ritmo;
@@ -212,4 +213,20 @@ export async function render(el) {
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardMapa, cardValor),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardHist, cardMeta),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardNumeros, cardRitmo, cardCe, cardArmadilhas));
+}
+
+// Dificuldade das questões classificada pela IA com protocolo (D-046): ela ajuda a prever o
+// seu acerto? O Summa compara as previsões com e sem a classificação (Brier: menor é melhor).
+function linhaDificuldade(ad) {
+  if (!ad) return null;
+  const VER = {
+    ajuda: ["ajuda", "certo", "a classificação melhora a previsão do seu acerto"],
+    atrapalha: ["atrapalha", "errado", "a classificação piora a previsão: a régua da IA precisa de ajuste"],
+    empate: ["sem diferença clara", "", "ainda não dá para dizer se ajuda"],
+    medindo: ["medindo", "", `precisa de ${ad.min || 30} respostas inéditas a questões classificadas`],
+  };
+  const [rot, cls, dica] = VER[ad.veredito] || VER.medindo;
+  const det = ad.n ? ` · com ${num(ad.brier_com, 3)} × sem ${num(ad.brier_sem, 3)} em ${num(ad.n)} respostas` : "";
+  return h("div.mudo", { style: { fontSize: "12px", marginTop: "10px" }, title: `Brier das previsões com e sem a dificuldade dada pela IA (menor é melhor). ${dica}.` },
+    `Dificuldade pela IA: ${num(ad.classificadas)} questões classificadas · `, h(`span.chip${cls ? "." + cls : ""}`, { style: { fontSize: "11px", padding: "1px 7px" } }, rot), det);
 }

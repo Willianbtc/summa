@@ -171,6 +171,11 @@ pub struct Spec {
     pub classificacao: Classificacao,
     #[serde(default)]
     pub peso_historico: f64,
+    /// Quantas provas da banca sustentam a incidência (`historico`): é o tamanho da amostra da
+    /// Dirichlet que sorteia a composição de cada prova simulada (D-047). Sem o campo,
+    /// `HISTORICO_PROVAS_PADRAO`. Banca pouco conhecida → número pequeno → previsão mais larga.
+    #[serde(default)]
+    pub historico_provas: Option<f64>,
     #[serde(default)]
     pub disciplinas: Vec<Disciplina>,
     pub redacao: Option<Redacao>,
@@ -208,6 +213,9 @@ pub struct AssInfo {
     pub c: f64,
 }
 
+/// Provas da banca supostas atrás da incidência quando a spec não diz (D-047).
+pub const HISTORICO_PROVAS_PADRAO: f64 = 3.0;
+
 /// Uma disciplina da prova como distribuição de assuntos.
 #[derive(Debug, Clone, Serialize)]
 pub struct CompDisc {
@@ -216,6 +224,9 @@ pub struct CompDisc {
     pub c: f64,
     pub w: f64,
     pub assuntos: Vec<(String, f64)>,
+    /// Concentração da Dirichlet da composição: provas observadas × questões da disciplina
+    /// (o "tamanho da amostra" de onde saiu a incidência).
+    pub kappa: f64,
 }
 
 /// Onde o modelo de conhecimento guarda a habilidade de um assunto da spec:
@@ -318,6 +329,7 @@ impl Concurso {
 /// `peso_historico`, mais uma suavização pequena (assunto que nunca caiu pode cair).
 fn composicao(spec: &Spec, disc: &[DiscInfo]) -> Vec<CompDisc> {
     let lam = spec.peso_historico;
+    let provas = spec.historico_provas.unwrap_or(HISTORICO_PROVAS_PADRAO).max(1.0);
     let mut out = Vec::new();
     for (i, d) in spec.disciplinas.iter().enumerate() {
         let n = d.questoes.round().max(0.0) as u32;
@@ -343,6 +355,7 @@ fn composicao(spec: &Spec, disc: &[DiscInfo]) -> Vec<CompDisc> {
             c: disc[i].c,
             w: disc[i].peso,
             assuntos: d.assuntos.iter().zip(bruto).map(|(a, b)| (a.id.clone(), b / tot)).collect(),
+            kappa: provas * n as f64,
         });
     }
     out

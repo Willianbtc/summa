@@ -173,7 +173,9 @@ setInterval(async () => {
   try {
     const r = await api("processar_entrada");
     for (const x of r) {
-      if (x.ok) toast(`Importado: ${x.arquivo} — ${x.resultado.questoes_novas} questões novas, ${x.resultado.questoes_atualizadas} atualizadas${x.resultado.correcoes ? ", correção registrada" : ""}`);
+      if (x.ok) toast(x.resultado.dificuldades && !x.resultado.questoes_novas && !x.resultado.questoes_atualizadas
+        ? `Importado: ${x.arquivo} — dificuldade de ${x.resultado.dificuldades} questões classificada`
+        : `Importado: ${x.arquivo} — ${x.resultado.questoes_novas} questões novas, ${x.resultado.questoes_atualizadas} atualizadas${x.resultado.correcoes ? ", correção registrada" : ""}`);
       else toast(`Recusado: ${x.arquivo} — ${x.resultado}`, "erro");
     }
     if (r.length) { await recarregarEstado(); S.painel = null; }

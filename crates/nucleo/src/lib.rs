@@ -8,6 +8,7 @@ pub mod analise;
 pub mod api;
 pub mod aulas;
 pub mod banco;
+pub mod dificuldade;
 pub mod esquema;
 pub mod importar;
 pub mod pasta;
@@ -88,6 +89,103 @@ mod testes {
         let p = b.painel(u, "tc").unwrap();
         assert!(p["previsao_hoje"]["p_aprov"].as_f64().is_some());
         assert_eq!(p["numeros"]["respondidas"], 12);
+    }
+
+    #[test]
+    fn dificuldade_da_ia_entra_no_calculo_e_sobrevive_a_reimportacao() {
+        // D-046: pacote `dificuldades` → b pelo nível, vb do protocolo, média entre IAs
+        use summa_motor::medida::param;
+        let mut b = banco_com_concurso();
+        let pac = |autor: &str, itens: serde_json::Value| json!({"summa": 1, "tipo": "dificuldades", "protocolo": "ancoras-1", "autor": autor, "itens": itens});
+        let r = b
+            .importar_valor(
+                &pac("ia-a", json!([{"questao": "tc-q00", "nivel": 1, "porque": "um passo"}, {"questao": "tc-q01", "nivel": 5},
+                    {"questao": "tc-q02", "nivel": 7}, {"questao": "tc-q02", "nivel": 2.5}, {"questao": "nao-existe", "nivel": 3}])),
+                "d",
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap();
+        assert_eq!(r.dificuldades, 2);
+        assert_eq!(r.erros.len(), 3, "{:?}", r.erros);
+        // sem protocolo ou com protocolo desconhecido: recusa o arquivo inteiro
+        let sem = json!({"summa": 1, "tipo": "dificuldades", "autor": "x", "itens": []});
+        assert!(b.importar_valor(&sem, "d", &Default::default(), &Default::default()).is_err());
+        let outro = json!({"summa": 1, "tipo": "dificuldades", "protocolo": "outro", "autor": "x", "itens": []});
+        assert!(b.importar_valor(&outro, "d", &Default::default(), &Default::default()).is_err());
+
+        let itens = b.itens().unwrap();
+        assert!((itens["tc-q00"].b + 1.2).abs() < 1e-9);
+        assert!((itens["tc-q01"].b - 1.2).abs() < 1e-9);
+        assert_eq!(itens["tc-q00"].vb, param::VB_PROTOCOLO);
+        assert_eq!(itens["tc-q00"].sem_ia, Some((0.0, param::VB)), "guarda o b de antes para a auditoria");
+        assert!(itens["tc-q03"].nivel_ia.is_none() && itens["tc-q03"].sem_ia.is_none());
+
+        // reimportar a questão (corrigir o gabarito, por exemplo) não apaga a classificação
+        let q = json!({"id": "tc-q00", "disciplina": "lp", "assunto": "lp-a", "enunciado": "Questão 0 corrigida",
+            "alternativas": {"A": "a", "B": "b", "C": "c", "D": "d", "E": "e"}, "correta": "B", "fonte": "oficial", "banca": "X"});
+        b.importar_valor(&json!({"summa": 1, "tipo": "pacote", "concurso": "tc", "questoes": [q]}), "x", &Default::default(), &Default::default()).unwrap();
+        assert!((b.itens().unwrap()["tc-q00"].b + 1.2).abs() < 1e-9);
+
+        // outra IA classifica a mesma questão: média dos níveis; a mesma IA de novo: substitui
+        b.importar_valor(&pac("ia-b", json!([{"questao": "tc-q00", "nivel": 3}])), "d", &Default::default(), &Default::default()).unwrap();
+        assert!((b.itens().unwrap()["tc-q00"].b + 0.6).abs() < 1e-9);
+        b.importar_valor(&pac("ia-b", json!([{"questao": "tc-q00", "nivel": 1}])), "d", &Default::default(), &Default::default()).unwrap();
+        assert!((b.itens().unwrap()["tc-q00"].b + 1.2).abs() < 1e-9);
+        let n: i64 = b.c.query_row("SELECT COUNT(*) FROM dificuldades", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 3);
+
+        // cobertura e prompt: o prompt traz a régua, o formato e só as que faltam
+        let cob = b.cobertura_dificuldade("tc").unwrap();
+        assert_eq!(cob["classificadas"], 2);
+        assert_eq!(cob["questoes"], 12);
+        let pr = b.prompt_dificuldade("tc", &dificuldade::FiltroDificuldade { limite: 50, ..Default::default() }).unwrap();
+        assert!(pr.contains("\"tipo\": \"dificuldades\"") && pr.contains("ancoras-1") && pr.contains("GABARITO"));
+        assert!(!pr.contains("### [1] tc-q00 ") && pr.contains("tc-q03"), "já classificada vai para a régua, não para o lote");
+        assert!(pr.contains("RÉGUA DO NÓ"));
+    }
+
+    #[test]
+    fn auditoria_diz_se_a_dificuldade_da_ia_ajuda() {
+        // Um atleta de habilidade fixa responde 600 questões cujas dificuldades verdadeiras vão
+        // de −1,2 a +1,2. Classificação certa: o Brier com ela é menor ("ajuda"). Classificação
+        // invertida: maior ("atrapalha"). Sem classificação: nada a auditar.
+        use crate::analise::{auditoria_dificuldade, Resp};
+        use crate::banco::ItemInfo;
+        use summa_motor::medida::{b_do_nivel, param};
+        let mut rng = summa_motor::num::Rng::new(46);
+        let monta = |sinal: f64, rng: &mut summa_motor::num::Rng| {
+            let mut itens = std::collections::HashMap::new();
+            let mut resps = Vec::new();
+            for i in 0..600 {
+                let nivel = (i % 5 + 1) as f64;
+                let b_v = b_do_nivel(nivel);
+                let id = format!("q{i}");
+                itens.insert(id.clone(), ItemInfo {
+                    id: id.clone(), concurso: Some("tc".into()), disciplina: Some("lp".into()), assunto: Some("lp-a".into()),
+                    taxon: Some(format!("lp.n{}", i % 4)), tipo: "me".into(), c: 0.2, b: sinal * b_v, vb: param::VB_PROTOCOLO,
+                    anulada: false, correta: Some("A".into()), banca: None, nivel_ia: Some(nivel), sem_ia: Some((0.0, param::VB)),
+                });
+                let p = 0.2 + 0.8 * summa_motor::num::sig(0.3 - b_v);
+                let y = if rng.u() < p { 1.0 } else { 0.0 };
+                resps.push(Resp { id: i as i64, sessao: Some(1), questao: id, resposta: Some("A".into()), y: Some(y), certeza: Some(2),
+                    causa: None, ms: Some(60_000), t: 1_000 + i as i64 * 60_000, ordem: Some(i as i64), ranqueada: true, primeira: true, modo: Some("avulsa".into()) });
+            }
+            (itens, resps)
+        };
+        let (itens, resps) = monta(1.0, &mut rng);
+        let a = auditoria_dificuldade(&resps, &itens);
+        assert_eq!(a["n"], 600);
+        assert_eq!(a["veredito"], "ajuda", "{a}");
+        assert!(a["brier_com"].as_f64().unwrap() < a["brier_sem"].as_f64().unwrap());
+        let (itens, resps) = monta(-1.0, &mut rng);
+        assert_eq!(auditoria_dificuldade(&resps, &itens)["veredito"], "atrapalha");
+        // poucas respostas: medindo
+        let (itens, resps) = monta(1.0, &mut rng);
+        assert_eq!(auditoria_dificuldade(&resps[..20], &itens)["veredito"], "medindo");
+        let sem: std::collections::HashMap<String, ItemInfo> =
+            itens.into_iter().map(|(k, mut v)| { v.nivel_ia = None; v.sem_ia = None; (k, v) }).collect();
+        assert!(auditoria_dificuldade(&resps, &sem).is_null());
     }
 
     #[test]

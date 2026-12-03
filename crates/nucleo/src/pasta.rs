@@ -46,6 +46,10 @@ const MODELOS: &[(&str, &str)] = &[
         include_str!("../../../modelos/pasta-do-atleta/.claude/skills/summa-novo-concurso/SKILL.md"),
     ),
     (
+        ".claude/skills/summa-dificuldade/SKILL.md",
+        include_str!("../../../modelos/pasta-do-atleta/.claude/skills/summa-dificuldade/SKILL.md"),
+    ),
+    (
         ".claude/skills/summa-aula/modelo.html",
         include_str!("../../../modelos/pasta-do-atleta/.claude/skills/summa-aula/modelo.html"),
     ),

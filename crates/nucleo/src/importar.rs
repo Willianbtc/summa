@@ -27,6 +27,8 @@ pub struct Relatorio {
     pub correcoes: u32,
     pub taxon: u32,
     pub midias: u32,
+    /// Classificações de dificuldade gravadas (pacote `dificuldades`, D-046).
+    pub dificuldades: u32,
     pub avisos: Vec<String>,
     pub erros: Vec<String>,
 }
@@ -40,16 +42,22 @@ impl Relatorio {
         self.correcoes += o.correcoes;
         self.taxon += o.taxon;
         self.midias += o.midias;
+        self.dificuldades += o.dificuldades;
         self.avisos.extend(o.avisos);
         self.erros.extend(o.erros);
     }
     pub fn resumo(&self) -> String {
+        let dif = if self.dificuldades > 0 { format!(", {} dificuldades", self.dificuldades) } else { String::new() };
         format!(
-            "{} questões novas, {} atualizadas, {} textos, {} provas, {} concursos, {} correções, {} imagens, {} erros",
+            "{} questões novas, {} atualizadas, {} textos, {} provas, {} concursos, {} correções, {} imagens{dif}, {} erros",
             self.questoes_novas, self.questoes_atualizadas, self.textos, self.provas, self.concursos, self.correcoes, self.midias, self.erros.len()
         )
     }
 }
+
+/// Versão do protocolo de classificação de dificuldade pela IA (D-046). Mudou a régua? Nova
+/// versão, para nunca misturar níveis de réguas diferentes.
+pub const PROTOCOLO_DIFICULDADE: &str = "ancoras-1";
 
 /// Enriquecimento opcional por questão (ex.: camada `meta/questoes.json` do Órbita).
 pub type Enriquecimento = HashMap<String, Value>;
@@ -172,6 +180,7 @@ impl Banco {
         match v.get("tipo").and_then(|x| x.as_str()) {
             Some("taxonomia") if v.get("nos").is_some() => return self.importar_taxonomia(v),
             Some("midias") if v.get("arquivos").is_some() => return self.importar_midias(v),
+            Some("dificuldades") => return self.importar_dificuldades(v),
             _ => {}
         }
         if v.get("disciplinas").is_some() && v.get("questoes").is_none() {
@@ -180,7 +189,7 @@ impl Banco {
         if v.get("questoes").is_some() {
             return self.importar_pacote(v, nome, enr, textos_enr);
         }
-        bail!("formato não reconhecido (esperado: pacote de questões, spec de concurso ou correção)")
+        bail!("formato não reconhecido (esperado: pacote de questões, spec de concurso, correção ou dificuldades)")
     }
 
     /// Taxonomia canônica `{"summa": 1, "tipo": "taxonomia", "nos": [{"id", "pai", "nome", "nivel"}]}`
@@ -434,6 +443,49 @@ impl Banco {
                 }
                 rel.provas += 1;
             }
+        }
+        tx.commit()?;
+        self.limpar_cache();
+        Ok(rel)
+    }
+
+    /// Dificuldade classificada pela IA com protocolo (D-046):
+    /// `{"summa": 1, "tipo": "dificuldades", "protocolo": "ancoras-1", "autor": "<quem classificou>",
+    ///   "itens": [{"questao": "<id>", "nivel": 1..5, "porque": "passos, conteúdo, armadilha"}]}`.
+    /// A mesma IA (autor) classificando de novo a mesma questão substitui a classificação dela;
+    /// IAs diferentes somam (o Summa usa a média dos níveis).
+    pub fn importar_dificuldades(&mut self, v: &Value) -> Result<Relatorio> {
+        let protocolo = s(v, "protocolo").ok_or_else(|| anyhow!("pacote de dificuldades sem \"protocolo\" (use \"{PROTOCOLO_DIFICULDADE}\")"))?;
+        if protocolo != PROTOCOLO_DIFICULDADE {
+            bail!("protocolo de dificuldade desconhecido: \"{protocolo}\" (este programa conhece \"{PROTOCOLO_DIFICULDADE}\")");
+        }
+        let autor = s(v, "autor").filter(|a| !a.trim().is_empty()).ok_or_else(|| anyhow!("pacote de dificuldades sem \"autor\" (quem classificou, ex.: \"claude-opus-5-5\")"))?;
+        let itens = v.get("itens").and_then(|x| x.as_array()).ok_or_else(|| anyhow!("pacote de dificuldades sem a lista \"itens\""))?;
+        let mut rel = Relatorio::default();
+        let t = agora();
+        let tx = self.c.transaction()?;
+        for (i, it) in itens.iter().enumerate() {
+            let Some(q) = s(it, "questao") else {
+                rel.erros.push(format!("item {}: sem \"questao\"", i + 1));
+                continue;
+            };
+            let nivel = it.get("nivel").and_then(|x| x.as_f64());
+            let Some(nivel) = nivel.filter(|n| n.fract() == 0.0 && (1.0..=5.0).contains(n)) else {
+                rel.erros.push(format!("{q}: \"nivel\" tem de ser um inteiro de 1 a 5"));
+                continue;
+            };
+            let existe: bool = tx.query_row("SELECT 1 FROM questoes WHERE id = ?1", [&q], |_| Ok(())).optional()?.is_some();
+            if !existe {
+                rel.erros.push(format!("{q}: questão não existe no banco"));
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO dificuldades (questao, autor, nivel, protocolo, porque, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(questao, autor) DO UPDATE SET nivel = excluded.nivel, protocolo = excluded.protocolo,
+                    porque = excluded.porque, t = excluded.t",
+                params![q, autor, nivel as i64, protocolo, s(it, "porque"), t],
+            )?;
+            rel.dificuldades += 1;
         }
         tx.commit()?;
         self.limpar_cache();

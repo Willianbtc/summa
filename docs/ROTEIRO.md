@@ -35,7 +35,9 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).
 - [x] (03/12) **Revisão com questão irmã**: o FSRS decide quando; a questão servida é uma inédita do mesmo nó/armadilha (D-044).
-- [ ] **Dificuldade pela IA com protocolo** (âncoras oficiais do mesmo nó), experimento num assunto com auditoria (AVALIACAO 4.1).
+- [x] (03/12) **Dificuldade pela IA com protocolo** (régua "ancoras-1", tabela própria, `prompt-dificuldade`, habilidade `summa-dificuldade`) e auditoria pareada com × sem (D-046). Experimento: 25 questões de Matemática; veredito espera 30+ respostas.
+- [x] (03/12) **Incidência incerta**: composição de assuntos sorteada numa Dirichlet em cada prova simulada (D-047).
+- [x] (03/12) **Semana da prova** coerente com os dias que faltam: ensaio geral marcado, reta curta sem simulado nem ranqueadas, logística da prova (D-048).
 - [x] (30/11) **Limiar ótimo de resposta no Cebraspe** a partir da calibração de certeza do próprio atleta (D-032). Também: redação na chance de aprovação, portão da Transpetro, meta conservadora; specs conferidas nos editais (D-033).
 - [ ] Corrigir as specs do site Órbita com as mesmas correções do D-033.
 - [ ] Calibração dos itens com os dados locais (máxima verossimilhança conjunta, só 1ª resposta) + **prior hierárquico por nó** da taxonomia.

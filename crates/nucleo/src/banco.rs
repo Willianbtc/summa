@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use summa_motor::medida::{b_do_rotulo, param};
+use summa_motor::medida::{b_do_nivel, b_do_rotulo, param};
 use summa_motor::regras;
 use summa_motor::spec::{chance_acaso, Chave};
 use summa_motor::{Concurso, Spec};
@@ -32,6 +32,11 @@ pub struct ItemInfo {
     /// Banca da questão, normalizada (D-043): a da própria questão se ela é oficial; senão a do
     /// concurso para o qual foi escrita (questão de professor ou de IA imita a banca dele).
     pub banca: Option<String>,
+    /// Nível de dificuldade dado pela IA com protocolo (média das classificações, 1–5; D-046).
+    pub nivel_ia: Option<f64>,
+    /// (b, vb) que a questão teria SEM a classificação da IA: só existe quando a classificação
+    /// está em uso. Serve à auditoria com × sem (a classificação ajuda a prever o acerto?).
+    pub sem_ia: Option<(f64, f64)>,
 }
 
 impl ItemInfo {
@@ -466,7 +471,8 @@ impl Banco {
         }
         let mut st = self.c.prepare(
             "SELECT id, concurso, disciplina, assunto, taxon, tipo, alternativas, dificuldade, b0, b, b_n, anulada, correta, suspensa, origem, banca,
-                    (SELECT c.banca FROM concursos c WHERE c.id = questoes.concurso) FROM questoes",
+                    (SELECT c.banca FROM concursos c WHERE c.id = questoes.concurso),
+                    (SELECT avg(d.nivel) FROM dificuldades d WHERE d.questao = questoes.id) FROM questoes",
         )?;
         let mut mapa = HashMap::new();
         let rows = st.query_map([], |r| {
@@ -484,10 +490,17 @@ impl Banco {
             let banca_q: Option<String> = r.get(15)?;
             let banca_c: Option<String> = r.get(16)?;
             let banca = if origem.as_deref() == Some("oficial") { banca_q.or(banca_c) } else { banca_c.or(banca_q) };
-            let (bb, vb) = match (b, b0) {
-                (Some(b), _) if bn >= 5 => (b, (param::VB / (1.0 + bn as f64 / 10.0)).max(0.04)),
-                (_, Some(b0)) => (b0, vb0),
-                _ => (b_do_rotulo(dif.as_deref().unwrap_or("media")), vb0),
+            // Ordem da dificuldade (D-046): calibrada pelas respostas (5+) > classificada pela
+            // IA com protocolo > a priori do Órbita (`b0`) > rótulo do autor.
+            let nivel_ia: Option<f64> = r.get(17)?;
+            let base = match b0 {
+                Some(b0) => (b0, vb0),
+                None => (b_do_rotulo(dif.as_deref().unwrap_or("media")), vb0),
+            };
+            let ((bb, vb), sem_ia) = match (b, nivel_ia) {
+                (Some(b), _) if bn >= 5 => ((b, (param::VB / (1.0 + bn as f64 / 10.0)).max(0.04)), None),
+                (_, Some(n)) => ((b_do_nivel(n), param::VB_PROTOCOLO), Some(base)),
+                _ => (base, None),
             };
             Ok(ItemInfo {
                 id: r.get(0)?,
@@ -502,6 +515,8 @@ impl Banco {
                 anulada: r.get::<_, i64>(11)? != 0 || r.get::<_, i64>(13)? != 0,
                 correta: r.get(12)?,
                 banca: banca.map(|b| normalizar_banca(&b)).filter(|b| !b.is_empty()),
+                nivel_ia,
+                sem_ia,
             })
         })?;
         for it in rows {

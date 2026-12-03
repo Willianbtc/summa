@@ -166,7 +166,11 @@ impl Banco {
     /// Fez simulado completo deste concurso nos últimos 21 dias? (exigência de Mestre ou acima)
     /// Completo = com tamanho de prova do edital (D-042): treino de aula de 3 questões não vale.
     pub fn ativo_em_simulado(&self, usuario: i64, concurso: &str) -> Result<bool> {
-        let desde = agora() - liga::DIAS_ATIVIDADE * DIA_MS as i64;
+        self.simulado_completo_desde(usuario, concurso, agora() - liga::DIAS_ATIVIDADE * DIA_MS as i64)
+    }
+
+    /// Terminou um simulado completo deste concurso desde o instante `desde` (ms)?
+    pub fn simulado_completo_desde(&self, usuario: i64, concurso: &str, desde: i64) -> Result<bool> {
         let mut st = self.c.prepare(
             "SELECT nota FROM sessoes WHERE usuario = ?1 AND concurso = ?2 AND modo IN ('simulado','sob-medida') AND estado = 'finalizada' AND descartada IS NULL AND fim >= ?3",
         )?;
@@ -333,7 +337,9 @@ impl Banco {
         let ritmo = ritmo(&cc, &resps, &pool, t);
         // Quanto o modelo já MEDIU: só a 1ª resposta a cada questão é medida limpa.
         let medidas = resps.iter().filter(|r| r.primeira).count();
-        let mut plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje, medidas);
+        // D-048: o ensaio geral da semana da prova já foi feito? (simulado completo nos 5 dias antes da prova)
+        let ensaio_feito = hz.fase == "semana-da-prova" && self.simulado_completo_desde(usuario, concurso, hz.prova - 5 * DIA_MS as i64)?;
+        let mut plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje, medidas, ensaio_feito);
         // redação que elimina e nunca foi medida: tarefa própria (antes do treino)
         if let (Some(rd), Some(est)) = (cc.spec.redacao.as_ref().filter(|r| r.pontos > 0.0), o.redacao) {
             if !est.medida && hz.fase != "vespera" {
@@ -361,7 +367,7 @@ impl Banco {
             "revisao": {"hoje": fila.len(), "importantes": importantes, "total": agenda.len()},
             "numeros": {"respondidas": resps.len(), "medidas": medidas, "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
                         "disponiveis_ineditas": disponiveis, "disponiveis_mesma_banca": disponiveis_banca, "pool_banca": com_banca,
-                        "auditoria": auditoria(&mk)},
+                        "auditoria": auditoria(&mk), "auditoria_dificuldade": auditoria_dificuldade(&resps, &itens)},
             "metacognicao": mc,
             "ritmo": ritmo,
             "armadilhas": self.armadilhas(&resps, &itens)?,
@@ -457,6 +463,13 @@ impl Banco {
         leitura.push("Revisão (D-044): quando uma questão vence, o Summa serve uma questão IRMÃ inédita do mesmo nó (mesma armadilha, mesma banca quando há); a original só volta se foi erro com certeza ou se não houver irmã. A resposta à irmã conta como revisão do conceito.".to_string());
         if p["armadilhas"].as_array().map_or(false, |a| !a.is_empty()) {
             leitura.push("armadilhas = equívocos em que o atleta caiu (rótulo do distrator marcado, campo `distratores` da questão). Gere questões cujos distratores repitam essas armadilhas com roupa nova.".to_string());
+        }
+        if let Some(ad) = p["numeros"]["auditoria_dificuldade"].as_object() {
+            leitura.push(format!(
+                "Dificuldade das questões: {} estão classificadas pela IA com protocolo (D-046, nível 1–5 → b de −1,2 a +1,2 logit). numeros.auditoria_dificuldade compara as previsões com × sem essa classificação nas respostas inéditas a questões classificadas (Brier menor é melhor; veredito só com {AUDITORIA_DIF_MIN}+ respostas e diferença acima de 2 erros padrão). Veredito atual: {}. Questões sem classificação ainda são tratadas como médias: classificar mais (habilidade summa-dificuldade) melhora a seleção pela dificuldade-alvo.",
+                ad.get("classificadas").and_then(|x| x.as_u64()).unwrap_or(0),
+                ad.get("veredito").and_then(|x| x.as_str()).unwrap_or("medindo")
+            ));
         }
         p["versao"] = crate::versao();
         p["usuario"] = json!({"id": u.id, "nome": u.nome});
@@ -573,6 +586,69 @@ pub fn ritmo(cc: &Concurso, resps: &[Resp], pool: &crate::banco::Pool, t: i64) -
            "geral": {"mediana_s": m, "n": n}, "prova_no_seu_ritmo_min": previsto_min, "disciplinas": disciplinas})
 }
 
+/// Abaixo disto a comparação com × sem a dificuldade da IA ainda é ruído (D-046).
+pub const AUDITORIA_DIF_MIN: usize = 30;
+
+/// A dificuldade classificada pela IA ajuda a prever o acerto do atleta? (D-046) O mesmo replay
+/// prequencial do modelo de conhecimento duas vezes, com e sem as classificações; compara as
+/// previsões feitas ANTES de cada resposta inédita (binária) a uma questão classificada.
+/// Diferença pareada de Brier com erro padrão: só há veredito quando passa de 2 erros padrão.
+pub fn auditoria_dificuldade(resps: &[Resp], itens: &HashMap<String, ItemInfo>) -> Value {
+    let classificadas = itens.values().filter(|it| it.nivel_ia.is_some()).count();
+    if classificadas == 0 {
+        return json!(null);
+    }
+    let mut evs: Vec<(Evento, Evento, bool)> = Vec::new();
+    for r in resps {
+        let Some(it) = itens.get(&r.questao) else { continue };
+        let Some(com) = evento_de(r, it, if r.primeira { 1.0 } else { W_REPETIDA }) else { continue };
+        let mut sem = com.clone();
+        if let Some((b, vb)) = it.sem_ia {
+            sem.b = b;
+            sem.vb = vb;
+        }
+        evs.push((com, sem, it.sem_ia.is_some()));
+    }
+    evs.sort_by_key(|e| e.0.t); // estável: a mesma ordem do replay
+    let (mut mc, mut msem) = (Modelo::novo(), Modelo::novo());
+    let (mut bc, mut bs, mut lc, mut ls) = (0.0, 0.0, 0.0, 0.0);
+    let mut dif: Vec<f64> = Vec::new();
+    let ll = |p: f64, y: f64| -(if y > 0.5 { p } else { 1.0 - p }).clamp(1e-6, 1.0).ln();
+    for (com, sem, classificada) in &evs {
+        let pc = mc.observar(com);
+        let ps = msem.observar(sem);
+        let Some(y) = com.y else { continue };
+        if !*classificada || com.w < 0.999 || !(y == 0.0 || y == 1.0) {
+            continue;
+        }
+        let (ec, es) = ((pc - y).powi(2), (ps - y).powi(2));
+        bc += ec;
+        bs += es;
+        lc += ll(pc, y);
+        ls += ll(ps, y);
+        dif.push(ec - es);
+    }
+    let n = dif.len();
+    if n == 0 {
+        return json!({"classificadas": classificadas, "n": 0, "veredito": "medindo"});
+    }
+    let nf = n as f64;
+    let media = dif.iter().sum::<f64>() / nf;
+    let ep = if n > 1 { (dif.iter().map(|d| (d - media).powi(2)).sum::<f64>() / (nf - 1.0)).sqrt() / nf.sqrt() } else { f64::NAN };
+    let veredito = if n < AUDITORIA_DIF_MIN || !ep.is_finite() {
+        "medindo"
+    } else if media < -2.0 * ep {
+        "ajuda"
+    } else if media > 2.0 * ep {
+        "atrapalha"
+    } else {
+        "empate"
+    };
+    json!({"classificadas": classificadas, "n": n, "min": AUDITORIA_DIF_MIN,
+           "brier_com": bc / nf, "brier_sem": bs / nf, "logloss_com": lc / nf, "logloss_sem": ls / nf,
+           "diferenca": media, "ep": if ep.is_finite() { json!(ep) } else { json!(null) }, "veredito": veredito})
+}
+
 fn auditoria(m: &Modelo) -> Value {
     if m.preq.n < 20 {
         return json!(null);
@@ -587,6 +663,12 @@ fn auditoria(m: &Modelo) -> Value {
 pub const MEDIDAS_DIAGNOSTICO: usize = 40;
 
 /// Plano do dia: a comissão técnica decide, o atleta executa.
+///
+/// Semana da prova (D-048): o plano acompanha os dias que faltam. Com 5 dias ou mais, avisa
+/// quando será o ensaio geral; com 3 ou 4 dias, o ensaio geral é HOJE (se ainda não foi feito);
+/// com menos de 3 dias, nada de simulado nem de questões ranqueadas: revisão dos erros, treino
+/// curto e a logística da prova. Na véspera, descanso.
+#[allow(clippy::too_many_arguments)]
 fn plano_do_dia(
     hz: &Horizonte,
     revisoes: usize,
@@ -595,38 +677,67 @@ fn plano_do_dia(
     valor: &[summa_motor::estudo::ValorAssunto],
     feitas_hoje: usize,
     medidas: usize,
+    ensaio_feito: bool,
 ) -> Value {
     let mut tarefas = Vec::new();
     if hz.fase == "vespera" {
         tarefas.push(json!({"tipo": "descanso", "titulo": "Véspera: descanso ativo",
             "porque": "Sono consolida a memória (Walker 2017; Diekelmann & Born 2010). Revisão leve de 20 min no máximo, material da prova separado, dormir cedo."}));
-        return json!({"fase": hz.fase, "tarefas": tarefas});
+        return json!({"fase": hz.fase, "dias": hz.dias, "oficial": hz.oficial, "feitas_hoje": feitas_hoje, "medidas": medidas, "diagnostico": false, "tarefas": tarefas});
     }
+    let semana = hz.fase == "semana-da-prova";
+    // reta curta: menos de 3 dias para a prova (a véspera já saiu acima)
+    let curta = semana && hz.dias < 3.0;
     // Sem medida, "pontos fracos" e "chance de aprovação" são quase só o edital: o passo de
     // maior valor de informação é uma prova completa, que mede todas as disciplinas de uma vez.
-    let diagnostico = medidas < MEDIDAS_DIAGNOSTICO;
+    // A 2 dias da prova, porém, uma prova inteira cansa mais do que informa.
+    let diagnostico = medidas < MEDIDAS_DIAGNOSTICO && !curta;
     if diagnostico {
         tarefas.push(json!({"tipo": "diagnostico", "titulo": "Simulado diagnóstico: uma prova anterior completa, no tempo da prova",
             "detalhe": format!("O Summa mediu {medidas} respostas inéditas; precisa de pelo menos {MEDIDAS_DIAGNOSTICO} para conhecer você."),
             "porque": "Sem medida, a chance de aprovação parte do candidato médio e os \"pontos fracos\" são só o peso do edital. Uma prova completa mede todas as disciplinas de uma vez, treina o ritmo e destrava o resto do plano. Se parar no meio, as questões que você não alcançou não contam contra você."}));
     }
-    if revisoes > 0 {
-        tarefas.push(json!({"tipo": "revisao", "titulo": format!("Revisar {} questões vencidas", revisoes.min(80)),
-            "detalhe": if importantes > 0 { format!("{importantes} erradas com certeza (prioridade máxima)") } else { String::new() },
-            "porque": "FSRS: rever no momento em que a chance de lembrar cai para 90% dá o maior ganho de memória por minuto."}));
+    // o ensaio geral do dia: vem antes de tudo, porque pede a prova inteira no horário real
+    let ensaio_hoje = semana && !curta && !ensaio_feito && !diagnostico && hz.dias < 5.0;
+    if ensaio_hoje {
+        tarefas.push(json!({"tipo": "simulado", "titulo": "Ensaio geral HOJE: uma prova completa, no horário e na duração da prova",
+            "detalhe": "Comece na hora em que a prova começa, use o tempo exato dela, sem pausa e sem consulta, marcando as respostas como no dia.",
+            "porque": "Faltam 3 ou 4 dias: perto o bastante para ensaiar ritmo, horário e estratégia (ordem das disciplinas, quando chutar), longe o bastante para descansar do esforço antes da prova. Depois dele, só revisão e treino leve."}));
     }
-    let (n_fracos, n_avulsas, simulado) = match hz.fase {
-        "base" => (30, 15, "1 simulado completo por semana"),
-        "construcao" => (30, 15, "1 simulado completo por semana, no horário da prova"),
-        "reta-final" => (20, 10, "2 simulados completos por semana, no horário e duração da prova"),
-        _ => (10, 5, "1 ensaio geral 3 ou 4 dias antes da prova; depois, só revisão"),
+    if revisoes > 0 {
+        let limite = if curta { 40 } else { 80 };
+        let n = revisoes.min(limite);
+        tarefas.push(json!({"tipo": "revisao", "titulo": format!("Revisar {n} {}", if n == 1 { "questão vencida" } else { "questões vencidas" }),
+            "detalhe": if importantes > 0 { format!("{importantes} erradas com certeza (prioridade máxima)") } else { String::new() },
+            "porque": if curta {
+                "Nos últimos dias, rever o que você já errou rende mais do que assunto novo: é o erro que mais tende a se repetir na prova. Comece pelas erradas com certeza (as armadilhas em que você caiu convicto)."
+            } else {
+                "FSRS (o algoritmo de revisão espaçada): rever no momento em que a chance de lembrar cai para 90% dá o maior ganho de memória por minuto."
+            }}));
+    }
+    let (n_fracos, n_avulsas, simulado): (usize, usize, Option<String>) = match hz.fase {
+        "base" => (30, 15, Some("1 simulado completo por semana".into())),
+        "construcao" => (30, 15, Some("1 simulado completo por semana, no horário da prova".into())),
+        "reta-final" => (20, 10, Some("2 simulados completos por semana, no horário e duração da prova".into())),
+        _ if curta => (10, 0, None),
+        _ if ensaio_feito => (10, 5, None),
+        // o ensaio de hoje já entrou no topo do plano
+        _ if ensaio_hoje || diagnostico => (10, 5, None),
+        _ => {
+            let em = (hz.dias - 3.0).floor().max(1.0) as i64;
+            (10, 5, Some(format!("Ensaio geral daqui a {em} {}: uma prova completa no horário e na duração da prova, 3 ou 4 dias antes dela. Até lá, treino e revisão.", if em == 1 { "dia" } else { "dias" })))
+        }
     };
     if let Some(top) = valor.first() {
         let nomes: Vec<String> = valor.iter().take(3).map(|v| v.nome.clone()).collect();
-        tarefas.push(json!({"tipo": "fracos",
-            "titulo": if diagnostico { format!("Treino onde a nota mais rende: {n_fracos} questões") } else { format!("Treino de pontos fracos: {n_fracos} questões") },
+        tarefas.push(json!({"tipo": "fracos", "quantidade": n_fracos,
+            "titulo": if curta { format!("Treino curto: {n_fracos} questões onde a nota mais rende") }
+                else if diagnostico { format!("Treino onde a nota mais rende: {n_fracos} questões") }
+                else { format!("Treino de pontos fracos: {n_fracos} questões") },
             "detalhe": nomes.join(" · "),
-            "porque": if diagnostico {
+            "porque": if curta {
+                "Poucas questões, só para manter o ritmo e a confiança: a esta altura, maratona cansa e assunto novo confunde mais do que ensina.".to_string()
+            } else if diagnostico {
                 "Por enquanto a ordem vem do peso de cada assunto na prova (edital e incidência da banca), não de fraquezas medidas. Depois do diagnóstico ela passa a mirar os seus pontos fracos de verdade.".to_string()
             } else if top.d_aprov >= 0.0005 {
                 format!("São os assuntos onde estudar mais aumenta a chance de aprovação (o 1º vale +{:.1} ponto percentual por meio logit).", top.d_aprov * 100.0)
@@ -634,13 +745,20 @@ fn plano_do_dia(
                 format!("São os assuntos que mais somam nota esperada (+{:.2} ponto no 1º) e mais reduzem o risco de eliminação.", top.d_pontos)
             }}));
     }
-    if ineditas > 0 {
+    if ineditas > 0 && n_avulsas > 0 {
         tarefas.push(json!({"tipo": "avulsa", "titulo": format!("{n_avulsas} questões ranqueadas"),
             "porque": "Medida limpa do seu nível: questão inédita, escolhida na dificuldade que mais informa."}));
     }
-    if !diagnostico {
-        tarefas.push(json!({"tipo": "simulado", "titulo": "Simulado", "detalhe": simulado,
+    if let Some(s) = simulado.filter(|_| !diagnostico) {
+        let agendado = semana;
+        tarefas.push(json!({"tipo": if agendado { "ensaio" } else { "simulado" },
+            "titulo": if agendado { "Ensaio geral" } else { "Simulado" }, "detalhe": s,
             "porque": "Prova completa treina ritmo, resistência e estratégia; é o que a previsão mais precisa para ser confiável."}));
+    }
+    if curta {
+        tarefas.push(json!({"tipo": "logistica", "titulo": "Logística da prova",
+            "detalhe": "Confira no cartão de confirmação o local e o horário (e o caminho até lá) · separe o documento oficial com foto · caneta esferográfica de tinta preta, de corpo transparente · leia no edital o que pode e o que não pode entrar na sala · acorde no horário em que vai acordar no dia da prova.",
+            "porque": "Resolver agora o que pode dar errado tira essas dúvidas da cabeça no dia; acordar no horário da prova deixa você alerta na hora certa. As regras de material mudam de edital para edital: valem as do seu."}));
     }
     json!({"fase": hz.fase, "dias": hz.dias, "oficial": hz.oficial, "feitas_hoje": feitas_hoje, "medidas": medidas, "diagnostico": diagnostico, "tarefas": tarefas})
 }
@@ -656,4 +774,53 @@ pub fn fim_do_dia(t: i64) -> i64 {
     let dt = Local.timestamp_millis_opt(t).single().unwrap_or_else(Local::now);
     let fim = dt.date_naive().and_hms_opt(23, 59, 59).unwrap();
     Local.from_local_datetime(&fim).single().map(|x| x.timestamp_millis()).unwrap_or(t)
+}
+
+#[cfg(test)]
+mod testes_plano {
+    use super::*;
+    use summa_motor::estudo::{horizonte, ValorAssunto};
+
+    fn tipos(p: &Value) -> Vec<String> {
+        p["tarefas"].as_array().unwrap().iter().map(|t| t["tipo"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// D-048: a semana da prova acompanha os dias que faltam.
+    #[test]
+    fn semana_da_prova_segue_os_dias_que_faltam() {
+        let dia = DIA_MS as i64;
+        let agora = 1_800_000_000_000i64;
+        let valor = vec![ValorAssunto { a: "a".into(), nome: "Porcentagem".into(), d_aprov: 0.01, d_primeiro: 0.0, d_pontos: 0.5, d_elim: 0.0, dominio: 0.6, esperadas: 3.0, score: 1.0 }];
+        let plano = |dias: f64, ensaio_feito: bool| {
+            let hz = horizonte(Some(agora + (dias * dia as f64) as i64), agora, agora);
+            plano_do_dia(&hz, 12, 2, 300, &valor, 0, 500, ensaio_feito)
+        };
+        // 6,5 dias: o ensaio é daqui a 3 dias, ainda dá para medir com questões ranqueadas
+        let p = plano(6.5, false);
+        assert_eq!(p["fase"], "semana-da-prova");
+        let t = tipos(&p);
+        assert!(t.contains(&"ensaio".to_string()) && t.contains(&"avulsa".to_string()), "{t:?}");
+        let ensaio = p["tarefas"].as_array().unwrap().iter().find(|x| x["tipo"] == "ensaio").unwrap();
+        assert!(ensaio["detalhe"].as_str().unwrap().contains("daqui a 3 dias"));
+        // 3,5 dias: ensaio geral HOJE, no topo
+        let t = tipos(&plano(3.5, false));
+        assert_eq!(t[0], "simulado", "{t:?}");
+        // ensaio já feito: não pede outro
+        let t = tipos(&plano(3.5, true));
+        assert!(!t.contains(&"simulado".to_string()) && !t.contains(&"ensaio".to_string()), "{t:?}");
+        // 2,7 dias: nada de simulado nem de ranqueadas; revisão, treino curto e logística
+        let p = plano(2.7, false);
+        let t = tipos(&p);
+        assert_eq!(t, vec!["revisao", "fracos", "logistica"], "{t:?}");
+        let fr = &p["tarefas"][1];
+        assert_eq!(fr["quantidade"], 10);
+        // mesmo sem medida, a 2 dias da prova não pede um diagnóstico inteiro
+        let hz = horizonte(Some(agora + (2.5 * dia as f64) as i64), agora, agora);
+        assert!(!tipos(&plano_do_dia(&hz, 0, 0, 300, &valor, 0, 3, false)).contains(&"diagnostico".to_string()));
+        // véspera: só descanso
+        assert_eq!(tipos(&plano(0.8, false)), vec!["descanso"]);
+        // fora da semana da prova, o plano de sempre
+        let t = tipos(&plano(20.0, false));
+        assert_eq!(t, vec!["revisao", "fracos", "avulsa", "simulado"], "{t:?}");
+    }
 }

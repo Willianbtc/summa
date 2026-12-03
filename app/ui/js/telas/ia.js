@@ -115,13 +115,13 @@ export async function render(el) {
   api("semente").then((s) => {
     if (!s.disponivel) return;
     const f = s.faltando || {};
-    const falta = (f.questoes || 0) + (f.provas || 0) + (f.aulas || 0) + (f.concursos || 0);
+    const falta = (f.questoes || 0) + (f.provas || 0) + (f.aulas || 0) + (f.concursos || 0) + (f.dificuldades || 0);
     const linha = `${num(s.questoes)} questões · ${num(s.provas)} provas · ${num(s.concursos)} concursos · ${num(s.aulas)} aulas`;
     if (!falta) {
       limpar(pacote, h("div.sep"), h("div.mudo", { style: { fontSize: "12.5px" } }, `Pacote do Summa ${s.programa || ""}: ${linha}. Tudo já está na sua pasta.`));
       return;
     }
-    const partes = [f.questoes && `${num(f.questoes)} questões`, f.provas && `${num(f.provas)} provas`, f.concursos && `${num(f.concursos)} concursos`, f.aulas && `${num(f.aulas)} aulas`].filter(Boolean).join(", ");
+    const partes = [f.questoes && `${num(f.questoes)} questões`, f.provas && `${num(f.provas)} provas`, f.concursos && `${num(f.concursos)} concursos`, f.aulas && `${num(f.aulas)} aulas`, f.dificuldades && `${num(f.dificuldades)} dificuldades classificadas`].filter(Boolean).join(", ");
     limpar(pacote, h("div.sep"),
       h("div.rotulo", "Pacote do Summa"),
       h("p.mudo", { style: { margin: "4px 0 10px", fontSize: "13px" } }, `O programa veio com ${linha}. Faltam na sua pasta: ${partes}. Trazer só acrescenta: nada seu é apagado nem muda.`),
@@ -129,7 +129,7 @@ export async function render(el) {
         ev.target.disabled = true;
         try {
           const r = await api("mesclar_semente");
-          toast(`Trazido: ${num(r.questoes || 0)} questões, ${num(r.provas || 0)} provas, ${num(r.arquivos?.aulas || 0)} aulas.`);
+          toast(`Trazido: ${num(r.questoes || 0)} questões, ${num(r.provas || 0)} provas, ${num(r.arquivos?.aulas || 0)} aulas${r.dificuldades ? `, ${num(r.dificuldades)} dificuldades` : ""}.`);
           await recarregarEstado(); atualizarTopo(); redesenhar();
         } catch (x) { erro(x); ev.target.disabled = false; }
       } } }, "Trazer o que falta"));
@@ -137,7 +137,7 @@ export async function render(el) {
 
   function mostrar(r) {
     limpar(resultado, h("div", { style: { marginTop: "10px" } },
-      h("div.chip.certo", `${r.questoes_novas} novas · ${r.questoes_atualizadas} atualizadas · ${r.provas} provas · ${r.concursos} concursos`),
+      h("div.chip.certo", `${r.questoes_novas} novas · ${r.questoes_atualizadas} atualizadas · ${r.provas} provas · ${r.concursos} concursos${r.dificuldades ? ` · ${r.dificuldades} dificuldades` : ""}`),
       r.erros?.length ? h("div.erro-caixa", { style: { marginTop: "8px", maxHeight: "160px", overflow: "auto" } }, r.erros.slice(0, 30).join("\n")) : null));
   }
 }
