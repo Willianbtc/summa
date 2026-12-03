@@ -2,7 +2,7 @@
 resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para uma IA que abre o projeto sem contexto. Cada algoritmo com fórmula, parâmetros, arquivo e limitação; dados, telas, relatório da IA e glossário. Leia antes de mexer no programa ou de analisar o desempenho do atleta.
 ---
 
-# Como o Summa funciona (guia para a IA, versão 0.3.0 + D-032 e D-033)
+# Como o Summa funciona (guia para a IA, versão 0.6.0)
 
 > **Para quem é:** uma IA (ou pessoa) que abre o Summa sem saber nada. Leia isto inteiro uma
 > vez; depois use os links. Estado medido em **30/11/2026**. Avaliação crítica e o que fazer
@@ -184,6 +184,15 @@ concurso nesse assunto, pega uma das 5 mais perto da dificuldade que dá ~65% de
 (máxima informação com acaso). **Limite:** as dificuldades do banco são quase todas iguais
 (ver AVALIACAO), então na prática é um sorteio dentro do assunto.
 
+**Pool por nó (D-043, 0.6.0).** "As inéditas do concurso" incluem as de **outros concursos da
+mesma banca** que caem num nó do edital, no mesmo formato da disciplina (`Banco::pool`). Banca
+da questão: a dela, se oficial; a do concurso para o qual foi escrita, se de professor ou de IA
+(normalizada: "Fundação CESGRANRIO" = "Cesgranrio"). O nó leva ao assunto do edital em que ele
+mais aparece nas questões do próprio concurso (ou ao `taxon` da spec). Vale para a ranqueada, o
+sob medida, os pontos fracos, a ordem do treino e a revisão com irmã; a questão aparece com a
+disciplina e o assunto deste edital e o chip "de <concurso>". Desliga em Configurações
+(`config.pool_banca`). Transpetro: 835 próprias + 582 da Cesgranrio (BB, Caixa) = 1.417.
+
 ### 4.8 Data da prova e projeção (`estudo.rs`)
 - Sem data oficial: **data fictícia conservadora** = 90 dias depois de escolher o concurso, nunca
   menos de 45 dias à frente (D-009). Fases: base > 90 dias, construção 31–90, reta final 8–30,
@@ -197,6 +206,26 @@ concurso nesse assunto, pega uma das 5 mais perto da dificuldade que dá ~65% de
 resposta: erro/branco 1, acerto no chute 2, com dúvida 3, com certeza 4. Retenção-alvo 90%;
 **erro com certeza** 95% e topo da fila (hipercorreção); **dia D**: revisão que cairia depois de
 2 dias antes da prova, com lembrança na prova abaixo de 95%, é puxada para 2 dias antes.
+
+**Questão irmã (D-044, 0.6.0).** O FSRS decide quando; na hora de revisar, vem uma **inédita do
+mesmo nó** (mesmo formato, dificuldade mais parecida; bônus para mesma banca, pool do concurso e
+mesma armadilha do erro). Erro com certeza (ou sem irmã disponível) volta na própria questão. O
+vínculo fica em `sessoes.extra` (`{"irmas": {irmã: original}}`) e a resposta à irmã revisa o
+**cartão da original** (`analise.rs::irmas_da_revisao`); a irmã não vira cartão.
+
+### 4.9b Ritmo: o passo da prova (`estrategia.rs::orcamento_de_tempo`, D-045, 0.6.0)
+Passo = (duração − reserva) ÷ questões; reserva = mín(5% da duração, 10 min) para o
+cartão-resposta. Transpetro: (240 − 10) ÷ 60 = 3:50 por questão.
+- **Simulado** (`sessao.ritmo`): chip de folga no topo = questões feitas × passo − tempo gasto
+  (a questão na tela só é cobrada quando passa do passo); avisos que ficam até fechar: atraso
+  maior que máx(5 min, 5% da duração), 15 min do fim com as em branco (marcar todas só se
+  `pontuacao.errada >= branco`) e a hora do cartão-resposta. O `ms` de cada questão soma as
+  visitas (a tela grava a parcela ao sair da questão marcada; o banco soma).
+- **Treino/ranqueada**: "⏱ tempo / passo" na questão (ouro > passo, vermelho > 2× passo).
+- **Resultado**: "Onde foi o tempo" por disciplina; questões acima do dobro do passo.
+- **Painel / relatório / treinador** (`analise.rs::ritmo`): mediana por disciplina dos últimos
+  60 dias (só respostas com 0 < ms < 30 min; 5+ para ter situação: folga ≤ 90% do passo,
+  no limite ≤ 115%, lento acima) e a prova inteira no seu passo.
 
 ### 4.10 Metacognição e cansaço (`meta.rs`)
 Acerto por nível de certeza; confiabilidade do "certeza" (deveria passar de 90%); excesso de
@@ -306,10 +335,10 @@ Nenhuma questão ainda tem `distratores`.
 1. Dificuldade dos itens quase plana: a TRI vira, na prática, proporção de acerto com prior.
 2. Calibração empírica dos itens (`b`, `b_n`) ainda não existe; com um usuário só, não há como.
 3. Incidência com amostra pequena e sem incerteza propagada.
-4. Revisão FSRS repete a mesma questão (risco de decorar o gabarito em vez do conceito).
-5. A ranqueada só usa questões do próprio concurso, mesmo quando outro concurso da mesma banca
-   tem questões do mesmo nó.
-6. Tempo de resposta (`ms`) é gravado e não entra em nenhum modelo.
+4. ~~Revisão FSRS repete a mesma questão~~ resolvido na 0.6.0 (questão irmã, D-044).
+5. ~~A ranqueada só usa questões do próprio concurso~~ resolvido na 0.6.0 (pool por nó, D-043).
+6. Tempo de resposta (`ms`) vira ritmo na tela e no relatório (D-045), mas ainda não entra no
+   modelo de conhecimento (acertar devagar conta igual a acertar rápido).
 
 ## 9. Glossário
 | Termo | Quer dizer |

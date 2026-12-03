@@ -395,6 +395,33 @@ impl Banco {
                 ));
             }
         }
+        // ritmo (D-045): tempo por questão contra o orçamento da prova
+        let rt = &d["ritmo"];
+        if let (Some(orc), Some(ds)) = (rt["orcamento_s"].as_f64(), rt["disciplinas"].as_array().filter(|v| !v.is_empty())) {
+            let mmss = |x: f64| format!("{}min{:02}s", (x / 60.0).floor() as i64, (x % 60.0).round() as i64);
+            s.push_str(&format!(
+                "\nMeu ritmo (tempo mediano por questão; a prova dá {} por questão, já guardando {:.0} min para a folha de respostas):\n",
+                mmss(orc),
+                rt["reserva_min"].as_f64().unwrap_or(0.0)
+            ));
+            for x in ds {
+                let sit = match x["situacao"].as_str().unwrap_or("") {
+                    "lento" => "LENTO: risco de faltar tempo",
+                    "no-limite" => "no limite",
+                    "folga" => "com folga",
+                    _ => "poucas respostas",
+                };
+                s.push_str(&format!(
+                    "- {}: {} ({} respostas, {sit})\n",
+                    x["nome"].as_str().unwrap_or(""),
+                    mmss(x["mediana_s"].as_f64().unwrap_or(0.0)),
+                    x["n"].as_u64().unwrap_or(0)
+                ));
+            }
+            if let (Some(pm), Some(dur)) = (rt["prova_no_seu_ritmo_min"].as_f64(), rt["duracao_min"].as_f64()) {
+                s.push_str(&format!("No meu ritmo, a prova inteira levaria {pm:.0} min (ela tem {dur:.0}).\n"));
+            }
+        }
         let rev = &d["revisao"];
         s.push_str(&format!("\nRevisão espaçada: {} questões para rever hoje.\n", rev["hoje"].as_i64().unwrap_or(0)));
         if let Some(t) = d["plano"]["tarefas"].as_array().filter(|t| !t.is_empty()) {

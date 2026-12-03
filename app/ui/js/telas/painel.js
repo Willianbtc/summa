@@ -1,5 +1,5 @@
 // PAINEL — a sala de controle do atleta.
-import { api, h, icone, pct, num, sinal, data, erro, toast } from "../lib/base.js";
+import { api, h, icone, pct, num, sinal, data, erro, toast, duracao } from "../lib/base.js";
 import { emblema, linha, histograma, barrinhas, corDominio, CORES_FAIXA } from "../lib/graficos.js";
 import { S, ir } from "../app.js";
 import { iniciarSessao, opcoesFracos, origemFracos, ORIGENS_FRACOS } from "./jogar.js";
@@ -157,8 +157,30 @@ export async function render(el) {
     h("div.grade.g2", { style: { gap: "12px" } },
       h("div", h("div.kpi.p.num", num(p.numeros.respondidas)), h("div.rotulo", "respondidas")),
       h("div", h("div.kpi.p.num", pct(p.numeros.acerto)), h("div.rotulo", "acerto geral")),
-      h("div", h("div.kpi.p.num", num(p.numeros.disponiveis_ineditas)), h("div.rotulo", "inéditas p/ você")),
+      h("div", h("div.kpi.p.num", num(p.numeros.disponiveis_ineditas)), h("div.rotulo", { title: p.numeros.disponiveis_mesma_banca ? `Inclui ${num(p.numeros.disponiveis_mesma_banca)} de outros concursos da mesma banca, nos assuntos do seu edital` : "Questões que você nunca viu" }, "inéditas p/ você"),
+        p.numeros.disponiveis_mesma_banca ? h("div.mudo.num", { style: { fontSize: "11.5px" } }, `${num(p.numeros.disponiveis_mesma_banca)} da mesma banca`) : null),
       h("div", h("div.kpi.p.num", aud ? num(aud.brier, 3) : "—"), h("div.rotulo", { title: "Erro de Brier das previsões do próprio modelo (menor é melhor; 0,25 = chute)" }, "auditoria do modelo"))));
+
+  // ---------- ritmo: o seu tempo por questão contra o passo da prova (D-045) ----------
+  const rt = p.ritmo;
+  const SIT = { lento: ["lento", "errado", "risco de faltar tempo"], "no-limite": ["no limite", "ouro", "sem folga"], folga: ["com folga", "certo", "sobra tempo"], pouco: ["poucas", "", "menos de 5 respostas com tempo"] };
+  const cardRitmo = rt?.orcamento_s ? h("div.card",
+    h("h3", "Seu ritmo", h("span.dir.mudo", { title: `A prova tem ${num(rt.duracao_min)} minutos; tirando ${num(rt.reserva_min)} de reserva para o cartão-resposta, sobra este tempo para cada questão` }, `${duracao(rt.orcamento_s * 1000)} / questão`)),
+    rt.prova_no_seu_ritmo_min != null
+      ? h("div", { style: { marginBottom: "8px" } },
+        h("div.linha", { style: { alignItems: "baseline", gap: "8px" } },
+          h("div.kpi.p.num", { style: { whiteSpace: "nowrap", color: rt.prova_no_seu_ritmo_min > rt.duracao_min - rt.reserva_min ? "var(--errado)" : "var(--certo)" } }, `${num(rt.prova_no_seu_ritmo_min)} min`),
+          h("span.mudo", `para a prova inteira (ela tem ${num(rt.duracao_min)})`)),
+        h("div.mudo", { style: { fontSize: "12px" } }, "No seu passo dos últimos 60 dias: o tempo do meio (mediana) de cada disciplina × as questões dela na prova."))
+      : h("div.mudo", { style: { fontSize: "12.5px", marginBottom: "8px" } }, "Ainda há poucas respostas com tempo medido. Um simulado cronometrado mostra o seu passo de verdade."),
+    (rt.disciplinas || []).map((d) => {
+      const [rot, cls, dica] = SIT[d.situacao] || SIT.pouco;
+      return h("div.linha.entre", { style: { padding: "5px 0", borderBottom: "1px solid var(--borda)" } },
+        h("span", d.nome),
+        h("div.linha", { style: { gap: "8px" } },
+          h("span.num.mudo", { style: { fontSize: "12.5px" }, title: `tempo do meio entre ${d.n} respostas` }, duracao(d.mediana_s * 1000)),
+          h("span.chip" + (cls ? "." + cls : ""), { title: dica }, rot)));
+    })) : null;
 
   // ---------- certo/errado: quando responder (D-032) ----------
   const ce = p.estrategia_ce;
@@ -189,5 +211,5 @@ export async function render(el) {
     h("div.grade.g3", { style: { marginTop: "16px" } }, h("div.span2", cardPlano), cardRevisao),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardMapa, cardValor),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardHist, cardMeta),
-    h("div.grade.g3", { style: { marginTop: "16px" } }, cardNumeros, cardCe, cardArmadilhas));
+    h("div.grade.g3", { style: { marginTop: "16px" } }, cardNumeros, cardRitmo, cardCe, cardArmadilhas));
 }

@@ -1,0 +1,30 @@
+# Testes automáticos: a cada envio e a cada pedido de mudança, o GitHub compila o motor, o
+# núcleo e a linha de comando e roda todos os testes. Se algo quebrar, a página do projeto
+# mostra um X vermelho no envio.
+name: testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Testes do motor e do núcleo
+        run: cargo test -p summa-motor -p summa-nucleo
+      - name: Compila a linha de comando
+        run: cargo build -p summa-cli
+      - name: Telas sem erro de sintaxe
+        shell: bash
+        run: |
+          for f in $(find app/ui/js -name '*.js'); do
+            cp "$f" "$RUNNER_TEMP/check.mjs" && node --check "$RUNNER_TEMP/check.mjs" || { echo "erro de sintaxe em $f"; exit 1; }
+          done

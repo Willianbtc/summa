@@ -198,6 +198,15 @@ label.campo { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px
 .relogio.alerta { color: var(--aviso); }
 .progresso-q { flex: 1; max-width: 420px; }
 .sessao-corpo { overflow: auto; }
+/* ritmo (D-045): aviso que fica até fechar, folga no topo, tempo da questão e atalhos à vista */
+.sessao-meio { display: flex; flex-direction: column; min-height: 0; }
+.sessao-meio .sessao-corpo { flex: 1; min-height: 0; }
+.aviso-ritmo { margin: 10px 24px 0; align-items: center; gap: 10px; font-size: 13.5px; line-height: 1.45; }
+.ritmo-chip { font-weight: 600; white-space: nowrap; }
+.tempo-q { margin-left: auto; white-space: nowrap; }
+.atalhos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 7px 24px; border-top: 1px solid var(--borda); background: var(--fundo-2); color: var(--mudo); font-size: 12px; }
+.atalhos > span { display: inline-flex; align-items: center; gap: 3px; }
+.atalhos .tecla { height: 18px; line-height: 16px; min-width: 18px; font-size: 10.5px; }
 .questao-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; max-width: 980px; margin: 0 auto; padding: 26px 28px 80px; }
 .questao-wrap.com-texto { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 1500px; gap: 28px; }
 .texto-base { background: var(--painel); border: 1px solid var(--borda); border-radius: var(--raio); padding: 20px 24px; font: 15.5px/1.75 var(--f-leitura); color: #DCD9D2; max-height: calc(100vh - 190px); overflow: auto; position: sticky; top: 0; }

@@ -736,4 +736,187 @@ mod testes {
         assert!(!dir.join("fora.png").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// Dois concursos da mesma banca (escrita de jeitos diferentes) com questões nos mesmos nós
+    /// da taxonomia, mais um de outra banca. Para o pool (D-043) e a revisão com irmã (D-044).
+    fn banco_mesma_banca() -> Banco {
+        let mut b = Banco::em_memoria().unwrap();
+        for (id, banca) in [("ta", "Cesgranrio"), ("tb", "Fundação CESGRANRIO"), ("tc", "Cebraspe")] {
+            b.importar_valor(
+                &json!({"id": id, "nome": id, "banca": banca, "duracao_min": 240,
+                    "disciplinas": [{"id": if id == "ta" { "lp" } else { "port" }, "nome": "Português", "questoes": 60,
+                        "assuntos": if id == "ta" {
+                            json!([{"id": "lp-crase", "nome": "Crase", "questoes": 30}, {"id": "lp-reg", "nome": "Regência", "questoes": 30}])
+                        } else {
+                            let p = &id[1..2];
+                            json!([{"id": format!("{p}-crase"), "nome": "Crase", "questoes": 30}, {"id": format!("{p}-pont"), "nome": "Pontuação", "questoes": 30}])
+                        }}]}),
+                "spec",
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap();
+        }
+        let q = |id: &str, conc: &str, assunto: &str, taxon: &str, origem: &str, banca: &str, tipo: &str| {
+            let mut v = json!({"id": id, "concurso": conc, "disciplina": if conc == "ta" { "lp" } else { "port" }, "assunto": assunto, "taxon": taxon, "tipo": tipo,
+                "enunciado": format!("Questão {id}"), "correta": "C", "origem": origem, "banca": banca, "comentario": "porque C"});
+            if tipo == "me" {
+                v["alternativas"] = json!({"A": "a", "B": "b", "C": "c", "D": "d", "E": "e"});
+            }
+            v
+        };
+        let mut qs = Vec::new();
+        for i in 0..4 {
+            qs.push(q(&format!("ta-c{i}"), "ta", "lp-crase", "lp.sintaxe.crase", "oficial", "Cesgranrio", "me"));
+            qs.push(q(&format!("ta-r{i}"), "ta", "lp-reg", "lp.sintaxe.regencia", "oficial", "Cesgranrio", "me"));
+        }
+        // de fora: mesma banca (oficial e de professor), outra banca, outro formato, nó fora do edital
+        qs.push(q("tb-c1", "tb", "b-crase", "lp.sintaxe.crase", "oficial", "CESGRANRIO", "me"));
+        qs.push(q("tb-c2", "tb", "b-crase", "lp.sintaxe.crase", "professor", "Estratégia Concursos", "me"));
+        qs.push(q("tb-fcc", "tb", "b-crase", "lp.sintaxe.crase", "oficial", "FCC", "me"));
+        qs.push(q("tb-ce", "tb", "b-crase", "lp.sintaxe.crase", "oficial", "Cesgranrio", "ce"));
+        qs.push(q("tb-pont", "tb", "b-pont", "lp.sintaxe.pontuacao", "oficial", "Cesgranrio", "me"));
+        qs.push(q("tc-c1", "tc", "c-crase", "lp.sintaxe.crase", "oficial", "Cebraspe", "me"));
+        let r = b.importar_valor(&json!({"summa": 1, "tipo": "pacote", "id": "mb", "questoes": qs}), "mb", &Default::default(), &Default::default()).unwrap();
+        assert_eq!(r.questoes_novas, 14, "{:?}", r.erros);
+        b
+    }
+
+    #[test]
+    fn pool_por_no_junta_a_mesma_banca() {
+        // D-043: questão de outro concurso da MESMA banca, do mesmo formato e de um nó do edital
+        // serve ao concurso; outra banca, outro formato e nó fora do edital, não.
+        assert_eq!(banco::normalizar_banca("Fundação CESGRANRIO"), "cesgranrio");
+        assert_eq!(banco::normalizar_banca("Cesgranrio (estilo)"), "cesgranrio");
+        assert_eq!(banco::normalizar_banca("Cespe/UnB"), "cebraspe");
+        let mut b = banco_mesma_banca();
+        let pool = b.pool("ta").unwrap();
+        let mut de_fora: Vec<&str> = pool.mapa.iter().filter(|(_, (_, p))| !p).map(|(k, _)| k.as_str()).collect();
+        de_fora.sort();
+        assert_eq!(de_fora, vec!["tb-c1", "tb-c2"], "só a oficial da mesma banca e a de professor escrita para ela");
+        assert_eq!(pool.assunto("tb-c1"), Some("lp-crase"), "o nó leva ao assunto do edital");
+        assert_eq!(pool.mapa.len(), 10);
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "ta").unwrap();
+        let p = b.painel(u, "ta").unwrap();
+        assert_eq!(p["numeros"]["disponiveis_ineditas"], 10);
+        assert_eq!(p["numeros"]["disponiveis_mesma_banca"], 2);
+        // a ranqueada chega às questões da mesma banca quando as do concurso acabam
+        let todas_ta: HashSet<String> = (0..4).flat_map(|i| [format!("ta-c{i}"), format!("ta-r{i}")]).collect();
+        let pega = b.proxima_avulsa(u, "ta", &todas_ta).unwrap().unwrap();
+        assert!(pega == "tb-c1" || pega == "tb-c2", "{pega}");
+        // e contam no rating como as do concurso
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "avulsa".into(), concurso: Some("ta".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        b.c.execute("UPDATE sessao_itens SET questao = 'tb-c1' WHERE sessao = ?1", [sid]).unwrap();
+        let fb = b.responder(sid, "tb-c1", Some("C"), Some(2), Some(40_000)).unwrap();
+        assert_eq!(fb["contou_no_rating"], true);
+        // na tela, ela aparece na disciplina e no assunto deste edital, dizendo de onde veio
+        let tela = b.sessao(sid).unwrap();
+        assert_eq!(tela["itens"][0]["disciplina"], "lp");
+        assert_eq!(tela["itens"][0]["assunto"], "lp-crase");
+        assert_eq!(tela["itens"][0]["de_outro_concurso"], "tb");
+        // e no simulado sob medida conta na disciplina deste edital
+        let sm = b.iniciar_sessao(u, &OpcoesSessao { modo: "sob-medida".into(), concurso: Some("ta".into()), quantidade: Some(3), ..Default::default() }).unwrap();
+        let smid = sm["id"].as_i64().unwrap();
+        b.c.execute("UPDATE sessao_itens SET questao = 'tb-c2' WHERE sessao = ?1 AND ordem = 1", [smid]).unwrap();
+        b.responder(smid, "tb-c2", Some("C"), None, Some(60_000)).unwrap();
+        let fim = b.finalizar(smid, None).unwrap();
+        assert!(fim["nota"]["por_disc"].get("lp").is_some() && fim["nota"]["por_disc"].get("port").is_none(), "{}", fim["nota"]);
+        // o atleta pode desligar: só as do concurso
+        api::despachar(&mut api::Estado { banco: Some(b) }, "definir_pool_banca", &json!({"usuario": u, "ligado": false})).map(|_| ()).unwrap_or(());
+    }
+
+    #[test]
+    fn desligar_o_pool_volta_ao_concurso() {
+        let b = banco_mesma_banca();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "ta").unwrap();
+        let mut e = api::Estado { banco: Some(b) };
+        api::despachar(&mut e, "definir_pool_banca", &json!({"usuario": u, "ligado": false})).unwrap();
+        let b = e.banco.as_ref().unwrap();
+        assert!(!b.usa_pool_banca(u));
+        let todas_ta: HashSet<String> = (0..4).flat_map(|i| [format!("ta-c{i}"), format!("ta-r{i}")]).collect();
+        assert_eq!(b.proxima_avulsa(u, "ta", &todas_ta).unwrap(), None);
+        assert_eq!(b.painel(u, "ta").unwrap()["numeros"]["disponiveis_ineditas"], 8);
+    }
+
+    #[test]
+    fn revisao_serve_questao_irma_e_conta_para_a_original() {
+        // D-044: o FSRS decide quando; a questão servida é uma inédita do mesmo nó, e a resposta
+        // a ela é uma revisão do cartão da original. Erro com certeza volta na própria questão.
+        let mut b = banco_mesma_banca();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "ta").unwrap();
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "treino".into(), concurso: Some("ta".into()), quantidade: Some(30),
+            filtro: Some(Filtro { taxon: Some("lp.sintaxe".into()), ..Default::default() }), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        // ta-c0 errada com dúvida; ta-r0 errada com certeza
+        b.c.execute("UPDATE sessao_itens SET questao = CASE ordem WHEN 1 THEN 'ta-c0' WHEN 2 THEN 'ta-r0' ELSE questao END WHERE sessao = ?1", [sid]).unwrap();
+        b.responder(sid, "ta-c0", Some("A"), Some(1), Some(30_000)).unwrap();
+        b.responder(sid, "ta-r0", Some("A"), Some(2), Some(30_000)).unwrap();
+        b.finalizar(sid, None).unwrap();
+        // três dias depois: as duas venceram
+        let dia = 86_400_000i64;
+        b.c.execute("UPDATE respostas SET t = t - 3 * ?1", [dia]).unwrap();
+        let r = b.iniciar_sessao(u, &OpcoesSessao { modo: "revisao".into(), concurso: Some("ta".into()), ..Default::default() }).unwrap();
+        let ids: Vec<&str> = r["itens"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        assert!(ids.contains(&"ta-r0"), "erro com certeza volta na própria questão: {ids:?}");
+        let irma = *ids.iter().find(|x| **x != "ta-r0").unwrap();
+        assert!(irma.starts_with("ta-c") || irma.starts_with("tb-c"), "irmã do mesmo nó: {irma}");
+        assert_ne!(irma, "ta-c0");
+        let item = r["itens"].as_array().unwrap().iter().find(|x| x["id"] == irma).unwrap();
+        assert_eq!(item["revisa"], "ta-c0");
+        // responder a irmã revisa o cartão da original: ta-c0 sai da fila de hoje e a irmã não
+        // vira um cartão próprio
+        let rid = r["id"].as_i64().unwrap();
+        b.responder(rid, irma, Some("C"), Some(2), Some(30_000)).unwrap();
+        b.responder(rid, "ta-r0", Some("C"), Some(2), Some(30_000)).unwrap();
+        b.finalizar(rid, None).unwrap();
+        let ag = b.agenda_revisao(u, None).unwrap();
+        let qs: HashSet<&str> = ag.iter().map(|x| x.q.as_str()).collect();
+        assert!(qs.contains("ta-c0") && !qs.contains(irma), "{qs:?}");
+        let c0 = ag.iter().find(|x| x.q == "ta-c0").unwrap();
+        assert_eq!(c0.n, 2, "a resposta à irmã entrou no cartão da original");
+        assert!(c0.vence > crate::importar::agora() + dia / 2, "acertou: o cartão foi para a frente");
+        // sem irmã, a original
+        let r2 = b.iniciar_sessao(u, &OpcoesSessao { modo: "revisao".into(), concurso: Some("ta".into()), irma: Some(false), ..Default::default() });
+        assert!(r2.is_err(), "nada vencido agora");
+    }
+
+    #[test]
+    fn ritmo_contra_o_orcamento_da_prova() {
+        // D-045: mediana do tempo por questão por disciplina contra o orçamento da prova
+        let mut b = banco_mesma_banca();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "ta").unwrap();
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "treino".into(), concurso: Some("ta".into()), quantidade: Some(30),
+            filtro: Some(Filtro { taxon: Some("lp.sintaxe".into()), ..Default::default() }), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        for (k, it) in s["itens"].as_array().unwrap().iter().enumerate() {
+            // 5 min por questão, e uma em que se distraiu (30 min não entra)
+            let ms = if k == 0 { 29 * 60_000 } else { 300_000 };
+            b.responder(sid, it["id"].as_str().unwrap(), Some("C"), Some(2), Some(ms)).unwrap();
+        }
+        let p = b.painel(u, "ta").unwrap();
+        let rt = &p["ritmo"];
+        assert!((rt["orcamento_s"].as_f64().unwrap() - 230.0).abs() < 1e-9, "{rt}");
+        assert_eq!(rt["disciplinas"][0]["situacao"], "lento", "{rt}");
+        assert!((rt["disciplinas"][0]["mediana_s"].as_f64().unwrap() - 300.0).abs() < 1e-9);
+        assert!((rt["prova_no_seu_ritmo_min"].as_f64().unwrap() - 300.0).abs() < 1e-9, "60 questões × 5 min");
+        // o simulado leva o orçamento para a tela; onde a errada não desconta, marcar tudo no fim
+        b.importar_valor(&json!({"id": "ta-prova", "concurso": "ta", "tipo": "prova", "titulo": "P", "duracao_min": 240,
+            "questoes": [{"id": "ta-c1", "disciplina": "lp", "assunto": "lp-crase", "enunciado": "Questão ta-c1",
+                "alternativas": {"A": "a", "B": "b", "C": "c", "D": "d", "E": "e"}, "correta": "C", "origem": "oficial", "banca": "Cesgranrio", "taxon": "lp.sintaxe.crase", "comentario": "porque C"}]}),
+            "x", &Default::default(), &Default::default()).unwrap();
+        let sim = b.iniciar_sessao(u, &OpcoesSessao { modo: "simulado".into(), prova: Some("ta-prova".into()), concurso: Some("ta".into()), ..Default::default() }).unwrap();
+        assert_eq!(sim["ritmo"]["marcar_tudo"], true);
+        assert!((sim["ritmo"]["reserva_ms"].as_f64().unwrap() - 600_000.0).abs() < 1e-6);
+        // o prompt grava o relatório em saida/: numa pasta temporária, não no código
+        b.pasta = std::env::temp_dir().join(format!("summa-teste-ritmo-{}", std::process::id()));
+        let prompt = b.prompt_treinador(u, "ta", prompts::ModoIa::Chat).unwrap();
+        let _ = std::fs::remove_dir_all(&b.pasta);
+        assert!(prompt.contains("Meu ritmo") && prompt.contains("LENTO"), "{prompt}");
+    }
 }

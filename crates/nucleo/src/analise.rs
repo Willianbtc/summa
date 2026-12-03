@@ -6,8 +6,8 @@ use anyhow::Result;
 use rusqlite::params;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use summa_motor::estrategia::{calibrar_ce, estimar_redacao, prior_redacao};
+use std::collections::{HashMap, HashSet};
+use summa_motor::estrategia::{calibrar_ce, estimar_redacao, mediana, orcamento_de_tempo, prior_redacao, situacao_ritmo};
 use summa_motor::estudo::{horizonte, projetar, valor_do_estudo_com, Horizonte, ID_REDACAO};
 use summa_motor::fsrs::{self, OpcoesAgenda, Revisao};
 use summa_motor::liga::{self, Rating};
@@ -194,18 +194,39 @@ impl Banco {
     /// Agenda FSRS de todas as questões já respondidas.
     pub fn agenda_revisao(&self, usuario: i64, prova: Option<i64>) -> Result<Vec<fsrs::ItemAgenda>> {
         let itens = self.itens()?;
+        let irmas = self.irmas_da_revisao(usuario)?;
         let revs: Vec<Revisao> = self
             .respostas_usuario(usuario)?
             .into_iter()
             .filter_map(|r| {
-                let it = itens.get(&r.questao)?;
+                // D-044: a resposta a uma irmã servida na revisão é uma revisão do cartão da original
+                let q = r.sessao.and_then(|s| irmas.get(&(s, r.questao.clone()))).cloned().unwrap_or_else(|| r.questao.clone());
+                let it = itens.get(&q)?;
                 if it.anulada || ((it.tipo == "disc" || it.tipo == "red") && r.y.is_none()) {
                     return None;
                 }
-                Some(Revisao { t: r.t, q: r.questao.clone(), no: it.chave().1, y: r.y, cz: r.certeza })
+                Some(Revisao { t: r.t, no: it.chave().1, q, y: r.y, cz: r.certeza })
             })
             .collect();
         Ok(fsrs::agenda(&revs, &OpcoesAgenda::em(agora(), prova)))
+    }
+
+    /// (partida, irmã) → original, de todas as revisões com questão irmã do usuário (D-044).
+    pub fn irmas_da_revisao(&self, usuario: i64) -> Result<HashMap<(i64, String), String>> {
+        let mut st = self.c.prepare("SELECT id, extra FROM sessoes WHERE usuario = ?1 AND modo = 'revisao' AND extra IS NOT NULL")?;
+        let linhas = st.query_map([usuario], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut out = HashMap::new();
+        for (sid, e) in linhas {
+            let Ok(v) = serde_json::from_str::<Value>(&e) else { continue };
+            if let Some(m) = v.get("irmas").and_then(|m| m.as_object()) {
+                for (irma, orig) in m {
+                    if let Some(o) = orig.as_str() {
+                        out.insert((sid, irma.clone()), o.to_string());
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// O painel do atleta: tudo o que a tela inicial mostra, calculado na hora.
@@ -291,13 +312,25 @@ impl Banco {
             dias.dedup();
             dias.len()
         };
-        let disponiveis: i64 = self.c.query_row(
-            "SELECT COUNT(*) FROM questoes q WHERE q.concurso = ?1 AND q.anulada = 0 AND q.suspensa = 0 AND q.tipo IN ('me','ce')
-             AND NOT EXISTS (SELECT 1 FROM questoes_vistas r WHERE r.usuario = ?2 AND r.questao = q.id)",
-            params![concurso, usuario],
-            |r| r.get(0),
-        )?;
+        // inéditas que servem ao concurso: as dele e as da mesma banca nos assuntos do edital (D-043)
+        let pool = self.pool(concurso)?;
+        let com_banca = self.usa_pool_banca(usuario);
+        let vistas: HashSet<String> = {
+            let mut st = self.c.prepare("SELECT DISTINCT questao FROM questoes_vistas WHERE usuario = ?1")?;
+            let v = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
+            v
+        };
+        let (mut disponiveis, mut disponiveis_banca) = (0i64, 0i64);
+        for (id, (_, propria)) in &pool.mapa {
+            let Some(it) = itens.get(id) else { continue };
+            if it.anulada || !(it.tipo == "me" || it.tipo == "ce") || vistas.contains(id) || !(*propria || com_banca) {
+                continue;
+            }
+            disponiveis += 1;
+            disponiveis_banca += (!*propria) as i64;
+        }
         let historico = self.historico_rating(usuario, concurso)?;
+        let ritmo = ritmo(&cc, &resps, &pool, t);
         // Quanto o modelo já MEDIU: só a 1ª resposta a cada questão é medida limpa.
         let medidas = resps.iter().filter(|r| r.primeira).count();
         let mut plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje, medidas);
@@ -327,8 +360,10 @@ impl Banco {
             "disciplinas": disciplinas,
             "revisao": {"hoje": fila.len(), "importantes": importantes, "total": agenda.len()},
             "numeros": {"respondidas": resps.len(), "medidas": medidas, "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
-                        "disponiveis_ineditas": disponiveis, "auditoria": auditoria(&mk)},
+                        "disponiveis_ineditas": disponiveis, "disponiveis_mesma_banca": disponiveis_banca, "pool_banca": com_banca,
+                        "auditoria": auditoria(&mk)},
             "metacognicao": mc,
+            "ritmo": ritmo,
             "armadilhas": self.armadilhas(&resps, &itens)?,
             "estrategia_ce": o.calib,
             "id_redacao": ID_REDACAO,
@@ -415,6 +450,11 @@ impl Banco {
                 "ATENÇÃO: só {medidas} respostas medidas. Chance de aprovação e valor_estudo ainda são quase só o edital (prior do candidato médio): não chame de ponto fraco o que não foi medido; recomende um simulado completo antes de tudo."
             ));
         }
+        leitura.push("ritmo = mediana do tempo por questão (até confirmar) em cada disciplina, contra o orçamento da prova (duração menos a reserva para a folha de respostas, dividida pelas questões). 'lento' = risco de deixar questões sem resposta no fim: treine essa disciplina com relógio.".to_string());
+        if p["numeros"]["pool_banca"].as_bool() == Some(true) && p["numeros"]["disponiveis_mesma_banca"].as_i64().unwrap_or(0) > 0 {
+            leitura.push("disponiveis_ineditas inclui questões de outros concursos da MESMA banca nos assuntos deste edital (disponiveis_mesma_banca): a ranqueada, o sob medida e os pontos fracos já as usam, e elas contam no rating como as do concurso.".to_string());
+        }
+        leitura.push("Revisão (D-044): quando uma questão vence, o Summa serve uma questão IRMÃ inédita do mesmo nó (mesma armadilha, mesma banca quando há); a original só volta se foi erro com certeza ou se não houver irmã. A resposta à irmã conta como revisão do conceito.".to_string());
         if p["armadilhas"].as_array().map_or(false, |a| !a.is_empty()) {
             leitura.push("armadilhas = equívocos em que o atleta caiu (rótulo do distrator marcado, campo `distratores` da questão). Gere questões cujos distratores repitam essas armadilhas com roupa nova.".to_string());
         }
@@ -442,7 +482,7 @@ pub fn rotulo_distrator(extra: &Value, letra: &str) -> Option<String> {
 }
 
 impl Banco {
-    fn extra_da_questao(&self, questao: &str) -> Option<Value> {
+    pub(crate) fn extra_da_questao(&self, questao: &str) -> Option<Value> {
         let s: Option<String> = self.c.query_row("SELECT extra FROM questoes WHERE id = ?1", [questao], |r| r.get(0)).ok().flatten();
         s.and_then(|s| serde_json::from_str(&s).ok())
     }
@@ -487,6 +527,50 @@ impl Banco {
             .map(|((_, rot), a)| json!({"armadilha": rot, "no": a.no, "vezes": a.vezes, "com_certeza": a.com_certeza, "ultima": a.ultima, "questoes": a.questoes}))
             .collect())
     }
+}
+
+/// RITMO (D-045): quanto tempo você leva por questão em cada disciplina, contra o orçamento
+/// da prova (`orcamento_de_tempo`: duração menos a reserva para a folha, ÷ questões). Mediana
+/// do tempo até confirmar, nas respostas dos últimos 60 dias às questões que caem no edital
+/// (as do concurso e as da mesma banca). Usa o `ms` que toda resposta já grava (AVALIACAO 4.6):
+/// a disciplina lenta é a que deixa questões sem resposta no fim da prova real.
+pub fn ritmo(cc: &Concurso, resps: &[Resp], pool: &crate::banco::Pool, t: i64) -> Value {
+    let total: usize = cc.disc.iter().map(|d| d.n.round().max(0.0) as usize).sum();
+    let orc = cc.spec.duracao_min.and_then(|d| orcamento_de_tempo(d, total));
+    let desde = t - 60 * DIA_MS as i64;
+    let mut por: Vec<Vec<f64>> = vec![Vec::new(); cc.disc.len()];
+    let mut todas = Vec::new();
+    for r in resps.iter().filter(|r| r.t >= desde && r.resposta.is_some()) {
+        let Some(ms) = r.ms.filter(|&m| m > 0 && m < 30 * 60_000) else { continue };
+        let Some(ai) = pool.assunto(&r.questao).and_then(|a| cc.ass.get(a)) else { continue };
+        if !matches!(cc.disc[ai.disc].tipo.as_str(), "me" | "ce") {
+            continue;
+        }
+        por[ai.disc].push(ms as f64 / 1000.0);
+        todas.push(ms as f64 / 1000.0);
+    }
+    let orc_s = orc.map(|o| o.0);
+    let n = todas.len();
+    let m = mediana(&mut todas);
+    let mut disciplinas: Vec<Value> = Vec::new();
+    // tempo da prova inteira no seu ritmo: Σ (questões da disciplina × sua mediana nela; na
+    // disciplina com menos de 5 respostas, a sua mediana geral)
+    let mut soma = 0.0;
+    for (i, d) in cc.disc.iter().enumerate() {
+        if d.n < 1.0 || !matches!(d.tipo.as_str(), "me" | "ce") {
+            continue;
+        }
+        let nd = por[i].len();
+        let md = mediana(&mut por[i]);
+        soma += d.n * if nd >= summa_motor::estrategia::RITMO_MIN_N { md } else { m }.unwrap_or(0.0);
+        if let Some(md) = md {
+            disciplinas.push(json!({"id": d.id, "nome": d.nome, "mediana_s": md, "n": nd, "questoes_prova": d.n,
+                "situacao": orc_s.map_or("pouco", |o| situacao_ritmo(md, o, nd))}));
+        }
+    }
+    let previsto_min = (n >= summa_motor::estrategia::RITMO_MIN_N).then_some(soma / 60.0);
+    json!({"orcamento_s": orc_s, "reserva_min": orc.map(|o| o.1), "duracao_min": cc.spec.duracao_min,
+           "geral": {"mediana_s": m, "n": n}, "prova_no_seu_ritmo_min": previsto_min, "disciplinas": disciplinas})
 }
 
 fn auditoria(m: &Modelo) -> Value {

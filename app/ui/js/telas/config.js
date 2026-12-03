@@ -32,6 +32,9 @@ export async function render(el) {
     } catch (e) { erro(e); }
   }
   const meuNome = h("input", { type: "text", value: S.usuario.nome, maxlength: 40 });
+  // D-043: questões de outros concursos da mesma banca, nos assuntos do seu edital
+  const meu = (st.usuarios || []).find((u) => u.id === S.usuario.id) || S.usuario;
+  const poolLigado = meu.config?.pool_banca !== false;
 
   el.append(
     h("div.card",
@@ -51,6 +54,21 @@ export async function render(el) {
         h("label.linha", { style: { marginTop: "12px", fontSize: "13px", color: "var(--texto-2)" } },
           h("input", { type: "checkbox", checked: local.ler("lembrar", true) === "sempre", on: { change: (e) => local.gravar("lembrar", e.target.checked ? "sempre" : false) } }),
           "Entrar direto com o último usuário (sem a tela de perfis)")),
+      h("div.card",
+        h("h3", "Questões da mesma banca"),
+        h("label.linha", { style: { fontSize: "13.5px", alignItems: "flex-start", gap: "10px" } },
+          h("input", { type: "checkbox", checked: poolLigado, style: { marginTop: "3px" }, on: { change: async (e) => {
+            try {
+              const r = await api("definir_pool_banca", { usuario: S.usuario.id, ligado: e.target.checked });
+              S.usuario.config = { ...(S.usuario.config || {}), pool_banca: r.pool_banca };
+              S.painel = null;
+              toast(r.pool_banca ? "Ligado: questões da mesma banca entram no seu treino" : "Desligado: só as questões do seu concurso");
+            } catch (err) { erro(err); }
+          } } }),
+          h("span", "Usar questões de outros concursos da mesma banca nos assuntos do meu edital",
+            h("div.mudo", { style: { fontSize: "12.5px", marginTop: "4px", lineHeight: 1.55 } },
+              "Exemplo: o seu concurso é da Cesgranrio e o banco tem uma prova do Banco do Brasil feita pela Cesgranrio. A questão de crase do BB entra na sua ranqueada, no simulado sob medida e na revisão, como se fosse do seu edital (a banca escreve do mesmo jeito). Questão de outra banca e assunto que não cai na sua prova ficam de fora. O simulado de uma prova oficial nunca muda."))),
+      ),
       h("div.card",
         h("h3", "Pasta do atleta"),
         h("div.mono", { style: { fontSize: "12.5px", wordBreak: "break-all" } }, st.pasta),

@@ -26,6 +26,14 @@ export async function render(el, params) {
   }
   let inicioQ = Date.now();
   let qNaTela = null;     // o relógio da questão só zera quando a questão muda
+  // RITMO (D-045): tempo de cada questão somado entre as visitas (no simulado você vai e volta);
+  // "pendente" é o que ainda não foi gravado no banco
+  const gasto = {};       // questao -> ms na tela, somando as visitas
+  const pendente = {};    // questao -> ms ainda não enviados
+  for (const q of s.itens) gasto[q.id] = q.resposta?.ms || 0;
+  const ritmo = s.ritmo || null;
+  const orc = ritmo?.orcamento_ms || null;
+  const avisados = new Set();
   let travado = false;    // pergunta "você leu?" aberta: o teclado espera
   const inicioSessao = s.inicio;
   const fim = s.duracao_min && !imediato ? s.inicio + s.duracao_min * 60000 : null;
@@ -44,6 +52,10 @@ export async function render(el, params) {
   }
 
   const relogio = h("div.relogio.num");
+  // folga contra o passo da prova (só no simulado com tempo): + adiantado, − atrasado
+  const chipRitmo = h("span.chip.num.ritmo-chip", { style: { display: "none" } });
+  const tempoQ = h("span.chip.num.tempo-q");
+  const aviso = h("div.aviso.aviso-ritmo", { style: { display: "none" } });
   const progresso = h("div.progresso-q", h("div.barra", h("i")));
   const contador = h("span.mudo.num");
   const corpo = h("div.sessao-corpo");
@@ -51,11 +63,86 @@ export async function render(el, params) {
   const btnFim = h("button.btn" + (imediato ? "" : ".prim"), { on: { click: () => encerrar() } }, imediato ? "Encerrar" : "Finalizar prova");
   el.append(h("div.sessao",
     h("div.sessao-topo",
-      h("button.btn.fantasma.peq", { title: "Sair (a sessão continua salva)", on: { click: () => ir("painel") } }, icone("voltar")),
+      h("button.btn.fantasma.peq", { title: "Sair (a sessão continua salva)", on: { click: async () => {
+        const atual = s.itens[idx];
+        if (!imediato && atual && escolha[atual.id] && s.estado === "aberta") await salvarSimulado(atual);
+        ir("painel");
+      } } }, icone("voltar")),
       h("button.btn.fantasma.peq", { title: "Sair sem contar: a partida é descartada e não entra no rating nem nas estatísticas", on: { click: async () => { if (await descartarPartida(s.id)) { clearInterval(tique); ir("painel"); } } } }, "Sair sem contar"),
       h("div", h("div", { style: { fontWeight: 600 } }, NOMES_MODO[s.modo] || s.modo), h("div.mudo", { style: { fontSize: "12px" } }, s.ranqueada ? "ranqueada · só a 1ª resposta a cada questão conta" : "não altera o rating")),
-      progresso, contador, h("div", { style: { flex: 1 } }), relogio, btnFim),
-    corpo));
+      progresso, contador, h("div", { style: { flex: 1 } }), chipRitmo, relogio, btnFim),
+    h("div.sessao-meio", aviso, corpo, rodapeAtalhos())));
+
+  function rodapeAtalhos() {
+    const t = (k) => h("span.tecla", k);
+    const partes = imediato
+      ? [[t("A"), "–", t("E"), " marca"], ["botão direito risca"], [t("1"), t("2"), t("3"), " certeza"], [t("Enter"), " confirma"], [t("→"), " próxima"]]
+      : [[t("A"), "–", t("E"), " marca"], ["botão direito risca"], [t("K"), " chute"], [t("←"), t("→"), " anterior / próxima"]];
+    return h("div.atalhos", h("span", "Atalhos:"), partes.map((p) => h("span", ...p)));
+  }
+
+  function avisar(chave, ...conteudo) {
+    if (avisados.has(chave)) return;
+    avisados.add(chave);
+    aviso.replaceChildren(h("div", { style: { flex: 1 } }, ...conteudo), h("button.btn.fantasma.peq", { title: "Fechar", on: { click: () => { aviso.style.display = "none"; } } }, "✕"));
+    aviso.style.display = "flex";
+  }
+
+  /** Soma ao tempo da questão o que passou desde a última marca. */
+  function marcarTempo(qid) {
+    const agora = Date.now();
+    const d = Math.max(0, agora - inicioQ);
+    inicioQ = agora;
+    gasto[qid] = (gasto[qid] || 0) + d;
+    pendente[qid] = (pendente[qid] || 0) + d;
+  }
+
+  const emBranco = () => s.itens.filter((q) => !escolha[q.id] && !q.resposta?.marcada).length;
+
+  function atualizarRitmo() {
+    const q = s.itens[idx];
+    // tempo nesta questão, contra o passo da prova
+    if (q) {
+      const respondida = imediato && !!q.resposta?.id;
+      const ms = respondida ? (q.resposta?.ms || 0) : (imediato ? 0 : (gasto[q.id] || 0)) + (Date.now() - inicioQ);
+      tempoQ.textContent = "⏱ " + duracao(ms) + (orc ? " / " + duracao(orc) : "");
+      tempoQ.classList.toggle("ouro", !!orc && ms > orc && ms <= 2 * orc);
+      tempoQ.classList.toggle("errado", !!orc && ms > 2 * orc);
+      tempoQ.title = orc
+        ? `Tempo nesta questão / passo da prova (${ritmo.da_prova ? "a duração da prova dividida pelas questões" : "a duração do simulado, menos a reserva para o cartão-resposta, dividida pelas questões"}). Passou do dobro? Na prova, pule e volte no fim.`
+        : "Tempo nesta questão";
+    }
+    if (!fim || !orc || s.estado !== "aberta") return;
+    const decorrido = Date.now() - s.inicio;
+    const resta = fim - Date.now();
+    const feitas = s.itens.length - emBranco();
+    // folga = (questões feitas × passo) − tempo gasto, sem cobrar a questão que está na tela
+    // enquanto ela cabe no passo
+    const naTela = q && !escolha[q.id] ? Math.min(orc, (gasto[q.id] || 0) + (Date.now() - inicioQ)) : 0;
+    const folga = feitas * orc - decorrido + naTela;
+    if (decorrido > 120000) {
+      const min = Math.round(Math.abs(folga) / 60000);
+      chipRitmo.style.display = "";
+      chipRitmo.textContent = folga >= 0 ? `ritmo +${min} min` : `ritmo −${min} min`;
+      chipRitmo.className = "chip num ritmo-chip " + (folga >= 0 ? "certo" : folga > -5 * 60000 ? "ouro" : "errado");
+      chipRitmo.title = `Passo da prova: ${duracao(orc)} por questão (${s.duracao_min} min, menos ${Math.round(ritmo.reserva_ms / 60000)} de reserva para o cartão-resposta, divididos por ${s.itens.length} questões). Mais (+): você está adiantado. Menos (−): atrasado.`;
+    }
+    const limite = Math.max(5 * 60000, 0.05 * s.duracao_min * 60000);
+    if (folga < -limite && resta > 15 * 60000) {
+      avisar("atraso", h("b", `Você está ${Math.round(-folga / 60000)} minutos atrás do passo da prova.`),
+        " Questão que travar: marque um palpite (ou deixe em branco), anote o número e volte nela no fim. As fáceis do fim valem o mesmo ponto.");
+    }
+    const brancas = emBranco();
+    if (resta <= 15 * 60000 && resta > 0 && !venceuFora && brancas > 0) {
+      avisar("15min", h("b", `Faltam ${Math.ceil(resta / 60000)} minutos e há ${brancas} em branco.`),
+        ritmo.marcar_tudo
+          ? " Nesta prova a errada não tira ponto: antes do fim, marque uma letra em todas. Chute vale mais que branco."
+          : " Nesta prova a errada tira ponto: só marque a que você tiver um bom palpite (eliminou alternativas). Chute puro, deixe em branco.");
+    }
+    if (ritmo.reserva_ms && resta <= ritmo.reserva_ms && resta > 0 && !venceuFora) {
+      avisar("cartao", h("b", `Faltam ${Math.round(resta / 60000)} minutos.`), " Na prova de verdade, é a hora de passar as respostas para o cartão-resposta (a folha que a máquina lê). Treine isso: pare aqui e confira as marcações.");
+    }
+  }
 
   const tique = setInterval(() => {
     if (!document.body.contains(relogio)) return clearInterval(tique);
@@ -71,6 +158,7 @@ export async function render(el, params) {
         else { toast("Tempo esgotado: prova entregue."); finalizar(); }
       }
     } else relogio.textContent = duracao(Date.now() - inicioSessao);
+    atualizarRitmo();
   }, 500);
 
   function atualizarProgresso() {
@@ -86,11 +174,14 @@ export async function render(el, params) {
       q.banca ? h("span.chip", q.banca) : null,
       q.ano ? h("span.chip.num", String(q.ano)) : null,
       q.origem === "oficial" && q.cargo ? h("span.chip", { title: q.cargo }, q.cargo.length > 60 ? q.cargo.slice(0, 58) + "…" : q.cargo) : null,
+      q.revisa ? h("span.chip.info", { title: "Você errou uma questão deste assunto e chegou a hora de revisar. Em vez de repetir a mesma (que você já viu e pode lembrar a letra), vem esta irmã: mesmo assunto, nível parecido. Assim a revisão testa a ideia, não a memória da resposta. Ela conta para o cartão da original." }, "revisão: questão irmã") : null,
+      q.de_outro_concurso ? h("span.chip", { title: "Questão de outro concurso da mesma banca, no mesmo assunto do seu edital. Conta para o rating e para o domínio como as do seu concurso (desligue em Ajustes, se preferir)." }, "de " + q.de_outro_concurso) : null,
       q.disciplina_nome ? h("span.chip", q.disciplina_nome) : null,
       q.taxon_caminho?.length ? h("span.chip", { title: q.taxon_caminho.join(" › ") }, q.taxon_caminho.slice(1).join(" › ") || q.taxon_caminho[0]) : q.assunto_nome ? h("span.chip", q.assunto_nome) : null,
       h("span.chip", "dificuldade " + (q.dificuldade || "—")),
       q.desatualizada ? h("span.chip.errado", { title: q.desatualizada }, "desatualizada") : null,
-      q.anulada ? h("span.chip.errado", "anulada") : null);
+      q.anulada ? h("span.chip.errado", "anulada") : null,
+      q.tipo === "me" || q.tipo === "ce" ? tempoQ : null);
   }
 
   function desenhar() {
@@ -99,7 +190,16 @@ export async function render(el, params) {
     atualizarProgresso();
     // antes zerava a cada redesenho (marcar alternativa, escolher a certeza) e gravava só o
     // tempo desde o último clique (D-034)
-    if (q.id !== qNaTela) { qNaTela = q.id; inicioQ = Date.now(); }
+    if (q.id !== qNaTela) {
+      // saiu de uma questão do simulado: soma o tempo dela e, se ela tem resposta, grava o tempo
+      // junto (o banco soma as parcelas); assim a revisão do tempo fica certa (D-045)
+      const antiga = s.itens.find((x) => x.id === qNaTela);
+      if (antiga) {
+        marcarTempo(antiga.id);
+        if (!imediato && s.estado === "aberta" && escolha[antiga.id] && pendente[antiga.id] > 1000) salvarSimulado(antiga);
+      }
+      qNaTela = q.id; inicioQ = Date.now();
+    }
     const respondida = !!q.resposta?.id && imediato;
     const revelada = respondida || s.estado === "finalizada";
     const comTexto = !!q.texto?.conteudo;
@@ -177,8 +277,9 @@ export async function render(el, params) {
   }
 
   async function salvarSimulado(q, branco = false) {
-    const ms = Date.now() - inicioQ;
-    inicioQ = Date.now();
+    if (q.id === qNaTela) marcarTempo(q.id);
+    const ms = pendente[q.id] || 0;
+    pendente[q.id] = 0;
     try {
       const r = await api("responder", { sessao: s.id, questao: q.id, resposta: branco ? null : escolha[q.id], certeza: chute[q.id] ? 0 : null, ms });
       q.resposta = { ...(q.resposta || {}), id: r.resposta, marcada: branco ? null : escolha[q.id] };
@@ -198,7 +299,7 @@ export async function render(el, params) {
     }
     try {
       const r = await api("responder", { sessao: s.id, questao: q.id, resposta: escolha[q.id], certeza: certeza[q.id], ms });
-      q.resposta = { id: r.resposta, marcada: escolha[q.id], y: r.y, certeza: certeza[q.id] };
+      q.resposta = { id: r.resposta, marcada: escolha[q.id], y: r.y, certeza: certeza[q.id], ms };
       q.correta = r.correta; q.comentario = r.comentario; q.base = r.base;
       q._fb = r;
       if (r.rating) atualizarTopo();
@@ -354,6 +455,9 @@ export async function render(el, params) {
 
   async function finalizar() {
     clearInterval(tique);
+    // o tempo da questão que está na tela entra antes de entregar
+    const atual = s.itens[idx];
+    if (!imediato && atual && escolha[atual.id] && s.estado === "aberta") await salvarSimulado(atual);
     try {
       const fimS = await api("finalizar", { sessao: s.id });
       atualizarTopo();

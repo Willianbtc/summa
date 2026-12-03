@@ -23,7 +23,7 @@ Quem instalou o Summa recebe a versão nova sozinho: 8 s depois de abrir, o app 
    ```bash
    export TAURI_SIGNING_PRIVATE_KEY='C:\summa-ferramentas\chaves\summa-atualizacao.key'
    export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=''
-   tauri build        # o tauri.cmd do node_modules do app Windows do Órbita
+   "/c/Users/Willian Wallace/Desktop/Willian Wallace/04 Projetos/Orbita site/apps/windows/node_modules/.bin/tauri.cmd" build
    ```
    Sai `Summa_<v>_x64-setup.exe` e o `.sig` em `C:\summa-ferramentas\alvo\release\bundle\nsis\`.
 5. `python -X utf8 ferramentas/versao/latest_json.py "o que mudou"` → `ferramentas/saida/latest.json`.

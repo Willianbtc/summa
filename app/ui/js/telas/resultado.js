@@ -98,6 +98,36 @@ export async function render(el, params) {
         h("td", { style: { width: "28%" } }, h("div.barra", h("i", { style: { width: pct(Math.max(0, x.pontos) / Math.max(1, x.max)).replace(",", "."), background: "var(--ouro)" } })))))),
     (n.blocos || []).length ? h("div.linha", { style: { marginTop: "10px", flexWrap: "wrap" } }, n.blocos.map((b) => h("span.chip." + (b.ok ? "certo" : "errado"), `${b.nome}: ${num(b.pontos, 1)} (mín. ${num(b.minimo, 1)})`))) : null) : null;
 
+  // ONDE FOI O TEMPO (D-045): cada disciplina contra o passo da prova
+  const orc = s.ritmo?.orcamento_ms;
+  const comTempo = obj.map((q, i) => ({ q, i, ms: q.resposta?.ms || 0 })).filter((x) => x.ms > 0 && x.q.resposta?.devolvida == null);
+  let cardTempo = null;
+  if (orc && comTempo.length) {
+    const grupos = new Map();
+    for (const x of comTempo) {
+      const nome = x.q.disciplina_nome || x.q.disciplina || "—";
+      const g = grupos.get(nome) || { n: 0, ms: 0 };
+      g.n++; g.ms += x.ms;
+      grupos.set(nome, g);
+    }
+    const ordem = [...grupos.entries()].sort((a, b) => b[1].ms / b[1].n - a[1].ms / a[1].n);
+    const lentas = comTempo.filter((x) => x.ms > 2 * orc).map((x) => itens.indexOf(x.q) + 1);
+    const cor = (m) => (m > orc * 1.15 ? "var(--errado)" : m > orc ? "var(--ouro)" : "var(--certo)");
+    cardTempo = h("div.card", { style: { marginTop: "16px" } },
+      h("h3", "Onde foi o tempo"),
+      h("p.mudo", { style: { fontSize: "12.5px", marginTop: 0 } },
+        `Passo da prova: ${duracao(orc)} por questão${s.ritmo.reserva_ms ? ` (a duração menos ${Math.round(s.ritmo.reserva_ms / 60000)} minutos de reserva para o cartão-resposta, dividida pelas questões)` : " (a duração da prova dividida pelas questões)"}. Verde: dentro do passo. Vermelho: devagar demais para a prova.`),
+      h("table.tabela", h("tr", h("th", "Disciplina"), h("th", "Questões"), h("th", "Tempo"), h("th", "Por questão"), h("th", "")),
+        ordem.map(([nome, g]) => {
+          const m = g.ms / g.n;
+          return h("tr", h("td", nome), h("td.num", g.n), h("td.num.mudo", duracao(g.ms)),
+            h("td.num", { style: { color: cor(m), fontWeight: 600 } }, duracao(m)),
+            h("td", { style: { width: "28%" } }, h("div.barra", h("i", { style: { width: Math.min(100, (m / (2 * orc)) * 100).toFixed(1) + "%", background: cor(m) } }))));
+        })),
+      lentas.length ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "10px" } },
+        `Passaram do dobro do passo: ${lentas.map((k) => "#" + k).join(", ")}. Na prova, a questão que trava assim se pula: marque um palpite, anote o número e volte no fim.`) : null);
+  }
+
   const lista = h("div.card", { style: { marginTop: "16px" } },
     h("h3", "Correção questão a questão"),
     devolviveis.length || devolvidas ? h("p.mudo", { style: { fontSize: "12.5px", marginTop: 0 } },
@@ -108,7 +138,7 @@ export async function render(el, params) {
         h("td", q.assunto_nome || q.taxon_caminho?.slice(-1)[0] || "—"),
         h("td.num", { style: { color: q.resposta?.devolvida != null ? "var(--mudo)" : q.resposta?.y === 1 ? "var(--certo)" : q.resposta?.marcada ? "var(--errado)" : "var(--mudo)" } }, q.tipo === "disc" || q.tipo === "red" ? "texto" : q.resposta?.marcada || "—"),
         h("td.num", q.correta || "—"),
-        h("td.num.mudo", q.resposta?.ms ? duracao(q.resposta.ms) : "—"),
+        h("td.num", { style: { color: orc && q.resposta?.ms > 2 * orc ? "var(--errado)" : "var(--mudo)" } }, q.resposta?.ms ? duracao(q.resposta.ms) : "—"),
         h("td", { style: { textAlign: "right", whiteSpace: "nowrap" } },
           q.resposta?.certeza === 0 && q.resposta?.devolvida == null ? h("span.chip", "chute") : null,
           q.resposta?.devolvida != null
@@ -129,5 +159,5 @@ export async function render(el, params) {
     });
   }
 
-  el.append(...[topo, tabelaDisc, lista].filter(Boolean)); // sem tabela por disciplina, não escreve "null"
+  el.append(...[topo, tabelaDisc, cardTempo, lista].filter(Boolean)); // sem tabela por disciplina, não escreve "null"
 }

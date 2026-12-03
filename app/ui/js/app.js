@@ -64,7 +64,8 @@ export async function atualizarTopo() {
     await api("definir_concurso", { usuario: S.usuario.id, concurso: S.concurso });
     S.painel = null;
     atualizarTopo();
-    ir(S.tela === "sessao" ? "painel" : S.tela || "painel");
+    // sessão e resultado são de uma partida (de um concurso): trocar de concurso volta ao painel
+    ir(["sessao", "resultado"].includes(S.tela) ? "painel" : S.tela || "painel");
   } } }, concursos.map((c) => h("option", { value: c.id, selected: c.id === S.concurso }, c.curto || c.nome || c.id)));
   topoDir.append(sel);
   if (!S.concurso) return;

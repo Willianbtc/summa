@@ -208,9 +208,66 @@ pub fn meta(cc: &Concurso, max: f64, max_bloco: Option<f64>) -> Meta {
     Meta { aprovacao: r(corte), imediatas: r(imed.max(corte)), max, portao, redacao_minimo: cc.spec.redacao.as_ref().map(|x| x.minimo) }
 }
 
+/// RITMO DA PROVA (D-045). Orçamento de tempo por questão: a duração menos uma reserva para
+/// passar as respostas para a folha (5% da prova, no máximo 10 minutos), dividida pelas
+/// questões. Devolve (segundos por questão, minutos de reserva). Questão não alcançada vale
+/// zero na prova real: o orçamento existe para nenhuma ficar para trás.
+pub fn orcamento_de_tempo(duracao_min: f64, questoes: usize) -> Option<(f64, f64)> {
+    if !(duracao_min > 0.0) || questoes == 0 {
+        return None;
+    }
+    let reserva = (duracao_min * 0.05).min(10.0);
+    Some(((duracao_min - reserva) * 60.0 / questoes as f64, reserva))
+}
+
+/// Respostas com tempo para o ritmo de uma disciplina dizer alguma coisa.
+pub const RITMO_MIN_N: usize = 5;
+
+/// Situação do ritmo numa disciplina, pela mediana do tempo por questão contra o orçamento:
+/// "folga" (até 90%), "no-limite" (até 115%), "lento" (acima) ou "pouco" (poucas respostas).
+pub fn situacao_ritmo(mediana_s: f64, orcamento_s: f64, n: usize) -> &'static str {
+    if n < RITMO_MIN_N || !(orcamento_s > 0.0) {
+        "pouco"
+    } else if mediana_s <= 0.9 * orcamento_s {
+        "folga"
+    } else if mediana_s <= 1.15 * orcamento_s {
+        "no-limite"
+    } else {
+        "lento"
+    }
+}
+
+/// Mediana (a questão em que você se distraiu não puxa a conta como puxaria a média).
+pub fn mediana(v: &mut [f64]) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let n = v.len();
+    Some(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 })
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn orcamento_e_ritmo_da_prova() {
+        // Transpetro 2026: 4 h para 60 questões; reserva de 10 min para a folha
+        let (s, r) = orcamento_de_tempo(240.0, 60).unwrap();
+        assert!((r - 10.0).abs() < 1e-12 && (s - 230.0).abs() < 1e-9, "{s} {r}");
+        // prova curta: reserva de 5%
+        let (s, r) = orcamento_de_tempo(60.0, 30).unwrap();
+        assert!((r - 3.0).abs() < 1e-12 && (s - 114.0).abs() < 1e-9);
+        assert!(orcamento_de_tempo(0.0, 10).is_none() && orcamento_de_tempo(60.0, 0).is_none());
+        assert_eq!(situacao_ritmo(180.0, 230.0, 10), "folga");
+        assert_eq!(situacao_ritmo(240.0, 230.0, 10), "no-limite");
+        assert_eq!(situacao_ritmo(300.0, 230.0, 10), "lento");
+        assert_eq!(situacao_ritmo(300.0, 230.0, 2), "pouco");
+        assert_eq!(mediana(&mut [5.0, 1.0, 900.0]), Some(5.0));
+        assert_eq!(mediana(&mut [1.0, 3.0]), Some(2.0));
+        assert_eq!(mediana(&mut []), None);
+    }
 
     #[test]
     fn redacao_aprende_com_as_corrigidas() {

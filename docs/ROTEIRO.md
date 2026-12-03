@@ -22,8 +22,9 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (01/12) **Fórmulas de cálculo, física, química e biologia** (D-036, D-037): matrizes, `cases`, `array` (Punnett), integrais, limites, derivadas, unidades, `\ce{…}` com setas de condição e ⇌ desenhada, isótopos; galeria de conferência em `ferramentas/galeria-formulas.html`.
 - [x] (01/12) **Estruturas químicas desenhadas** (D-038): `[[mol:SMILES|modos|legenda]]` nas questões e `data-smiles` nas aulas; Lewis (elétrons de cada átomo em cor, íons entre colchetes), estrutural plana, condensada (com traços e em linha), bastão com cunhas, molecular e tipos de ligação (`app/ui/js/lib/mol.js`, próprio, sem biblioteca); galeria `ferramentas/galeria-moleculas.html` (90 conferências, inclusive R/S); comparação em `docs/pesquisa/ESTRUTURAS.md`.
 - [ ] Estruturas: Haworth e Fischer (modelos fixos), geometria molecular (VSEPR), baralho do Anki gerado da galeria.
-- [ ] Simulado: pausa explícita, folha de respostas (marcar no fim), **alerta de ritmo por bloco** (orçamento de tempo a partir de `ms`; menos questões não alcançadas, AVALIACAO 4.6).
-- [ ] Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
+- [x] (03/12) **Ritmo** (D-045): passo da prova, folga no topo do simulado, avisos (atraso, 15 min, cartão-resposta), tempo por questão somando as visitas, "Onde foi o tempo" no resultado, "Seu ritmo" no painel.
+- [ ] Simulado: pausa explícita, folha de respostas (marcar no fim).
+- [x] (03/12) Atalhos visíveis (A–E, 1–3, Enter, →, K) numa dica no rodapé da sessão.
 - [x] (29/11) Importar os pacotes baixados do site Órbita (taxonomia + imagens embutidas no mesmo .json).
 - [x] (29/11) **Atualização automática** do app (plugin updater do Tauri lendo o GitHub Releases, instalador assinado). Receita: `docs/PUBLICAR-VERSAO.md`.
 - [x] (30/11) **O atleta tem volta** (D-034): "já vista" só com gabarito visto; botão Pular; pergunta "você leu?" antes do gabarito quando confirma rápido demais; "Não li" (devolver, com desfazer); excluir partida descartada para sempre; apagar usuário. Corrigido o relógio da questão, que zerava a cada clique.
@@ -32,8 +33,8 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
-- [ ] **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (AVALIACAO 4.3).
-- [ ] **Revisão com questão irmã**: o FSRS decide quando; a questão servida é uma inédita do mesmo nó/armadilha (AVALIACAO 4.2).
+- [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).
+- [x] (03/12) **Revisão com questão irmã**: o FSRS decide quando; a questão servida é uma inédita do mesmo nó/armadilha (D-044).
 - [ ] **Dificuldade pela IA com protocolo** (âncoras oficiais do mesmo nó), experimento num assunto com auditoria (AVALIACAO 4.1).
 - [x] (30/11) **Limiar ótimo de resposta no Cebraspe** a partir da calibração de certeza do próprio atleta (D-032). Também: redação na chance de aprovação, portão da Transpetro, meta conservadora; specs conferidas nos editais (D-033).
 - [ ] Corrigir as specs do site Órbita com as mesmas correções do D-033.
@@ -68,7 +69,8 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 ## F5 — Código aberto
 - [x] (29/11) Licença **AGPL-3.0-or-later** confirmada pelo dono; texto oficial em `LICENSE`.
 - [x] (29/11) Repositório público: https://github.com/Willianbtc/summa
-- [ ] CI com `cargo test`; releases com instalador assinado; checagem pós-publicação (o `summa.exe` da pasta do atleta é o publicado?).
+- [x] (03/12) CI com `cargo test` no GitHub (`.github/workflows/testes.yml`: motor, núcleo, linha de comando e sintaxe das telas).
+- [ ] Releases com instalador assinado pelo CI; checagem pós-publicação (o `summa.exe` da pasta do atleta é o publicado?).
 - [ ] Guia de contribuição e de "faça a sua versão com Claude Code".
 
 ## Tarefas que dependem do humano

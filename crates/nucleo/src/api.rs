@@ -83,6 +83,16 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             b.salvar_config(u, &cfg)?;
             Ok(json!({"ia": modo}))
         }
+        // D-043: questões da mesma banca de outros concursos entram nas escolhas automáticas?
+        "definir_pool_banca" => {
+            let u = i(a, "usuario")?;
+            let ligado = a.get("ligado").and_then(|x| x.as_bool()).unwrap_or(true);
+            let b = e.b()?;
+            let mut cfg = b.usuario(u)?.config;
+            cfg["pool_banca"] = json!(ligado);
+            b.salvar_config(u, &cfg)?;
+            Ok(json!({"pool_banca": ligado}))
+        }
         // D-039: o pacote inicial que vem no instalador
         "semente" => {
             let Some(sem) = crate::semente::semente_padrao() else { return Ok(json!({"disponivel": false})) };

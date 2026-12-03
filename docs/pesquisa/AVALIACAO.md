@@ -143,17 +143,17 @@ mínimos e eliminatórias de cada concurso. Lacunas medidas no código e nas spe
 ## 6. Fila recomendada
 | Ordem | Trabalho | Esforço | Por quê agora |
 |---|---|---|---|
-| 1 | Pool por nó entre concursos da mesma banca (4.3) | baixo | mais inéditas para a Transpetro já, sem mexer no modelo |
-| 2 | Ritmo do simulado: orçamento por bloco e alerta (4.6) | baixo | menos não alcançadas na prova real |
+| ~~1~~ | ~~Pool por nó entre concursos da mesma banca (4.3)~~ | feito (D-043, 0.6.0) | Transpetro: 835 → 1.417 inéditas |
+| ~~2~~ | ~~Ritmo do simulado: orçamento e alerta (4.6)~~ | feito (D-045, 0.6.0) | falta: ritmo no modelo de conhecimento (acerto lento ≠ acerto rápido) |
 | ~~3~~ | ~~Limiar ótimo no certo/errado (4.5)~~ | feito (D-032) | falta medir com as respostas reais do INSS |
-| 4 | Revisão com questão irmã (4.2) | médio | transfere o conceito, não o gabarito |
+| ~~4~~ | ~~Revisão com questão irmã (4.2)~~ | feito (D-044, 0.6.0) | falta medir: acerto na irmã × acerto na original |
 | 5 | Dificuldade pela IA com protocolo, experimento num assunto (4.1, caminho 2) | médio | destrava a TRI enquanto não há dados populacionais |
 | 6 | Dirichlet na incidência + `summa incidencia` (4.4) | médio | previsão honesta onde a banca é pouco conhecida |
 | 7 | Pontos por hora (4.7) | médio | plano que respeita o tempo do atleta |
 | 8 | Calibração populacional pelo site (4.1, caminho 3) | alto | o salto de qualidade da medida |
 | ~~1b~~ | ~~Redação no Monte Carlo e certo/errado como estratégia (4.9)~~ | feito (D-032, D-033) | specs conferidas nos editais; 2 de 4 tinham erro de regra |
 | 1c | Corrigir as specs do site Órbita (INSS anuladas; Caixa mínimos, zero e redação) | baixo | quem baixa do site recebe a regra errada |
-| — | CI com testes; checagem pós-publicação (4.8) | baixo | fazer junto da próxima versão |
+| — | ~~CI com testes~~ (feito na 0.6.0); checagem pós-publicação (4.8) | baixo | fazer junto da próxima versão |
 
 ## 7. Perguntas abertas para testar com os dados
 - Questões de IA com `distratores` produzem armadilhas recorrentes? Quantas se repetem depois de

@@ -36,6 +36,8 @@ pub struct OpcoesSessao {
     pub duracao_min: Option<f64>,
     /// modo "aula": as questões que a aula pede, na ordem dela (D-041)
     pub ids: Option<Vec<String>>,
+    /// modo "revisao": servir questão irmã inédita no lugar da vencida (D-044; padrão sim)
+    pub irma: Option<bool>,
 }
 
 const MODOS_PROVA: [&str; 2] = ["simulado", "sob-medida"];
@@ -62,6 +64,8 @@ impl Banco {
         let itens = self.itens()?;
         let vistas = self.vistas(usuario)?;
         let concurso = o.concurso.clone().or_else(|| self.usuario(usuario).ok().and_then(|u| u.concurso_ativo));
+        // o que a partida guarda além das questões (`sessoes.extra`; hoje: as irmãs da revisão)
+        let mut extra: Option<Value> = None;
         let (ids, ranqueada, duracao, prova): (Vec<String>, bool, Option<f64>, Option<String>) = match o.modo.as_str() {
             "simulado" => {
                 let pid = o.prova.clone().ok_or_else(|| anyhow!("escolha a prova"))?;
@@ -79,6 +83,9 @@ impl Banco {
                 let mut usados = HashSet::new();
                 // treino de aula não entra na prova sob medida (não contaria no rating, D-042)
                 let de_aula = self.questoes_de_aula()?;
+                // D-043: as do concurso e as da mesma banca nos assuntos do edital
+                let pool = self.pool(&cid)?;
+                let com_banca = self.usa_pool_banca(usuario);
                 for x in &cc.comp {
                     let n = ((x.n as f64) * fator).round().max(1.0) as usize;
                     for _ in 0..n {
@@ -95,14 +102,16 @@ impl Banco {
                         }
                         let disc_id = &cc.disc[x.d].id;
                         let escolhido = escolher_item(&itens, &mut rng, |it| {
-                            it.concurso.as_deref() == Some(cid.as_str())
+                            pool.serve(&it.id, com_banca).is_some()
                                 && !it.anulada
                                 && !usados.contains(&it.id)
                                 && !de_aula.contains_key(&it.id)
                                 && (it.tipo == "me" || it.tipo == "ce")
                         }, |it| {
                             let mut s = 0.0;
-                            if it.assunto.as_deref() == Some(alvo.as_str()) { s += 4.0 } else if it.disciplina.as_deref() == Some(disc_id.as_str()) { s += 2.0 } else { s -= 50.0 }
+                            let a = pool.assunto(&it.id).unwrap_or("");
+                            let disc_do_a = cc.ass.get(a).map(|x| cc.disc[x.disc].id.as_str());
+                            if a == alvo { s += 4.0 } else if disc_do_a == Some(disc_id.as_str()) { s += 2.0 } else { s -= 50.0 }
                             if !vistas.contains(&it.id) { s += 3.0 }
                             s
                         });
@@ -148,7 +157,12 @@ impl Banco {
                 };
                 let ag = self.agenda_revisao(usuario, prova)?;
                 let fila = fsrs::fila(&ag, fim_do_dia(t));
-                let ids: Vec<String> = fila.into_iter().map(|x| x.q).take(o.quantidade.unwrap_or(60)).collect();
+                // D-044: o FSRS diz QUANDO; a questão servida é uma irmã inédita do mesmo nó
+                let irma = o.irma.unwrap_or(true);
+                let (ids, irmas) = self.servir_revisao(usuario, concurso.as_deref(), &fila, o.quantidade.unwrap_or(60), irma, &vistas, &itens, &mut rng)?;
+                if !irmas.is_empty() {
+                    extra = Some(json!({ "irmas": irmas }));
+                }
                 (ids, false, None, None)
             }
             "caderno" => {
@@ -173,14 +187,109 @@ impl Banco {
             bail!("nenhuma questão encontrada para esta sessão");
         }
         self.c.execute(
-            "INSERT INTO sessoes (usuario, modo, concurso, prova, ranqueada, inicio, duracao_min, estado) VALUES (?1,?2,?3,?4,?5,?6,?7,'aberta')",
-            params![usuario, o.modo, concurso, prova, ranqueada as i32, t, duracao],
+            "INSERT INTO sessoes (usuario, modo, concurso, prova, ranqueada, inicio, duracao_min, estado, extra) VALUES (?1,?2,?3,?4,?5,?6,?7,'aberta',?8)",
+            params![usuario, o.modo, concurso, prova, ranqueada as i32, t, duracao, extra.map(|e| e.to_string())],
         )?;
         let sid = self.c.last_insert_rowid();
         for (i, q) in ids.iter().enumerate() {
             self.c.execute("INSERT INTO sessao_itens (sessao, ordem, questao) VALUES (?1,?2,?3)", params![sid, i as i64 + 1, q])?;
         }
         self.sessao(sid)
+    }
+
+    /// REVISÃO COM QUESTÃO IRMÃ (D-044). O FSRS continua decidindo QUANDO rever cada conceito;
+    /// muda QUAL questão aparece: no lugar da que venceu, uma INÉDITA do mesmo nó da taxonomia
+    /// e do mesmo formato (a "irmã"), para a recuperação transferir para questões novas em vez
+    /// de virar memória do gabarito (Butler 2010; Pan & Rickard 2018). A resposta à irmã conta
+    /// como revisão do cartão da original (`agenda_revisao`). A original volta quando foi erro
+    /// com certeza (a ideia errada fixada precisa ser confrontada nela mesma) ou quando não há
+    /// irmã. Preferência entre as irmãs: a mesma armadilha (distrator com o mesmo rótulo), a
+    /// mesma banca, que caia no edital do concurso, dificuldade parecida.
+    /// Devolve as questões e o mapa irmã → original.
+    #[allow(clippy::too_many_arguments)]
+    fn servir_revisao(
+        &self,
+        usuario: i64,
+        concurso: Option<&str>,
+        fila: &[fsrs::ItemAgenda],
+        n: usize,
+        com_irma: bool,
+        vistas: &HashSet<String>,
+        itens: &HashMap<String, ItemInfo>,
+        rng: &mut Rng,
+    ) -> Result<(Vec<String>, serde_json::Map<String, Value>)> {
+        let mut ids = Vec::new();
+        let mut irmas = serde_json::Map::new();
+        let mut usadas: HashSet<String> = fila.iter().map(|x| x.q.clone()).collect();
+        if !com_irma {
+            return Ok((fila.iter().take(n).map(|x| x.q.clone()).collect(), irmas));
+        }
+        let de_aula = self.questoes_de_aula()?;
+        let pool = match concurso {
+            Some(c) => self.pool(c).ok(),
+            None => None,
+        };
+        // candidatas por nó: inéditas, válidas, fora do treino de aula
+        let mut por_no: HashMap<String, Vec<&ItemInfo>> = HashMap::new();
+        for it in itens.values() {
+            if it.anulada || vistas.contains(&it.id) || de_aula.contains_key(&it.id) || !(it.tipo == "me" || it.tipo == "ce") {
+                continue;
+            }
+            por_no.entry(it.chave().1).or_default().push(it);
+        }
+        // última alternativa marcada em cada questão (para achar a irmã com a mesma armadilha)
+        let mut marcou: HashMap<String, String> = HashMap::new();
+        for r in self.respostas_usuario(usuario)? {
+            if let (Some(m), Some(y)) = (r.resposta, r.y) {
+                if y < 0.5 {
+                    marcou.insert(r.questao, m);
+                } else {
+                    marcou.remove(&r.questao);
+                }
+            }
+        }
+        let norm = |s: &str| s.trim().to_lowercase();
+        for x in fila.iter().take(n) {
+            let Some(orig) = itens.get(&x.q) else { continue };
+            if x.importante {
+                ids.push(x.q.clone());
+                continue;
+            }
+            let armadilha = marcou.get(&x.q).and_then(|m| self.armadilha(&x.q, m)).map(|a| norm(&a));
+            let mut melhor: Option<(f64, &str)> = None;
+            for c in por_no.get(&orig.chave().1).map(|v| v.as_slice()).unwrap_or(&[]) {
+                if c.tipo != orig.tipo || usadas.contains(&c.id) {
+                    continue;
+                }
+                let mut nota = -(c.b - orig.b).abs() + 0.3 * rng.u();
+                if c.banca.is_some() && c.banca == orig.banca {
+                    nota += 2.0;
+                }
+                if pool.as_ref().map_or(false, |p| p.assunto(&c.id).is_some()) {
+                    nota += 2.0;
+                }
+                if let Some(a) = &armadilha {
+                    let mesma = self.extra_da_questao(&c.id).and_then(|e| e.get("distratores").and_then(|d| d.as_object()).map(|d| {
+                        d.values().any(|v| v.as_str().or_else(|| v.get("rotulo").and_then(|r| r.as_str())).map_or(false, |r| norm(r) == *a))
+                    }));
+                    if mesma == Some(true) {
+                        nota += 3.0;
+                    }
+                }
+                if melhor.map_or(true, |(m, _)| nota > m) {
+                    melhor = Some((nota, c.id.as_str()));
+                }
+            }
+            match melhor {
+                Some((_, irma)) => {
+                    usadas.insert(irma.to_string());
+                    irmas.insert(irma.to_string(), json!(x.q));
+                    ids.push(irma.to_string());
+                }
+                None => ids.push(x.q.clone()),
+            }
+        }
+        Ok((ids, irmas))
     }
 
     /// Próxima questão ranqueada: assunto sorteado pela composição do edital, questão inédita
@@ -195,6 +304,9 @@ impl Banco {
         let mut excluir = excluir.clone();
         excluir.extend(self.questoes_de_aula()?.into_keys());
         let excluir = &excluir;
+        // D-043: as questões do concurso e as da mesma banca nos assuntos do edital
+        let pool = self.pool(concurso)?;
+        let com_banca = self.usa_pool_banca(usuario);
         let t = agora();
         let mut rng = Rng::new(t as u64 ^ 0xA5A5);
         let mut probs: Vec<(String, f64)> = Vec::new();
@@ -218,8 +330,7 @@ impl Banco {
             let candidatos: Vec<&ItemInfo> = itens
                 .values()
                 .filter(|it| {
-                    it.concurso.as_deref() == Some(concurso)
-                        && it.assunto.as_deref() == Some(alvo.as_str())
+                    pool.serve(&it.id, com_banca) == Some(alvo.as_str())
                         && !it.anulada
                         && (it.tipo == "me" || it.tipo == "ce")
                         && !vistas.contains(&it.id)
@@ -229,17 +340,22 @@ impl Banco {
             if candidatos.is_empty() {
                 continue;
             }
-            let (d, n) = candidatos[0].chave();
-            let alvo_b = dificuldade_alvo(&mr, &d, &n, candidatos[0].c, 0.65, t);
-            let mut ord: Vec<&&ItemInfo> = candidatos.iter().collect();
-            ord.sort_by(|a, b| (a.b - alvo_b).abs().partial_cmp(&(b.b - alvo_b).abs()).unwrap());
+            // dificuldade-alvo pelo nó de cada candidata (o assunto pode juntar nós diferentes)
+            let mut alvos: HashMap<(String, String), f64> = HashMap::new();
+            let mut dist = |it: &ItemInfo| -> f64 {
+                let (d, n) = it.chave();
+                let ab = *alvos.entry((d.clone(), n.clone())).or_insert_with(|| dificuldade_alvo(&mr, &d, &n, it.c, 0.65, t));
+                (it.b - ab).abs()
+            };
+            let mut ord: Vec<(f64, &ItemInfo)> = candidatos.iter().map(|it| (dist(it), *it)).collect();
+            ord.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.id.cmp(&b.1.id)));
             let k = ord.len().min(5);
-            let pick = ord[(rng.u() * k as f64) as usize % k];
+            let pick = ord[(rng.u() * k as f64) as usize % k].1;
             return Ok(Some(pick.id.clone()));
         }
-        // qualquer inédita do concurso
+        // qualquer inédita do concurso (ou da mesma banca, nos assuntos do edital)
         let resto = itens.values().find(|it| {
-            it.concurso.as_deref() == Some(concurso) && !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !vistas.contains(&it.id) && !excluir.contains(&it.id)
+            pool.serve(&it.id, com_banca).is_some() && !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !vistas.contains(&it.id) && !excluir.contains(&it.id)
         });
         Ok(resto.map(|it| it.id.clone()))
     }
@@ -271,7 +387,12 @@ impl Banco {
                 }
                 self.ids_filtrados(&f, 20_000)?
             }
-            None => itens.values().filter(|it| it.concurso.as_deref() == Some(concurso)).map(|it| it.id.clone()).collect(),
+            None => {
+                // D-043: as do concurso e as da mesma banca nos assuntos do edital
+                let pool = self.pool(concurso)?;
+                let com_banca = self.usa_pool_banca(usuario);
+                itens.values().filter(|it| pool.serve(&it.id, com_banca).is_some()).map(|it| it.id.clone()).collect()
+            }
         };
         let candidatos: Vec<String> = candidatos
             .into_iter()
@@ -313,6 +434,11 @@ impl Banco {
             Some(c) => self.concurso(c).ok(),
             None => None,
         };
+        // D-043: questão de outro concurso da mesma banca vale pelo assunto do edital que treina
+        let pool_c: Option<std::sync::Arc<crate::banco::Pool>> = match concurso {
+            Some(c) => self.pool(c).ok(),
+            None => None,
+        };
         let valor: Option<HashMap<String, f64>> = cc.as_ref().map(|cc| {
             // ganho exato (derivada da nota esperada: incidência × domínio × dificuldade do banco),
             // sem ruído de sorteio; a simulação (chance de aprovação, eliminação) entra como
@@ -343,12 +469,13 @@ impl Banco {
                 pool.push((id, String::new(), 0.01));
                 continue;
             };
-            let assunto = it.assunto.clone().unwrap_or_default();
+            let do_edital = pool_c.as_ref().and_then(|p| p.assunto(&id)).map(String::from);
+            let assunto = do_edital.clone().or_else(|| it.assunto.clone()).unwrap_or_default();
             let v = match &valor {
-                Some(m) => {
-                    let mesmo = it.concurso.as_deref() == concurso;
-                    if mesmo { m.get(&assunto).copied().unwrap_or(FORA_DA_SPEC) } else { FORA_DA_SPEC }
-                }
+                Some(m) => match &do_edital {
+                    Some(a) => m.get(a).copied().unwrap_or(FORA_DA_SPEC),
+                    None => FORA_DA_SPEC,
+                },
                 None => 1.0,
             };
             let encaixe = if it.tipo == "me" || it.tipo == "ce" {
@@ -397,7 +524,7 @@ impl Banco {
         let s = self
             .c
             .query_row(
-                "SELECT id, usuario, modo, concurso, prova, ranqueada, inicio, fim, duracao_min, estado, nota, rating_antes, rating_depois, desempenho, redacao_nota, descartada
+                "SELECT id, usuario, modo, concurso, prova, ranqueada, inicio, fim, duracao_min, estado, nota, rating_antes, rating_depois, desempenho, redacao_nota, descartada, extra
                  FROM sessoes WHERE id = ?1",
                 [sid],
                 |r| {
@@ -406,7 +533,8 @@ impl Banco {
                         "inicio": r.get::<_, i64>(6)?, "fim": r.get::<_, Option<i64>>(7)?, "duracao_min": r.get::<_, Option<f64>>(8)?,
                         "estado": r.get::<_, String>(9)?, "nota": r.get::<_, Option<String>>(10)?,
                         "rating_antes": r.get::<_, Option<f64>>(11)?, "rating_depois": r.get::<_, Option<f64>>(12)?, "desempenho": r.get::<_, Option<f64>>(13)?,
-                        "redacao_nota": r.get::<_, Option<f64>>(14)?, "descartada": r.get::<_, Option<i64>>(15)?}))
+                        "redacao_nota": r.get::<_, Option<f64>>(14)?, "descartada": r.get::<_, Option<i64>>(15)?,
+                        "extra": r.get::<_, Option<String>>(16)?.and_then(|e| serde_json::from_str::<Value>(&e).ok())}))
                 },
             )
             .optional()?
@@ -437,6 +565,10 @@ impl Banco {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         drop(st);
         let mut itens = Vec::new();
+        // questão de outro concurso da mesma banca (D-043): aparece na disciplina e no assunto do
+        // edital deste concurso, e a tela diz de onde ela veio
+        let conc_s = s["concurso"].as_str().map(String::from);
+        let edital = conc_s.as_deref().and_then(|c| Some((self.concurso(c).ok()?, self.pool(c).ok()?)));
         for (ordem, q, rid, resp, y, cz, causa, ms, devolvida) in linhas {
             let respondida = rid.is_some();
             // gabarito: no simulado, depois de entregar; nos outros modos, só da que você respondeu
@@ -444,6 +576,21 @@ impl Banco {
             let revelar = devolvida.is_none() && if feedback_imediato(&modo) { respondida } else { finalizada };
             let mut qv = self.questao_tela(&q, revelar)?;
             qv["ordem"] = json!(ordem);
+            if let (Some((cc, pool)), Some(qc)) = (&edital, qv["concurso"].as_str().map(String::from)) {
+                if Some(&qc) != conc_s.as_ref() {
+                    if let Some((a, ai)) = pool.assunto(&q).and_then(|a| cc.ass.get(a).map(|ai| (a, ai))) {
+                        qv["de_outro_concurso"] = qv["concurso_nome"].clone();
+                        qv["disciplina"] = json!(cc.disc[ai.disc].id);
+                        qv["disciplina_nome"] = json!(cc.disc[ai.disc].nome);
+                        qv["assunto"] = json!(a);
+                        qv["assunto_nome"] = json!(cc.nome_assunto(a));
+                    }
+                }
+            }
+            // revisão com questão irmã (D-044): qual questão vencida esta inédita está revisando
+            if let Some(orig) = s["extra"]["irmas"].get(&q).and_then(|v| v.as_str()) {
+                qv["revisa"] = json!(orig);
+            }
             qv["resposta"] = json!({"id": rid, "marcada": resp, "y": if revelar { json!(y) } else { Value::Null }, "certeza": cz, "causa": causa, "ms": ms, "devolvida": devolvida});
             itens.push(qv);
         }
@@ -456,6 +603,22 @@ impl Banco {
             |r| r.get::<_, i64>(0)
         )?);
         out["feedback_imediato"] = json!(feedback_imediato(&modo));
+        // RITMO (D-045): orçamento de tempo por questão para a tela avisar quando você fica para
+        // trás; no fim, marcar tudo só onde a errada não desconta
+        if !feedback_imediato(&modo) {
+            let n = out["itens"].as_array().map_or(0, |v| v.len());
+            if let Some((orc, reserva)) = out["duracao_min"].as_f64().and_then(|d| summa_motor::estrategia::orcamento_de_tempo(d, n)) {
+                let pont = out["concurso"].as_str().and_then(|c| self.concurso(c).ok()).map(|cc| cc.spec.pontuacao.clone()).unwrap_or_default();
+                out["ritmo"] = json!({"orcamento_ms": orc * 1000.0, "reserva_ms": reserva * 60_000.0,
+                    "marcar_tudo": pont.errada >= pont.branco});
+            }
+        } else if let Some(cc) = out["concurso"].as_str().and_then(|c| self.concurso(c).ok()) {
+            // treino e ranqueada: o orçamento é o da prova do concurso, para treinar o passo
+            let total: usize = cc.disc.iter().map(|d| d.n.round().max(0.0) as usize).sum();
+            if let Some((orc, _)) = cc.spec.duracao_min.and_then(|d| summa_motor::estrategia::orcamento_de_tempo(d, total)) {
+                out["ritmo"] = json!({"orcamento_ms": orc * 1000.0, "da_prova": true});
+            }
+        }
         Ok(out)
     }
 
@@ -560,6 +723,9 @@ impl Banco {
         if let Some(cid) = &concurso {
             let cc = self.concurso(cid)?;
             if MODOS_PROVA.contains(&modo.as_str()) {
+                // a questão de outro concurso da mesma banca (sob medida, D-043) conta na disciplina
+                // deste edital a que o nó dela leva
+                let pool = self.pool(cid)?;
                 let corrigidos: Vec<ItemCorrigido> = linhas
                     .iter()
                     .filter_map(|(q, y, _)| {
@@ -567,7 +733,12 @@ impl Banco {
                         if it.tipo == "disc" || it.tipo == "red" {
                             return None;
                         }
-                        Some(ItemCorrigido { d: it.disciplina.clone().unwrap_or_default(), y: *y, anulada: it.anulada })
+                        let d = if it.concurso.as_deref() == Some(cid.as_str()) {
+                            None
+                        } else {
+                            pool.assunto(q).and_then(|a| cc.ass.get(a)).map(|ai| cc.disc[ai.disc].id.clone())
+                        };
+                        Some(ItemCorrigido { d: d.or_else(|| it.disciplina.clone()).unwrap_or_default(), y: *y, anulada: it.anulada })
                     })
                     .collect();
                 let nota = aplicar_redacao(&cc, pontuar(&cc, &corrigidos), redacao_nota);

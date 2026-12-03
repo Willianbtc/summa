@@ -29,6 +29,9 @@ pub struct ItemInfo {
     pub vb: f64,
     pub anulada: bool,
     pub correta: Option<String>,
+    /// Banca da questão, normalizada (D-043): a da própria questão se ela é oficial; senão a do
+    /// concurso para o qual foi escrita (questão de professor ou de IA imita a banca dele).
+    pub banca: Option<String>,
 }
 
 impl ItemInfo {
@@ -43,6 +46,54 @@ impl ItemInfo {
             format!("{c}/{}", self.disciplina.as_deref().unwrap_or("?")),
             format!("{c}/{}", self.assunto.as_deref().unwrap_or("?")),
         )
+    }
+}
+
+/// Nome da banca sem variação de escrita: "Fundação Cesgranrio", "CESGRANRIO" e "Cesgranrio
+/// (estilo)" viram "cesgranrio"; "Cespe/UnB" e "CEBRASPE" viram "cebraspe" (o Cespe virou o
+/// Cebraspe em 2013). Serve para juntar questões da mesma banca de concursos diferentes (D-043).
+pub fn normalizar_banca(nome: &str) -> String {
+    let t: String = nome
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' => 'a',
+            'é' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'ô' | 'õ' => 'o',
+            'ú' | 'ü' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect();
+    for (chave, nome) in [("cesgranrio", "cesgranrio"), ("cebraspe", "cebraspe"), ("cespe", "cebraspe"), ("fgv", "fgv"), ("getulio vargas", "fgv"), ("fcc", "fcc"), ("carlos chagas", "fcc"), ("vunesp", "vunesp"), ("quadrix", "quadrix"), ("aocp", "aocp"), ("ibfc", "ibfc"), ("idecan", "idecan")] {
+        if t.contains(chave) {
+            return nome.to_string();
+        }
+    }
+    t.split(['(', '/']).next().unwrap_or("").trim().to_string()
+}
+
+/// As questões que servem a um concurso (D-043): as dele e as de outros concursos da MESMA
+/// banca, no mesmo formato, cujo nó da taxonomia cai num assunto do edital dele.
+/// questão → (assunto do edital, é do próprio concurso?).
+#[derive(Debug, Default)]
+pub struct Pool {
+    pub mapa: HashMap<String, (String, bool)>,
+}
+
+impl Pool {
+    /// Assunto do edital que esta questão treina (própria ou da mesma banca).
+    pub fn assunto(&self, id: &str) -> Option<&str> {
+        self.mapa.get(id).map(|x| x.0.as_str())
+    }
+    /// Assunto, se a questão entra nas escolhas automáticas: as próprias sempre; as de outro
+    /// concurso só com `com_banca` (preferência do atleta, ligada por padrão).
+    pub fn serve(&self, id: &str, com_banca: bool) -> Option<&str> {
+        self.mapa.get(id).filter(|x| x.1 || com_banca).map(|x| x.0.as_str())
+    }
+    pub fn de_fora(&self, com_banca: bool) -> usize {
+        if com_banca { self.mapa.values().filter(|x| !x.1).count() } else { 0 }
     }
 }
 
@@ -95,6 +146,7 @@ pub struct Banco {
     pub pasta: PathBuf,
     cache_concursos: RefCell<HashMap<String, Arc<Concurso>>>,
     cache_itens: RefCell<Option<Arc<HashMap<String, ItemInfo>>>>,
+    cache_pool: RefCell<HashMap<String, Arc<Pool>>>,
     /// A pasta era nova e nasceu agora com o pacote inicial (semente): a tela dá as boas-vindas.
     pub plantada: bool,
 }
@@ -115,7 +167,7 @@ impl Banco {
         crate::pasta::preparar(pasta)?;
         let antes = esquema::versao_do_banco(&c)?;
         esquema::migrar(&c)?;
-        let mut b = Banco { c, pasta: pasta.to_path_buf(), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None), plantada };
+        let mut b = Banco { c, pasta: pasta.to_path_buf(), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None), cache_pool: RefCell::new(HashMap::new()), plantada };
         if antes > 0 && antes < 7 {
             // v5 (D-028) e v6 (D-034) mudaram o que torna uma questão "já vista", e v7 (D-042) tirou
             // do rating o treino de aula: refaz as marcas de 1ª resposta e "conta no rating" e
@@ -129,12 +181,75 @@ impl Banco {
     pub fn em_memoria() -> Result<Banco> {
         let c = Connection::open_in_memory()?;
         esquema::migrar(&c)?;
-        Ok(Banco { c, pasta: PathBuf::from("."), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None), plantada: false })
+        Ok(Banco { c, pasta: PathBuf::from("."), cache_concursos: RefCell::new(HashMap::new()), cache_itens: RefCell::new(None), cache_pool: RefCell::new(HashMap::new()), plantada: false })
     }
 
     pub fn limpar_cache(&self) {
         self.cache_concursos.borrow_mut().clear();
         *self.cache_itens.borrow_mut() = None;
+        self.cache_pool.borrow_mut().clear();
+    }
+
+    /// Preferência do atleta: questões da mesma banca de outros concursos entram na ranqueada,
+    /// no sob medida e nos pontos fracos (D-043; ligada por padrão).
+    pub fn usa_pool_banca(&self, usuario: i64) -> bool {
+        self.usuario(usuario).ok().and_then(|u| u.config.get("pool_banca").and_then(|x| x.as_bool())).unwrap_or(true)
+    }
+
+    /// As questões que servem ao concurso (D-043). Para cada nó da taxonomia, o assunto do
+    /// edital em que ele mais aparece nas questões do próprio concurso (ou o que a spec declara
+    /// em `taxon`); questão de outro concurso entra se for da mesma banca, do mesmo formato da
+    /// disciplina e de um desses nós.
+    pub fn pool(&self, concurso: &str) -> Result<Arc<Pool>> {
+        if let Some(p) = self.cache_pool.borrow().get(concurso) {
+            return Ok(p.clone());
+        }
+        let cc = self.concurso(concurso)?;
+        let itens = self.itens()?;
+        let banca = normalizar_banca(&cc.spec.banca);
+        // nó da taxonomia -> (assunto, peso)
+        let mut do_no: HashMap<String, (String, f64)> = HashMap::new();
+        let mut pesar = |no: &str, a: &str, peso: f64| {
+            let e = do_no.entry(no.to_string()).or_insert((a.to_string(), 0.0));
+            if peso > e.1 {
+                *e = (a.to_string(), peso);
+            }
+        };
+        for (a, chaves) in &cc.mapa {
+            for k in chaves {
+                if !k.no.contains('/') {
+                    pesar(&k.no, a, k.peso);
+                }
+            }
+        }
+        for d in &cc.spec.disciplinas {
+            for a in &d.assuntos {
+                for t in &a.taxon {
+                    pesar(t, &a.id, 1e6);
+                }
+            }
+        }
+        let mut mapa = HashMap::new();
+        for it in itens.values() {
+            if it.concurso.as_deref() == Some(concurso) {
+                if let Some(a) = it.assunto.as_ref().filter(|a| cc.ass.contains_key(*a)) {
+                    mapa.insert(it.id.clone(), (a.clone(), true));
+                }
+                continue;
+            }
+            if banca.is_empty() || it.anulada || it.banca.as_deref() != Some(banca.as_str()) {
+                continue;
+            }
+            let Some((a, _)) = it.taxon.as_ref().and_then(|t| do_no.get(t)) else { continue };
+            let Some(ai) = cc.ass.get(a) else { continue };
+            if cc.disc[ai.disc].tipo != it.tipo {
+                continue;
+            }
+            mapa.insert(it.id.clone(), (a.clone(), false));
+        }
+        let p = Arc::new(Pool { mapa });
+        self.cache_pool.borrow_mut().insert(concurso.to_string(), p.clone());
+        Ok(p)
     }
 
     // ------------------------------------------------------------------ usuários
@@ -350,7 +465,8 @@ impl Banco {
             return Ok(i.clone());
         }
         let mut st = self.c.prepare(
-            "SELECT id, concurso, disciplina, assunto, taxon, tipo, alternativas, dificuldade, b0, b, b_n, anulada, correta, suspensa, origem FROM questoes",
+            "SELECT id, concurso, disciplina, assunto, taxon, tipo, alternativas, dificuldade, b0, b, b_n, anulada, correta, suspensa, origem, banca,
+                    (SELECT c.banca FROM concursos c WHERE c.id = questoes.concurso) FROM questoes",
         )?;
         let mut mapa = HashMap::new();
         let rows = st.query_map([], |r| {
@@ -362,7 +478,12 @@ impl Banco {
             let b: Option<f64> = r.get(9)?;
             let bn: i64 = r.get(10)?;
             // D-042: sem dificuldade medida, a de questão de IA é mais incerta (o nível é o que a IA disse)
-            let vb0 = if r.get::<_, Option<String>>(14)?.as_deref() == Some("ia") { param::VB_IA } else { param::VB };
+            let origem: Option<String> = r.get(14)?;
+            let vb0 = if origem.as_deref() == Some("ia") { param::VB_IA } else { param::VB };
+            // D-043: oficial tem a banca dela; professor/IA imitam a banca do concurso
+            let banca_q: Option<String> = r.get(15)?;
+            let banca_c: Option<String> = r.get(16)?;
+            let banca = if origem.as_deref() == Some("oficial") { banca_q.or(banca_c) } else { banca_c.or(banca_q) };
             let (bb, vb) = match (b, b0) {
                 (Some(b), _) if bn >= 5 => (b, (param::VB / (1.0 + bn as f64 / 10.0)).max(0.04)),
                 (_, Some(b0)) => (b0, vb0),
@@ -380,6 +501,7 @@ impl Banco {
                 vb,
                 anulada: r.get::<_, i64>(11)? != 0 || r.get::<_, i64>(13)? != 0,
                 correta: r.get(12)?,
+                banca: banca.map(|b| normalizar_banca(&b)).filter(|b| !b.is_empty()),
             })
         })?;
         for it in rows {
