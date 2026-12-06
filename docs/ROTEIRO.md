@@ -31,6 +31,15 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Exportar/importar os dados de um usuário (levar para outro PC).
 - [ ] PIN opcional por usuário (privacidade entre quem divide o computador).
 
+## 1.0 — O tutor (06/12/2026) ✅
+- [x] (06/12) **Tutor**: chance de aprovação por minuto com curva de aprendizagem, lote ótimo, espaçamento por assunto, ritmo do atleta e valor do ponto (D-049). `summa tutor`, API `tutor`.
+- [x] (06/12) **Laboratório** de atletas sintéticos (`summa laboratorio`): o tutor empata com o oráculo e vence as outras políticas em 10 cenários.
+- [x] (06/12) **Fluxo**: um botão, cada questão escolhida na hora pelo tutor, revisões intercaladas, "Por que esta questão" (D-050).
+- [x] (06/12) Painel com "Próximo passo" e meta do dia; paleta de comandos Ctrl+K e atalhos "?" (D-051).
+- [x] (06/12) **Foco** refeito: respiração contada (1→4 inspirando, 4→1 soltando), 5 padrões, Pomodoro com pausa longa, registro de hoje e 7 dias (D-052).
+- [ ] Velocidade de aprender medida por atleta e por assunto (hoje é suposição igual para todos), quando houver 200+ respostas por assunto.
+- [ ] Backtest do tutor com dados reais acumulados (o atleta que seguiu o Fluxo melhorou mais por hora?).
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).
@@ -44,7 +53,7 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Otimizar os 21 parâmetros do FSRS por usuário com 400+ revisões (crate `fsrs` do open-spaced-repetition).
 - [ ] Curva de cansaço na tela de resultado + ordem ótima de resolver os blocos ("acertos por minuto").
 - [ ] **Ensaio geral** no horário real da prova (horário na spec) com folha de respostas.
-- [ ] Pontos por hora: valor do estudo × velocidade com que o atleta melhora em cada assunto.
+- [x] (06/12) Pontos por hora: valor do estudo × velocidade com que o atleta melhora em cada assunto → **tutor** (D-049), validado no laboratório de atletas sintéticos.
 - [ ] Validação da projeção para o dia da prova (backtest com os dados acumulados).
 - [ ] TRI 2PL quando houver centenas de respostas por item (provável só com o site/rede).
 

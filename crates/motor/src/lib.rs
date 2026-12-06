@@ -15,12 +15,15 @@
 //! | [`fsrs`] | FSRS-6: quando rever cada questão (com o dia D) |
 //! | [`meta`] | metacognição (certeza × acerto), ritmo e curva de cansaço |
 //! | [`estrategia`] | redação, regra de responder/deixar em branco onde a errada desconta, meta conservadora |
+//! | [`tutor`] | o que estudar AGORA: chance de aprovação ganha por hora em cada assunto (D-049) |
+//! | [`laboratorio`] | atletas sintéticos: prova, em simulação, qual política de estudo rende mais |
 //!
 //! Documentação completa em `docs/` (ARQUITETURA.md, RANQUEADO.md, pesquisa/).
 
 pub mod estrategia;
 pub mod estudo;
 pub mod fsrs;
+pub mod laboratorio;
 pub mod liga;
 pub mod medida;
 pub mod meta;
@@ -28,9 +31,10 @@ pub mod num;
 pub mod previsao;
 pub mod regras;
 pub mod spec;
+pub mod tutor;
 
 pub use medida::{Evento, Modelo};
 pub use spec::{Chave, Concurso, Spec};
 
 /// Versão do modelo (sobe quando a matemática muda de um jeito que altera números exibidos).
-pub const VERSAO_MODELO: u32 = 7; // 2: detector de mudança de nível (D-027) · 3: não alcançadas e auditoria só com inéditas (D-028) · 4: redação, portão e regra do certo/errado na previsão (D-032) · 5: "já vista" só com gabarito visto, devolvidas fora das contas (D-034) · 6: questão de aula fora do rating e dificuldade de IA mais incerta (D-042) · 7: dificuldade classificada pela IA com protocolo (D-046) e incidência incerta por prova simulada (D-047)
+pub const VERSAO_MODELO: u32 = 8; // 2: detector de mudança de nível (D-027) · 3: não alcançadas e auditoria só com inéditas (D-028) · 4: redação, portão e regra do certo/errado na previsão (D-032) · 5: "já vista" só com gabarito visto, devolvidas fora das contas (D-034) · 6: questão de aula fora do rating e dificuldade de IA mais incerta (D-042) · 7: dificuldade classificada pela IA com protocolo (D-046) e incidência incerta por prova simulada (D-047) · 8: tutor (pontos por minuto, curva de aprendizagem, espaçamento, valor do ponto) na ordem de estudo, no plano e no Fluxo (D-049)

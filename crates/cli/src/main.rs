@@ -23,6 +23,11 @@ USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUM
   desempenho --usuario N --concurso X    análise completa (grava saida/desempenho-N-X.json)
   rating --usuario N --concurso X        rating e faixa
   revisao --usuario N                    questões vencidas hoje (FSRS)
+  tutor --usuario N [--concurso X] [--n 10]
+                                         o que estudar agora: assuntos do que mais rende ao que menos
+                                         rende por minuto, com o porquê (o mesmo tutor do modo Fluxo)
+  laboratorio                            atletas simulados: compara a escolha do tutor com outras
+                                         (aleatória, edital, pontos fracos, ordem antiga, oráculo)
   importar <arquivo.json|pasta>...       importa pacotes, specs ou correções
   importar-entrada                       processa a pasta entrada/
   importar-orbita <site/dados>           importa o banco do site Órbita (questões, specs, taxonomia, imagens)
@@ -98,6 +103,19 @@ fn rodar() -> Result<()> {
         imprimir(&summa_nucleo::importar::exemplo_pacote());
         return Ok(());
     }
+    if cmd == "laboratorio" {
+        // D-049: o Summa testa a própria escolha contra um modelo de aprendizagem diferente do dele
+        println!("Laboratório de atletas simulados: questões certas (em 60) na prova sintética.");
+        println!("\"tutor−esta\" > 0 = o tutor ganhou; ± = erro padrão da diferença pareada.");
+        for c in summa_motor::laboratorio::cenarios_padrao() {
+            println!("
+== {} ==", c.nome);
+            for x in summa_motor::laboratorio::comparar(&c) {
+                println!("  {:26} inicial {:5.2}  final {:5.2}  ganho {:+5.2}  tutor−esta {:+5.2} ± {:.2}", x.politica, x.inicial, x.final_, x.ganho, x.tutor_menos_esta, x.ep);
+            }
+        }
+        return Ok(());
+    }
     if matches!(cmd, "versao" | "--version" | "-V") {
         imprimir(&summa_nucleo::versao());
         return Ok(());
@@ -170,6 +188,12 @@ fn rodar() -> Result<()> {
             let ag = b.agenda_revisao(u, None)?;
             let fila = summa_motor::fsrs::fila(&ag, summa_nucleo::analise::fim_do_dia(summa_nucleo::importar::agora()));
             imprimir(&json!({"vencidas": fila.len(), "fila": fila.iter().take(100).collect::<Vec<_>>()}));
+        }
+        "tutor" => {
+            let u = usuario(&a)?;
+            let c = concurso(&a, &b)?;
+            let n = a.opts.get("n").and_then(|x| x.parse().ok()).unwrap_or(10);
+            imprimir(&b.tutor(u, &c, n)?);
         }
         "importar" => {
             if a.pos.len() < 2 {

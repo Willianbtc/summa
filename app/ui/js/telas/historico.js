@@ -6,7 +6,7 @@
 import { api, h, num, sinal, dataHora, confirmarOpcao, erro, toast, limpar } from "../lib/base.js";
 import { S, ir, atualizarTopo } from "../app.js";
 
-const MODO = { simulado: "Simulado", "sob-medida": "Sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Aula" };
+const MODO = { fluxo: "Fluxo", simulado: "Simulado", "sob-medida": "Sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Aula" };
 const NAO_LI = "Não li as questões que marquei nesta partida: devolver todas (voltam a ser inéditas e o gabarito delas some)";
 
 /** Pergunta e descarta uma partida. Devolve true se descartou. */

@@ -1,18 +1,22 @@
 // SESSÃO — o tabuleiro: uma questão por vez (avulsa/treino) ou a prova inteira (simulado).
-import { api, h, icone, limpar, texto, pct, num, sinal, duracao, erro, toast, copiar, confirmar, modal, caixaArmadilha, rotuloArmadilha } from "../lib/base.js";
+import { api, h, icone, limpar, texto, pct, num, sinal, duracao, erro, toast, copiar, confirmar, modal, caixaArmadilha, rotuloArmadilha, local } from "../lib/base.js";
 import { emblema, CORES_FAIXA } from "../lib/graficos.js";
 import { caixaAulasDaQuestao } from "../lib/aulas.js";
 import { copiarParaIa, botaoTrocarIa } from "../lib/ia.js";
 import { S, ir, atualizarTopo } from "../app.js";
 import { descartarPartida } from "./historico.js";
 
-const NOMES_MODO = { simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Questões da aula" };
+const NOMES_MODO = { fluxo: "Fluxo", simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Questões da aula" };
 const CAUSAS = [["nao-sabia", "Não sabia o conteúdo"], ["li-errado", "Li errado / pulei palavra"], ["conta", "Erro de conta"], ["pegadinha", "Caí na pegadinha"], ["tempo", "Pressa / tempo"], ["troquei", "Troquei a certa no fim"], ["chute", "Chutei"]];
 const ORIGEM = { oficial: ["Oficial", "ouro"], professor: ["Professor", "info"], ia: ["IA", ""], adaptada: ["Adaptada", ""] };
 
 export async function render(el, params) {
   let s = params.sessao || (await api("sessao", { sessao: params.id }));
   const imediato = s.feedback_imediato;
+  // sem fim: a próxima questão é escolhida depois de cada resposta (ranqueada e Fluxo, D-049)
+  const semFim = s.modo === "avulsa" || s.modo === "fluxo";
+  const meta = s.modo === "fluxo" ? s.extra?.meta || null : null;
+  let metaAvisada = false;
   let idx = Math.max(0, s.itens.findIndex((q) => !q.resposta?.id));
   if (idx < 0 || (imediato && idx === -1)) idx = 0;
   if (!imediato) idx = 0;
@@ -69,14 +73,14 @@ export async function render(el, params) {
         ir("painel");
       } } }, icone("voltar")),
       h("button.btn.fantasma.peq", { title: "Sair sem contar: a partida é descartada e não entra no rating nem nas estatísticas", on: { click: async () => { if (await descartarPartida(s.id)) { clearInterval(tique); ir("painel"); } } } }, "Sair sem contar"),
-      h("div", h("div", { style: { fontWeight: 600 } }, NOMES_MODO[s.modo] || s.modo), h("div.mudo", { style: { fontSize: "12px" } }, s.ranqueada ? "ranqueada · só a 1ª resposta a cada questão conta" : "não altera o rating")),
+      h("div", h("div", { style: { fontWeight: 600 } }, NOMES_MODO[s.modo] || s.modo), h("div.mudo", { style: { fontSize: "12px" } }, s.ranqueada ? "ranqueada · só a 1ª resposta a cada questão conta" : s.modo === "fluxo" ? "o tutor escolhe cada questão · não altera o rating" : "não altera o rating")),
       progresso, contador, h("div", { style: { flex: 1 } }), chipRitmo, relogio, btnFim),
     h("div.sessao-meio", aviso, corpo, rodapeAtalhos())));
 
   function rodapeAtalhos() {
     const t = (k) => h("span.tecla", k);
     const partes = imediato
-      ? [[t("A"), "–", t("E"), " marca"], ["botão direito risca"], [t("1"), t("2"), t("3"), " certeza"], [t("Enter"), " confirma"], [t("→"), " próxima"]]
+      ? [[t("A"), "–", t("E"), " marca"], ["botão direito risca"], [t("1"), t("2"), t("3"), " certeza"], [t("Enter"), " confirma"], [t("→"), " próxima"], [t("Ctrl"), t("K"), " comandos"]]
       : [[t("A"), "–", t("E"), " marca"], ["botão direito risca"], [t("K"), " chute"], [t("←"), t("→"), " anterior / próxima"]];
     return h("div.atalhos", h("span", "Atalhos:"), partes.map((p) => h("span", ...p)));
   }
@@ -163,8 +167,15 @@ export async function render(el, params) {
 
   function atualizarProgresso() {
     const feitas = s.itens.filter((q) => q.resposta?.id || escolha[q.id]).length;
-    progresso.querySelector("i").style.width = ((feitas / Math.max(1, s.itens.length)) * 100).toFixed(1) + "%";
-    contador.textContent = s.modo === "avulsa" ? `${feitas} respondidas` : `${idx + 1} / ${s.itens.length}`;
+    const respondidas = s.itens.filter((q) => q.resposta?.id).length;
+    const alvo = meta || s.itens.length;
+    progresso.querySelector("i").style.width = (Math.min(1, (meta ? respondidas : feitas) / Math.max(1, alvo)) * 100).toFixed(1) + "%";
+    progresso.classList.toggle("cumprida", !!meta && respondidas >= meta);
+    contador.textContent = meta ? `${respondidas} / ${meta}` : semFim ? `${feitas} respondidas` : `${idx + 1} / ${s.itens.length}`;
+    if (meta && respondidas >= meta && !metaAvisada) {
+      metaAvisada = true;
+      if (respondidas === meta) toast(`Meta cumprida: ${meta} ${meta === 1 ? "questão" : "questões"}. Continue enquanto render, ou encerre para ver o resumo.`);
+    }
   }
 
   function metaQuestao(q) {
@@ -174,6 +185,7 @@ export async function render(el, params) {
       q.banca ? h("span.chip", q.banca) : null,
       q.ano ? h("span.chip.num", String(q.ano)) : null,
       q.origem === "oficial" && q.cargo ? h("span.chip", { title: q.cargo }, q.cargo.length > 60 ? q.cargo.slice(0, 58) + "…" : q.cargo) : null,
+      q.revisao && !q.revisa ? h("span.chip.info", { title: "Revisão espaçada (FSRS): a hora certa de rever esta questão" }, "revisão") : null,
       q.revisa ? h("span.chip.info", { title: "Você errou uma questão deste assunto e chegou a hora de revisar. Em vez de repetir a mesma (que você já viu e pode lembrar a letra), vem esta irmã: mesmo assunto, nível parecido. Assim a revisão testa a ideia, não a memória da resposta. Ela conta para o cartão da original." }, "revisão: questão irmã") : null,
       q.de_outro_concurso ? h("span.chip", { title: "Questão de outro concurso da mesma banca, no mesmo assunto do seu edital. Conta para o rating e para o domínio como as do seu concurso (desligue em Ajustes, se preferir)." }, "de " + q.de_outro_concurso) : null,
       q.disciplina_nome ? h("span.chip", q.disciplina_nome) : null,
@@ -182,6 +194,14 @@ export async function render(el, params) {
       q.desatualizada ? h("span.chip.errado", { title: q.desatualizada }, "desatualizada") : null,
       q.anulada ? h("span.chip.errado", "anulada") : null,
       q.tipo === "me" || q.tipo === "ce" ? tempoQ : null);
+  }
+
+  /** Por que o tutor escolheu esta questão (Fluxo, D-049): uma linha discreta, abre ao clicar. */
+  function porqueQuestao(q) {
+    const det = h("details.porque", h("summary", icone("alvo"), q.revisao ? "Por que esta revisão" : "Por que esta questão"), h("div", q.porque));
+    if (local.ler("porque-aberto", false)) det.open = true;
+    det.addEventListener("toggle", () => local.gravar("porque-aberto", det.open));
+    return det;
   }
 
   function desenhar() {
@@ -207,7 +227,7 @@ export async function render(el, params) {
     const wrap = h("div.questao-wrap" + (comTexto ? ".com-texto" : ""));
     if (comTexto) wrap.append(h("div.texto-base", q.texto.titulo ? h("h4", q.texto.titulo) : null, texto(q.texto.conteudo, { numerar: true }), q.texto.fonte ? h("div.mudo", { style: { fontSize: "12px" } }, q.texto.fonte) : null));
     wrap.append(colQ);
-    colQ.append(metaQuestao(q), h("div.enunciado", texto(q.enunciado)));
+    colQ.append(metaQuestao(q), q.porque ? porqueQuestao(q) : null, h("div.enunciado", texto(q.enunciado)));
 
     if (q.tipo === "me" || q.tipo === "ce") {
       const letras = q.tipo === "ce" ? [["C", "Certo"], ["E", "Errado"]] : Object.entries(q.alternativas || {});
@@ -326,7 +346,7 @@ export async function render(el, params) {
 
   /** Passa adiante sem responder: nada é gravado, a questão continua inédita. */
   async function pular() {
-    if (s.modo !== "avulsa" && idx >= s.itens.length - 1) {
+    if (!semFim && idx >= s.itens.length - 1) {
       const ok = await confirmar("Era a última questão", "Pular esta e encerrar a sessão? As que você não respondeu não contam em nada e continuam inéditas.", "Encerrar");
       if (!ok) return;
     }
@@ -357,7 +377,7 @@ export async function render(el, params) {
     // porque a aula contém o gabarito
     box.append(caixaAulasDaQuestao(q.id, (q._aulasCache ||= {})));
     box.append(h("div.acoes-q",
-      h("button.btn.prim", { on: { click: () => proxima() } }, s.modo === "avulsa" ? "Próxima questão" : idx < s.itens.length - 1 ? "Próxima" : "Concluir", h("span.tecla", "→")),
+      h("button.btn.prim", { on: { click: () => proxima() } }, semFim ? "Próxima questão" : idx < s.itens.length - 1 ? "Próxima" : "Concluir", h("span.tecla", "→")),
       h("button.btn", { on: { click: () => estudar(q) } }, icone("ia"), "Engenharia reversa com a IA"),
       botaoTrocarIa("prompt_estudo", { questao: q.id, usuario: S.usuario.id }),
       h("button.btn.fantasma.peq", { on: { click: () => adicionarCaderno(q) } }, icone("caderno"), "Caderno"),
@@ -432,9 +452,9 @@ export async function render(el, params) {
   }
 
   async function proxima() {
-    if (s.modo === "avulsa") {
+    if (semFim) {
       try {
-        s = await api("avancar_avulsa", { sessao: s.id });
+        s = await api("avancar", { sessao: s.id });
         idx = s.itens.length - 1;
         desenhar();
       } catch (e) { erro(e); }

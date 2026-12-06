@@ -20,15 +20,16 @@ export function opcoesFracos(concurso, quantidade = 20) {
 export async function render(el, params = {}) {
   const c = S.concurso;
   const modos = [
+    { ic: "jogar", t: "Fluxo", tag: h("span.chip.ouro", "recomendado"), d: "Um botão e o Summa decide tudo: cada questão é escolhida na hora pelo tutor (o assunto que mais rende por minuto agora, na dificuldade certa), com as revisões vencidas intercaladas. Pare quando quiser.", f: () => iniciarSessao({ modo: "fluxo", concurso: c, quantidade: Number(local.ler("fluxo-meta", 0)) || 30 }), destaque: true },
     { ic: "raio", t: "Ranqueada", tag: h("span.chip.ouro", "conta no rating"), d: "Uma questão inédita por vez, escolhida na dificuldade que mais mede o seu nível e sorteada pela composição do edital. O rating muda na hora.", f: () => iniciarSessao({ modo: "avulsa", concurso: c }) },
     { ic: "prova", t: "Simulado", tag: h("span.chip.ouro", "conta no rating"), d: "Prova completa com relógio, sem gabarito até o fim. Correção pela regra da banca: mínimos, eliminatórias, nota de corte.", f: () => abrirSimulados() },
-    { ic: "alvo", t: "Pontos fracos", tag: h("span.chip", "treino"), d: "Os assuntos onde estudar mais aumenta a sua chance de aprovação, na dificuldade desejável (≈75% de acerto).", f: () => abrirFracos() },
+    { ic: "alvo", t: "Pontos fracos", tag: h("span.chip", "treino"), d: "Uma lista fechada pela mesma ordem do tutor, com filtro de origem (só oficiais, só de professor…), na dificuldade desejável (≈75% de acerto).", f: () => abrirFracos() },
     { ic: "revisao", t: "Revisão do dia", tag: h("span.chip", "treino"), d: "FSRS: as questões que você está prestes a esquecer. Erros com certeza vêm primeiro. Antes da prova, tudo é puxado para 2 dias antes.", f: () => iniciarSessao({ modo: "revisao", concurso: c }) },
     { ic: "filtro", t: "Treino livre", tag: h("span.chip", "treino"), d: "Monte o seu treino com o super filtro: disciplina, assunto, banca, ano, origem, dificuldade, erradas, não resolvidas.", f: () => ir("banco") },
     { ic: "livro", t: "Sob medida", tag: h("span.chip.ouro", "conta no rating"), d: "Prova montada na hora pela composição do edital, com questões inéditas para você. Escolha o tamanho.", f: () => sobMedida() },
   ];
   const corpo = h("div");
-  el.append(h("div.modos", modos.map((m) => h("div.modo", { on: { click: m.f } }, m.tag ? h("div.tag", m.tag) : null, h("div.ic", icone(m.ic)), h("h4", m.t), h("p", m.d)))), corpo);
+  el.append(h("div.modos", modos.map((m) => h("div.modo" + (m.destaque ? ".destaque" : ""), { on: { click: m.f } }, m.tag ? h("div.tag", m.tag) : null, h("div.ic", icone(m.ic)), h("h4", m.t), h("p", m.d)))), corpo);
 
   async function abrirSimulados() {
     const provas = await api("provas", { concurso: c, usuario: S.usuario.id });
@@ -55,7 +56,7 @@ export async function render(el, params = {}) {
     selN.value = "20";
     limpar(corpo, h("div.card", { style: { marginTop: "18px" } },
       h("h3", "Pontos fracos"),
-      h("p.mudo", "O algoritmo escolhe, só entre as questões da origem que você quiser, as que mais aumentam a sua chance de aprovação: assunto que mais rende (incidência da banca + seu domínio + data da prova), dificuldade certa para você e inéditas primeiro."),
+      h("p.mudo", "O tutor escolhe, só entre as questões da origem que você quiser, as que mais rendem por minuto: assunto (peso na prova, seu domínio, sua prática recente, seu tempo por questão, data da prova), dificuldade certa para você e inéditas primeiro."),
       h("div.linha", { style: { gap: "8px", flexWrap: "wrap" } }, selO, selN,
         h("button.btn.prim", { on: { click: () => { local.gravar("fracos-origem", selO.value); iniciarSessao(opcoesFracos(c, Number(selN.value))); } } }, icone("jogar"), "Começar"))));
     corpo.scrollIntoView({ behavior: "smooth" });

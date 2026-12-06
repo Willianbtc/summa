@@ -9,6 +9,7 @@
 //! | `fracos` (onde o estudo rende mais) | não | na hora |
 //! | `revisao` (FSRS: vencidas hoje) | não | na hora |
 //! | `caderno` (seu caderno, na ordem de estudo) | não | na hora |
+//! | `fluxo` (o tutor escolhe cada questão na hora, revisões intercaladas; `fluxo.rs`) | não | na hora |
 
 use crate::analise::{fim_do_dia, modelo_conhecimento, modelo_ranqueado};
 use crate::banco::{Banco, Filtro, ItemInfo};
@@ -18,8 +19,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use summa_motor::estudo::{dificuldade_alvo, ganho_marginal, valor_do_estudo_com};
-use summa_motor::previsao::OpcoesPrevisao;
+use summa_motor::estudo::dificuldade_alvo;
 use summa_motor::fsrs;
 use summa_motor::liga::{self, RespostaPartida};
 use summa_motor::num::Rng;
@@ -52,7 +52,7 @@ impl Banco {
         Ok(self.questoes_de_aula()?.get(questao).map_or(false, |&desde| desde <= t))
     }
 
-    fn vistas(&self, usuario: i64) -> Result<HashSet<String>> {
+    pub(crate) fn vistas(&self, usuario: i64) -> Result<HashSet<String>> {
         let mut st = self.c.prepare("SELECT DISTINCT questao FROM questoes_vistas WHERE usuario = ?1")?;
         let v = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
         Ok(v)
@@ -142,6 +142,13 @@ impl Banco {
                 let ids = self.ordenar_por_valor(usuario, concurso.as_deref(), candidatos, o.quantidade.unwrap_or(20), &mut rng_lista)?;
                 (ids, false, o.duracao_min, None)
             }
+            // D-049: um botão, o tutor escolhe cada questão na hora (fluxo.rs)
+            "fluxo" => {
+                let cid = concurso.clone().ok_or_else(|| anyhow!("escolha o concurso"))?;
+                let (id, ex) = self.iniciar_fluxo(usuario, &cid, o.quantidade)?;
+                extra = Some(ex);
+                (vec![id], false, None, None)
+            }
             "fracos" => {
                 let cid = concurso.clone().ok_or_else(|| anyhow!("escolha o concurso"))?;
                 let ids = self.selecionar_fracos(usuario, &cid, o.filtro.as_ref(), o.quantidade.unwrap_or(20), &mut rng)?;
@@ -207,7 +214,7 @@ impl Banco {
     /// mesma banca, que caia no edital do concurso, dificuldade parecida.
     /// Devolve as questões e o mapa irmã → original.
     #[allow(clippy::too_many_arguments)]
-    fn servir_revisao(
+    pub(crate) fn servir_revisao(
         &self,
         usuario: i64,
         concurso: Option<&str>,
@@ -360,10 +367,16 @@ impl Banco {
         Ok(resto.map(|it| it.id.clone()))
     }
 
-    /// Acrescenta a próxima questão avulsa a uma sessão avulsa aberta.
+    /// Acrescenta a próxima questão a uma sessão aberta de questão avulsa ou de fluxo.
     pub fn avancar_avulsa(&mut self, sessao: i64) -> Result<Value> {
-        let (usuario, concurso): (i64, Option<String>) =
-            self.c.query_row("SELECT usuario, concurso FROM sessoes WHERE id = ?1", [sessao], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let (usuario, concurso, modo, estado): (i64, Option<String>, String, String) =
+            self.c.query_row("SELECT usuario, concurso, modo, estado FROM sessoes WHERE id = ?1", [sessao], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        if estado != "aberta" {
+            bail!("esta sessão já foi encerrada");
+        }
+        if modo == "fluxo" {
+            return self.avancar_fluxo(sessao);
+        }
         let cid = concurso.ok_or_else(|| anyhow!("sessão sem concurso"))?;
         let mut st = self.c.prepare("SELECT questao FROM sessao_itens WHERE sessao = ?1")?;
         let ja: HashSet<String> = st.query_map([sessao], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
@@ -401,16 +414,16 @@ impl Banco {
         self.ordenar_por_valor(usuario, Some(concurso), candidatos, n, rng)
     }
 
-    /// ORDEM DE ESTUDO (D-026): devolve até `n` questões de `candidatos`, da que mais aumenta a
-    /// chance de aprovação para a que menos aumenta. Nota de cada questão =
-    /// valor do assunto × encaixe na dificuldade × novidade, onde
-    /// - valor do assunto = 75% ganho exato na nota esperada por logit de melhora (pesa a
-    ///   incidência da banca, o edital, o seu domínio, a dificuldade do banco e o chute)
-    ///   + 20% ganho simulado na chance de aprovação/eliminação + 5% de piso;
+    /// ORDEM DE ESTUDO (D-026, D-049): devolve até `n` questões de `candidatos`, da que mais
+    /// rende para a que menos rende. Nota de cada questão = valor do assunto × encaixe na
+    /// dificuldade × novidade, onde
+    /// - valor do assunto = índice do TUTOR (`summa_motor::tutor`): pontos de prova por minuto
+    ///   de estudo agora (curva de aprendizagem, lote ótimo, espaçamento, o seu tempo na
+    ///   disciplina) × o valor do ponto na chance de aprovação; normalizado, com piso de 5%;
     /// - encaixe = perto da dificuldade em que você acerta ~75% (dificuldade desejável);
     /// - novidade = inédita 1; já errada 0,8; já acertada 0,25.
     /// Retorno decrescente: cada questão escolhida de um assunto multiplica o valor dele por
-    /// 0,7, para o estudo se espalhar pelos assuntos que rendem, em vez de 20 iguais.
+    /// 0,7, para o estudo se intercalar entre os assuntos que rendem, em vez de 20 iguais.
     /// Questão fora da spec do concurso fica com valor baixo; sem concurso, só encaixe e novidade.
     pub(crate) fn ordenar_por_valor(&self, usuario: i64, concurso: Option<&str>, candidatos: Vec<String>, n: usize, rng: &mut Rng) -> Result<Vec<String>> {
         const DECAI: f64 = 0.7;
@@ -439,25 +452,16 @@ impl Banco {
             Some(c) => self.pool(c).ok(),
             None => None,
         };
-        let valor: Option<HashMap<String, f64>> = cc.as_ref().map(|cc| {
-            // ganho exato (derivada da nota esperada: incidência × domínio × dificuldade do banco),
-            // sem ruído de sorteio; a simulação (chance de aprovação, eliminação) entra como
-            // complemento, porque com poucas respostas a diferença entre assuntos é do tamanho
-            // do ruído dela
-            let gm = ganho_marginal(&mk, cc, t);
-            let mut o = self.contexto_previsao(usuario, cc, &resps, &itens, t).unwrap_or_else(|_| OpcoesPrevisao::em(t));
-            o.n = 800;
-            let (_, v) = valor_do_estudo_com(&mk, cc, &o, 0.5);
-            let gmax = gm.values().copied().fold(0.0, f64::max);
-            let smax = v.iter().map(|x| x.score.max(0.0)).fold(0.0, f64::max);
-            v.iter()
-                .map(|x| {
-                    let g = if gmax > 1e-12 { gm.get(&x.a).copied().unwrap_or(0.0).max(0.0) / gmax } else { 0.0 };
-                    let s = if smax > 1e-12 { x.score.max(0.0) / smax } else { 0.0 };
-                    (x.a.clone(), 0.05 + 0.75 * g + 0.20 * s)
-                })
-                .collect()
-        });
+        let valor: Option<HashMap<String, f64>> = match cc.as_ref() {
+            Some(cc) => {
+                let mut ctx = self.contexto_tutor(usuario, cc, &resps, t)?;
+                ctx.valor_ponto = self.valor_do_ponto_de(usuario, cc, &mk, &resps, &itens, t);
+                let ix = summa_motor::tutor::indices(&mk, cc, &ctx);
+                let max = ix.iter().map(|x| x.nota).fold(0.0, f64::max);
+                Some(ix.iter().map(|x| (x.a.clone(), if max > 1e-15 { 0.05 + 0.95 * (x.nota / max).max(0.0) } else { 1.0 })).collect())
+            }
+            None => None,
+        };
         let mut alvo_cache: HashMap<(String, String), f64> = HashMap::new();
         let mut usados = HashSet::new();
         let mut pool: Vec<(String, String, f64)> = Vec::new(); // (id, assunto, nota base)
@@ -590,6 +594,11 @@ impl Banco {
             // revisão com questão irmã (D-044): qual questão vencida esta inédita está revisando
             if let Some(orig) = s["extra"]["irmas"].get(&q).and_then(|v| v.as_str()) {
                 qv["revisa"] = json!(orig);
+            }
+            // fluxo (D-049): por que o tutor escolheu esta questão
+            if let Some(p) = s["extra"]["porque"].get(&q).and_then(|v| v.as_str()) {
+                qv["porque"] = json!(p);
+                qv["revisao"] = json!(s["extra"]["revisoes"].as_array().map_or(false, |v| v.iter().any(|x| x == q.as_str())));
             }
             qv["resposta"] = json!({"id": rid, "marcada": resp, "y": if revelar { json!(y) } else { Value::Null }, "certeza": cz, "causa": causa, "ms": ms, "devolvida": devolvida});
             itens.push(qv);

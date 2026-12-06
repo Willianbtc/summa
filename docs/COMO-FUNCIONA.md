@@ -2,10 +2,10 @@
 resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para uma IA que abre o projeto sem contexto. Cada algoritmo com fórmula, parâmetros, arquivo e limitação; dados, telas, relatório da IA e glossário. Leia antes de mexer no programa ou de analisar o desempenho do atleta.
 ---
 
-# Como o Summa funciona (guia para a IA, versão 0.7.0)
+# Como o Summa funciona (guia para a IA, versão 1.0.0)
 
 > **Para quem é:** uma IA (ou pessoa) que abre o Summa sem saber nada. Leia isto inteiro uma
-> vez; depois use os links. Estado medido em **30/11/2026**. Avaliação crítica e o que fazer
+> vez; depois use os links. Estado medido em **30/11/2026**; tutor, Fluxo e Foco novos em **06/12/2026** (1.0). Avaliação crítica e o que fazer
 > depois: [`pesquisa/AVALIACAO.md`](pesquisa/AVALIACAO.md). Princípios que não se quebram:
 > [`VISAO.md`](VISAO.md).
 
@@ -19,10 +19,13 @@ resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para u
   GitHub (`Willianbtc/summa`, AGPL).
 - **A ideia central:** cada resposta é um duelo pessoa × questão (Teoria de Resposta ao Item). O
   Summa estima a habilidade do atleta em cada nó de uma taxonomia de assuntos, com incerteza, e
-  usa isso para quatro coisas: **rating** justo, **chance de aprovação** (Monte Carlo da prova),
-  **onde estudar** (valor do estudo) e **quando rever** (FSRS).
-- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (51 testes) · `summa ajuda` ·
-  `summa versao` · `summa servir --porta 8790 --ui app/ui --pasta <pasta de TESTE>`.
+  usa isso para cinco coisas: **rating** justo, **chance de aprovação** (Monte Carlo da prova),
+  **onde estudar** (valor do estudo), **quando rever** (FSRS) e, juntando tudo, **o que fazer
+  agora**: o **tutor** (1.0) escolhe a próxima questão pela chance de aprovação ganha por minuto,
+  e o modo **Fluxo** serve uma questão de cada vez escolhida por ele.
+- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (83 testes) · `summa ajuda` ·
+  `summa versao` · `summa tutor --usuario 1` · `summa laboratorio` ·
+  `summa servir --porta 8790 --ui app/ui --pasta <pasta de TESTE>`.
 
 ## 1. O caminho de uma resposta
 ```
@@ -42,7 +45,7 @@ atleta clica  →  api.rs "responder"  →  tabela respostas (y, certeza, ms, pr
 ```
 Tudo é **recalculado do zero** a cada painel (replay de todas as respostas válidas). Não há
 estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso existe
-`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **5**).
+`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **8**).
 
 ## 2. Mapa do código (o essencial; detalhes em [`ARQUITETURA.md`](ARQUITETURA.md))
 | Arquivo | Faz |
@@ -180,7 +183,38 @@ pelo mesmo motivo). Saída: 4 desfechos, `p_portao`, resumo da redação (chance
 passar no mínimo), **meta conservadora**, 1º lugar, gabaritar, quantis, histograma, causa da
 eliminação. "Dia da prova" = mesma conta com o ganho projetado (4.8).
 
-### 4.6 Onde o estudo rende mais (`estudo.rs`, `sessao.rs::ordenar_por_valor`, D-026)
+### 4.6 O tutor: o que estudar AGORA (`tutor.rs`, `fluxo.rs`, D-049, 1.0)
+O resto do motor mede, prevê e agenda; o tutor **decide**. Para cada assunto do edital:
+```
+índice(a) = melhor_k  w_a · [P(θ_a + Γ(n_a, k)) − P(θ_a)] / k    pontos por questão no lote ótimo
+          × (1 − 0,6 · e^(−horas desde a última prática no assunto / 6))     espaçamento
+          × 60 / minutos_por_questão(disciplina)                             o SEU ritmo
+          × valor_do_ponto(disciplina)                                       Δaprovação por ponto
+```
+- `P(θ)`: chance de acertar uma questão média do assunto (`p_int`, com a incerteza); `w_a`:
+  questões esperadas × peso da disciplina.
+- **Curva de aprendizagem** `Γ(n, k) = 2,5 · [(n+k)/(n+k+30) − n/(n+30)]` (logits): quase reta no
+  começo, satura depois. `n` = prática no **assunto do edital** (`pool.assunto(questão)`), 1 por
+  questão inédita e menos por repetida, com meia-vida de 150 dias.
+- **Lote ótimo:** num assunto muito fraco, uma questão quase não vira ponto (a curva de pontos tem
+  forma de S); o índice usa a melhor média por questão entre lotes que cabem até a prova (até
+  25% do estudo restante). Só muda a ordem em assuntos bem abaixo do nível.
+- **Ritmo:** mediana dos seus segundos por questão em cada disciplina (+0,5 min de correção).
+- **Valor do ponto:** Monte Carlo da prova (1.500 provas, números aleatórios comuns) com cada
+  disciplina melhorada; razão Δaprovação/Δpontos. O resultado sai em **p.p. de aprovação por
+  hora** (a tela diz "estimativa": a velocidade de aprender é suposição, igual para todos).
+- **Onde aparece:** painel ("Agora rende mais" e "Onde o estudo rende mais"), `ordenar_por_valor`
+  (pontos fracos, treino, caderno, banco: o valor do assunto agora é o índice do tutor, com o
+  encaixe a ~75% e a novidade de antes), o Fluxo (4.15), `summa tutor` e a API `tutor`.
+- **Laboratório** (`laboratorio.rs`, `summa laboratorio`): atletas sintéticos com habilidade e
+  aprendizagem verdadeiras, num modelo de aprendizagem **diferente** do tutor; cada política
+  estuda o mesmo tempo; mede-se a nota verdadeira no fim (60 questões). Em 10 cenários o tutor
+  empata com um oráculo que sabe a verdade (diferença de 0 a 0,2 questão), ganha do sorteio pelo
+  edital por +0,8 a +1,0 questão, da ordem antiga (D-026) por +0,8 a +0,9 e do "estude seus
+  pontos fracos" por +12 a +13 (que perde porque gasta tudo onde a curva é mais lenta). A ordem
+  não muda com γ errado (0,15 ou 0,8) nem com curva de potência.
+
+### 4.6b Valor do estudo de antes (`estudo.rs`, D-026; continua no relatório)
 - `valor_do_estudo`: refaz o Monte Carlo (800 provas) com cada assunto ½ logit melhor, com os
   mesmos números aleatórios; ordena por `Δaprovação + 0,5·Δeliminação + 0,004·Δpontos +
   0,2·Δ1º lugar`.
@@ -266,7 +300,8 @@ Antes de responder, os distratores nunca saem do núcleo (`questao_tela` sem `re
   resultado.
 
 ### 4.12 Plano do dia (`analise.rs::plano_do_dia`)
-Véspera: descanso. Com **menos de 40 respostas inéditas medidas**, a 1ª tarefa é um **simulado
+Véspera: descanso. A tarefa principal de treino agora é o **Fluxo** (`tipo: "fluxo"`, com a
+quantidade; o detalhe cita os 3 assuntos do topo do tutor). Com **menos de 40 respostas inéditas medidas**, a 1ª tarefa é um **simulado
 diagnóstico** (prova anterior completa, no tempo da prova) e os "pontos fracos" passam a se
 chamar "onde a nota mais rende" (D-030). Depois: revisões vencidas (erros com certeza primeiro),
 treino dos 3 assuntos de maior valor, ranqueadas, simulado conforme a fase.
@@ -276,6 +311,20 @@ haja simulado completo nos 5 dias antes da prova; com menos de 3 dias, nada de s
 diagnóstico ou ranqueadas: revisão dos erros (até 40), treino curto de 10 e a tarefa
 `logistica` (local, documento, caneta, regras do edital, acordar no horário da prova). A tarefa
 de treino traz `quantidade`, que o botão usa.
+
+### 4.15 Fluxo: uma questão de cada vez, escolhida na hora (`fluxo.rs`, D-050, 1.0)
+Modo `fluxo` da sessão: não ranqueado, gabarito na hora, sem fim (a meta do dia é referência;
+`extra.meta`). Começa com 1 item; cada `avancar` escolhe o próximo **na hora**, com tudo o que
+acabou de acontecer:
+1. Revisão, se for a vez (alterna com questões novas; abre com revisão só se a 1ª vencida for
+   **importante**: errada com certeza). Importante volta como a original; as outras, como irmã
+   inédita (D-044). Tira da fila do FSRS do mesmo jeito que o modo `revisao`.
+2. Senão, o assunto do topo do tutor recalculado (o espaçamento já conta a questão de agora há
+   pouco) e, nele, uma inédita perto de 75% de acerto previsto (sorteio entre as 3 mais perto).
+3. Sem inédita: questões erradas há 3 dias ou mais.
+Cada questão leva o **porquê** (`extra.porque`, mostrado em "Por que esta questão"), por exemplo
+"Concordância: rende ~0,19 p.p. de aprovação por hora. Você acerta ~39% aqui…". Custo: ~6 ms
+por escolha. Atalho no painel: **F**.
 
 ### 4.13 Como uma partida termina (`sessao.rs::finalizar`)
 Nota pela regra da banca com tudo o que foi entregue (em branco = em branco). Questões sem
@@ -306,6 +355,7 @@ você. O que protege o perfil de ser "contaminado":
 ## 5. As telas e o que cada número quer dizer
 | Tela | Número | De onde vem |
 |---|---|---|
+| Painel | "Próximo passo": Começar o Fluxo, meta de hoje (15/30/45/60), "Agora rende mais" | 4.6, 4.15; a meta fica no aparelho (`fluxo-meta`) |
 | Painel | Rating, faixa, ± | 4.3, modelo ranqueado |
 | Painel | Chance hoje / dia da prova, 1º lugar, gabaritar, desfechos | 4.5 (modelo de conhecimento). Com < 10 inéditas medidas mostra "—" e "medindo X de 30"; com < 30 fica apagado e com aviso (D-030) |
 | Painel | Meta conservadora (vagas + cadastro, imediatas, portão, mínimo da redação) | 4.14 |
@@ -313,10 +363,13 @@ você. O que protege o perfil de ser "contaminado":
 | Painel | "Responder ou deixar em branco?" (só onde a errada desconta) | 4.14 |
 | Painel | Nota provável e histograma | quantis do Monte Carlo |
 | Painel | Plano de hoje | 4.12 |
-| Painel | Onde o estudo rende mais | 4.6 (`valor_estudo`) |
+| Painel | Onde o estudo rende mais (top 8 do tutor, "+0,27 p.p./h") | 4.6 (`tutor`) |
 | Painel | Mapa do edital | domínio por assunto; apagado = pouco medido (σ > 0,9) |
 | Painel | Revisão, "Você sabe o que sabe?", Armadilhas, auditoria | 4.9, 4.10, 4.11, 4.1 |
 | Sessão | "previsto 53%" | chance do modelo antes de responder |
+| Sessão (Fluxo) | "Por que esta questão", contador "12 / 30" | 4.15 (`extra.porque`, `extra.meta`) |
+| Foco | Respiração contada (1→N inspirando, N→1 soltando, pontos segurando), Pomodoro, Meditação; "Hoje" e 7 dias | `foco.js`; tabela `foco`, API `resumo_foco` (D-052) |
+| Todas | Paleta de comandos (Ctrl+K) e atalhos (?) | `app.js`, D-051 |
 | Sessão | +12/−9 | rating antes/depois (só avulsa ranqueada) |
 | Resultado | nota, desempenho da partida, não alcançadas | 4.13 |
 

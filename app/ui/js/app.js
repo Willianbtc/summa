@@ -1,5 +1,5 @@
 // Casca do Summa: estado global, navegação, barra lateral, topo e a pasta de entrada.
-import { api, h, limpar, icone, local, erro, toast, nativo, num } from "./lib/base.js";
+import { api, h, limpar, icone, local, erro, toast, nativo, num, modal } from "./lib/base.js";
 import { emblema } from "./lib/graficos.js";
 
 export const S = {
@@ -37,6 +37,9 @@ export async function recarregarEstado() {
 export async function ir(tela, params = {}) {
   const def = TELAS[tela];
   if (!def) return;
+  // a tela que sai pode ter relógio ou registro pendente (Foco): ela arruma antes de sumir
+  try { S.aoSair?.(); } catch { /* nada a arrumar */ }
+  S.aoSair = null;
   S.tela = tela;
   for (const b of lateral.querySelectorAll(".nav")) b.classList.toggle("ativo", b.dataset.tela === tela);
   document.querySelector(".casca").classList.toggle("modo-sessao", !!def.cheia);
@@ -88,6 +91,7 @@ function montarCasca() {
     Object.entries(TELAS).filter(([, d]) => !d.oculta).map(([k, d]) =>
       h("button.nav", { "data-tela": k, on: { click: () => ir(k) } }, icone(d.icone), d.nome)),
     h("div.espaco"),
+    h("button.nav.nav-paleta", { title: "Paleta de comandos", on: { click: () => abrirPaleta() } }, icone("filtro"), "Comandos", h("span.tecla", "Ctrl K")),
     h("div.perfil-chip", { title: "Trocar de usuário", on: { click: () => telaPerfis() } },
       h("div.avatar", { style: { background: S.usuario.cor || "#D9A441" } }, (S.usuario.nome[0] || "?").toUpperCase()),
       h("div", { style: { minWidth: 0 } }, h("div", { style: { fontWeight: 600 } }, S.usuario.nome), h("div.mudo", { style: { fontSize: "12px" } }, "trocar usuário"))));
@@ -201,9 +205,109 @@ async function verificarAtualizacao() {
 }
 setTimeout(verificarAtualizacao, 8000);
 
+// ---------------- paleta de comandos (Ctrl+K) e atalhos (?) ----------------
+// Tudo o que o Summa faz, a duas teclas de distância: telas, modos de estudo, treinar qualquer
+// assunto do edital, Foco. Digite parte do nome (sem acento também vale) e Enter.
+const semAcento = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const estudar = async (opcoes) => (await import("./telas/jogar.js")).iniciarSessao(opcoes);
+
+function comandos() {
+  const lista = [];
+  const add = (grupo, nome, f, ic = null, tecla = null) => lista.push({ grupo, nome, f, ic, tecla });
+  const c = S.concurso;
+  if (S.usuario && c) {
+    add("Estudar", "Começar o Fluxo — o tutor escolhe cada questão", () => estudar({ modo: "fluxo", concurso: c, quantidade: Number(local.ler("fluxo-meta", 0)) || 30 }), "jogar", "F");
+    add("Estudar", "Revisão do dia (FSRS)", () => estudar({ modo: "revisao", concurso: c }), "revisao");
+    add("Estudar", "Questão ranqueada (conta no rating)", () => estudar({ modo: "avulsa", concurso: c }), "raio");
+    add("Estudar", "Simulados deste concurso", () => ir("jogar", { aba: "simulados" }), "prova");
+    add("Estudar", "Pontos fracos (lista com filtro de origem)", () => ir("jogar", { aba: "fracos" }), "alvo");
+  }
+  for (const [k, d] of Object.entries(TELAS)) if (!d.oculta && S.usuario) add("Ir para", d.nome, () => ir(k), d.icone);
+  if (S.usuario) {
+    add("Foco", "Respiração guiada", () => ir("foco", { aba: "respiracao" }), "respirar");
+    add("Foco", "Pomodoro", () => ir("foco", { aba: "pomodoro" }), "foco");
+    add("Foco", "Meditação", () => ir("foco", { aba: "meditacao" }), "foco");
+  }
+  // treinar qualquer assunto do edital (do painel já calculado), na ordem do tutor
+  const ordem = new Map((S.painel?.tutor?.indices || []).map((x, i) => [x.a, i]));
+  const assuntos = (S.painel?.disciplinas || []).flatMap((d) => (d.assuntos || []).map((a) => ({ ...a, disc: d.nome })));
+  assuntos.sort((x, y) => (ordem.get(x.id) ?? 1e9) - (ordem.get(y.id) ?? 1e9));
+  for (const a of assuntos) add("Treinar assunto", `${a.nome} · ${a.disc}`, () => estudar({ modo: "treino", concurso: c, quantidade: 15, filtro: { assunto: a.id, estado: null } }), "alvo");
+  if (S.usuario) add("Conta", "Trocar de usuário", () => telaPerfis(), "usuario");
+  add("Janela", "Tela cheia", () => nativo.telaCheia(), "cheia", "F11");
+  add("Ajuda", "Atalhos de teclado", () => ajudaAtalhos(), null, "?");
+  return lista;
+}
+
+function filtrar(lista, q) {
+  const termos = semAcento(q).split(/\s+/).filter(Boolean);
+  if (!termos.length) return lista.filter((x) => x.grupo !== "Treinar assunto").concat(lista.filter((x) => x.grupo === "Treinar assunto").slice(0, 5));
+  const pont = [];
+  for (const x of lista) {
+    const alvo = semAcento(x.nome + " " + x.grupo);
+    if (!termos.every((t) => alvo.includes(t))) continue;
+    const nome = semAcento(x.nome);
+    // começo do nome > começo de palavra > meio
+    const p = termos.reduce((s, t) => s + (nome.startsWith(t) ? 3 : nome.includes(" " + t) ? 2 : 1), 0);
+    pont.push([p, x]);
+  }
+  return pont.sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+}
+
+function abrirPaleta() {
+  if (document.querySelector(".paleta-fundo")) return;
+  const todos = comandos();
+  let vis = todos, ativo = 0;
+  const campo = h("input.paleta-campo", { type: "text", placeholder: "O que você quer fazer? (ex.: fluxo, revisão, crase, respiração)", spellcheck: false });
+  const lista = h("div.paleta-lista");
+  const fundo = h("div.paleta-fundo", { on: { mousedown: (e) => e.target === fundo && fechar() } },
+    h("div.paleta", h("div.paleta-topo", icone("filtro"), campo, h("span.tecla", "Esc")), lista,
+      h("div.paleta-rodape", h("span", h("span.tecla", "↑"), h("span.tecla", "↓"), " escolher"), h("span", h("span.tecla", "Enter"), " fazer"), h("span", h("span.tecla", "?"), " atalhos"))));
+  const fechar = () => fundo.remove();
+  const rodar = (x) => { fechar(); try { x.f(); } catch (e) { erro(e); } };
+  function desenhar() {
+    lista.replaceChildren();
+    let grupo = null;
+    vis.slice(0, 60).forEach((x, i) => {
+      if (x.grupo !== grupo) { grupo = x.grupo; lista.append(h("div.paleta-grupo", grupo)); }
+      lista.append(h("div.paleta-item" + (i === ativo ? ".ativo" : ""), { on: { mousemove: () => { if (ativo !== i) { ativo = i; desenhar(); } }, click: () => rodar(x) } },
+        h("span.ic", x.ic ? icone(x.ic) : null), h("span.nome", x.nome), x.tecla ? h("span.tecla", x.tecla) : null));
+    });
+    if (!vis.length) lista.append(h("div.paleta-vazio", "Nada com esse nome."));
+    lista.querySelector(".ativo")?.scrollIntoView({ block: "nearest" });
+  }
+  campo.addEventListener("input", () => { vis = filtrar(todos, campo.value); ativo = 0; desenhar(); });
+  campo.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); ativo = Math.min(ativo + 1, Math.min(vis.length, 60) - 1); desenhar(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); ativo = Math.max(ativo - 1, 0); desenhar(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (vis[ativo]) rodar(vis[ativo]); }
+    else if (e.key === "Escape") { e.preventDefault(); fechar(); }
+    e.stopPropagation();
+  });
+  vis = filtrar(todos, "");
+  document.body.append(fundo);
+  desenhar();
+  campo.focus();
+}
+
+function ajudaAtalhos() {
+  const t = (...ks) => h("span.teclas", ks.map((k) => h("span.tecla", k)));
+  const sec = (titulo, linhas) => h("div.atalhos-sec", h("div.rotulo", titulo), linhas.map(([k, d]) => h("div.linha.entre", h("span", d), k)));
+  modal([h("h2", "Atalhos de teclado"),
+    h("div.grade.g2", { style: { gap: "18px 28px", marginTop: "8px" } },
+      sec("Em qualquer tela", [[t("Ctrl", "K"), "Paleta de comandos"], [t("?"), "Esta ajuda"], [t("F11"), "Tela cheia"]]),
+      sec("Painel", [[t("F"), "Começar o Fluxo"]]),
+      sec("Questão (treino, Fluxo, revisão)", [[t("A", "–", "E"), "Marcar alternativa"], [t("C", "E"), "Certo / Errado"], [t("1", "2", "3"), "Chute · Dúvida · Certeza"], [t("Enter"), "Confirmar"], [t("→"), "Próxima"], [h("span.mudo", "botão direito"), "Riscar alternativa"]]),
+      sec("Simulado", [[t("←", "→"), "Questão anterior / próxima"], [t("K"), "Marquei no chute"]]),
+      sec("Foco", [[t("Espaço"), "Iniciar / pausar"], [t("R"), "Recomeçar"]]))]);
+}
+
 // atalhos globais
 document.addEventListener("keydown", (e) => {
   if (e.key === "F11") { e.preventDefault(); nativo.telaCheia(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); abrirPaleta(); return; }
+  const digitando = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
+  if (e.key === "?" && !digitando && !document.querySelector(".modal-fundo, .paleta-fundo")) { e.preventDefault(); ajudaAtalhos(); }
 });
 
 iniciar();

@@ -107,6 +107,15 @@ O valor do estudo supõe que meio logit custa o mesmo em todo assunto. Não cust
 rápido, contabilidade devagar. Medir a velocidade de melhora por nó (inclinação do θ do nó por
 hora de prática) e dividir o ganho pelo custo. Já está no roteiro (F2, "pontos por hora").
 
+**Feito em parte na 1.0 (D-049, 06/12/2026): o tutor.** Pontos (e chance de aprovação) por hora
+com curva de aprendizagem saturante por assunto, lote ótimo, espaçamento, o tempo do atleta por
+questão em cada disciplina e o valor do ponto do Monte Carlo. Validado num laboratório de atletas
+sintéticos com modelo de aprendizagem diferente: empata com o oráculo e ganha do sorteio pelo
+edital (+0,8 a +1,0 questão em 60), da ordem antiga (+0,8 a +0,9) e de "pontos fracos" (+12).
+**Falta:** a velocidade de aprender ainda é suposição igual para todos os assuntos. Medir por
+atleta e assunto quando houver 200+ respostas por assunto (o laboratório diz que a ordem resiste
+a γ errado, mas o "p.p. por hora" absoluto depende dele) e fazer o backtest com dados reais.
+
 ### 4.8 Robustez e distribuição (impacto: alto quando falha · esforço: baixo)
 - O app instalado no PC do atleta ainda é a 0.1.0 (29/11); o banco já foi aberto por versões
   novas. A atualização automática existe (D-023) e precisa ser aceita na tela.
@@ -151,7 +160,7 @@ mínimos e eliminatórias de cada concurso. Lacunas medidas no código e nas spe
 | ~~4~~ | ~~Revisão com questão irmã (4.2)~~ | feito (D-044, 0.6.0) | falta medir: acerto na irmã × acerto na original |
 | ~~5~~ | ~~Dificuldade pela IA com protocolo, experimento num assunto (4.1, caminho 2)~~ | feito (D-046) | falta o veredito da auditoria: 30+ respostas a questões classificadas |
 | 6 | ~~Dirichlet na incidência~~ (feito, D-047) + `summa incidencia` (4.4) | baixo | falta portar o script de incidência para a linha de comando |
-| 7 | Pontos por hora (4.7) | médio | plano que respeita o tempo do atleta |
+| ~~7~~ | ~~Pontos por hora (4.7)~~ | feito em parte (D-049, 1.0: tutor + Fluxo) | falta medir a velocidade de aprender por atleta e assunto; backtest |
 | 8 | Calibração populacional pelo site (4.1, caminho 3) | alto | o salto de qualidade da medida |
 | ~~1b~~ | ~~Redação no Monte Carlo e certo/errado como estratégia (4.9)~~ | feito (D-032, D-033) | specs conferidas nos editais; 2 de 4 tinham erro de regra |
 | 1c | Corrigir as specs do site Órbita (INSS anuladas; Caixa mínimos, zero e redação) | baixo | quem baixa do site recebe a regra errada |

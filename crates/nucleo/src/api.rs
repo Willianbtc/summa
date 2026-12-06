@@ -128,7 +128,9 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             let cz = a.get("certeza").and_then(|x| x.as_u64()).map(|x| x as u8);
             e.b()?.responder(i(a, "sessao")?, s(a, "questao")?, so(a, "resposta"), cz, a.get("ms").and_then(|x| x.as_i64()))
         }
-        "avancar_avulsa" => e.b()?.avancar_avulsa(i(a, "sessao")?),
+        "avancar_avulsa" | "avancar" => e.b()?.avancar_avulsa(i(a, "sessao")?),
+        // D-049: o que o tutor recomenda agora (assuntos, do que mais rende ao que menos rende)
+        "tutor" => e.b()?.tutor(i(a, "usuario")?, s(a, "concurso")?, a.get("n").and_then(|x| x.as_u64()).unwrap_or(10) as usize),
         "finalizar" => e.b()?.finalizar(i(a, "sessao")?, a.get("redacao").and_then(|x| x.as_f64())),
         "descartar_sessao" => e.b()?.descartar_sessao(i(a, "sessao")?),
         "restaurar_sessao" => e.b()?.restaurar_sessao(i(a, "sessao")?),
@@ -259,6 +261,7 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             e.b()?.registrar_foco(i(a, "usuario")?, s(a, "tipo")?, a.get("minutos").and_then(|x| x.as_f64()).unwrap_or(0.0))?;
             Ok(json!({"ok": true}))
         }
+        "resumo_foco" => e.b()?.resumo_foco(i(a, "usuario")?, agora()),
         "midia" => {
             let b = e.b()?;
             let rel = s(a, "caminho")?.trim_start_matches('/');

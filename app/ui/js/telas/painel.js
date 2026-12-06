@@ -1,5 +1,5 @@
 // PAINEL — a sala de controle do atleta.
-import { api, h, icone, pct, num, sinal, data, erro, toast, duracao } from "../lib/base.js";
+import { api, h, icone, pct, num, sinal, data, erro, toast, duracao, local } from "../lib/base.js";
 import { emblema, linha, histograma, barrinhas, corDominio, CORES_FAIXA } from "../lib/graficos.js";
 import { S, ir } from "../app.js";
 import { iniciarSessao, opcoesFracos, origemFracos, ORIGENS_FRACOS } from "./jogar.js";
@@ -83,13 +83,75 @@ export async function render(el) {
     semMedida ? null : histograma(hoje.hist, { corte: hoje.corte, primeiro: hoje.primeiro, max: hoje.max }),
     h("div.mudo", { style: { fontSize: "12px" } }, `Corte estimado ${num(hoje.corte, 1)} · 1º lugar ${num(hoje.primeiro, 1)} — `, h("span", { title: p.concurso.classificacao?.fonte || "" }, "estimativas da spec")));
 
+  // ---------- próximo passo: o tutor decide (D-049) ----------
+  const tu = p.tutor || { indices: [] };
+  const tarefaFluxo = p.plano.tarefas.find((t) => t.tipo === "fluxo");
+  const maxNota = Math.max(1e-12, ...tu.indices.map((x) => x.nota));
+  const rende = (x) => (tu.por_aprovacao && x.aprov_hora > 1e-5 ? `+${num(x.aprov_hora * 100, 2)} p.p./h` : `+${num(x.pontos_hora, 1)} pt/h`);
+  const dicaRende = tu.por_aprovacao
+    ? "Estimativa de quanto a sua chance de aprovação sobe por hora de questões neste assunto, agora (curva de aprendizagem × o seu tempo por questão × o peso na prova). A ordem é robusta; o valor absoluto é estimativa."
+    : "Estimativa de quantos pontos de prova uma hora de questões neste assunto rende, agora. A ordem é robusta; o valor absoluto é estimativa.";
+  const linhaTutor = (x, i, compacta) => h("div.tutor-linha" + (compacta ? ".compacta" : ""), { title: x.porque },
+    h("span.pos.num", String(i + 1)),
+    h("div", { style: { minWidth: 0 } },
+      h("div.nome", x.nome),
+      h("div.sub", `${x.disc_nome || x.disc} · você acerta ${pct(x.dominio)} · ${num(x.esperadas, 1)} q. na prova`),
+      h("div.barra", h("i", { style: { width: ((x.nota / maxNota) * 100).toFixed(1) + "%" } }))),
+    h("span.rende.num", { title: dicaRende }, rende(x)),
+    compacta ? null : x.a === p.id_redacao
+      ? h("button.btn.peq", { title: "Como treinar a redação", on: { click: () => toast("Escreva uma redação no tempo da prova e peça a correção à sua IA (habilidade summa-corrigir). Cada redação corrigida entra no seu nível de redação.") } }, "Como")
+      : h("button.btn.peq", { title: "Treinar só este assunto", on: { click: () => iniciarSessao({ modo: "treino", concurso: S.concurso, quantidade: 15, filtro: { assunto: x.a, estado: null } }) } }, "Treinar"));
+  let meta = Number(local.ler("fluxo-meta", 0)) || tarefaFluxo?.quantidade || 30;
+  const metas = [15, 30, 45, 60];
+  if (!metas.includes(meta)) metas.push(meta), metas.sort((a, b) => a - b);
+  const feitasHoje = p.numeros.hoje;
+  const chipsMeta = h("div.linha", { style: { gap: "6px", flexWrap: "wrap" } });
+  const desenharMetas = () => chipsMeta.replaceChildren(h("span.rotulo", { style: { marginRight: "4px" } }, "Meta de hoje"),
+    ...metas.map((m) => h("span.chip.clicavel.num" + (m === meta ? ".sel" : ""), { on: { click: () => { meta = m; local.gravar("fluxo-meta", m); desenharMetas(); desenharHoje(); } } }, String(m))));
+  const hojeBox = h("div.hoje-meta");
+  const desenharHoje = () => hojeBox.replaceChildren(
+    h("div.linha.entre", h("span.mudo", "Hoje"), h("span.num", h("b", num(feitasHoje)), h("span.mudo", feitasHoje >= meta ? ` de ${num(meta)} · meta cumprida` : ` de ${num(meta)} questões`))),
+    h("div.barra", h("i", { style: { width: Math.min(100, (feitasHoje / meta) * 100).toFixed(1) + "%", background: feitasHoje >= meta ? "var(--certo)" : "" } })));
+  desenharMetas(); desenharHoje();
+  // a sessão mira o que falta para a meta do dia; meta já cumprida → mais uma rodada inteira
+  const comecarFluxo = () => iniciarSessao({ modo: "fluxo", concurso: S.concurso, quantidade: meta - feitasHoje > 0 ? meta - feitasHoje : meta });
+  const vespera = hz.fase === "vespera";
+  const diag = p.plano.diagnostico;
+  const cardProximo = h("div.card.proximo",
+    h("div.proximo-esq",
+      h("div.rotulo", "Próximo passo"),
+      vespera
+        ? [h("h2", "Véspera: descanse"), h("p", p.plano.tarefas[0]?.porque || "Sono consolida a memória. Revisão leve, no máximo 20 minutos."),
+          h("div.linha", h("button.btn.prim.grande", { on: { click: () => ir("foco", { aba: "respiracao" }) } }, icone("respirar"), "Respirar e desligar"))]
+        : [h("h2", diag ? "Primeiro, deixe o Summa conhecer você" : "Estudar agora"),
+          h("p", diag
+            ? "Uma prova anterior completa, no tempo da prova, mede todas as disciplinas de uma vez e destrava o resto. Prefere começar leve? O Fluxo também aprende com você, questão a questão."
+            : `Um botão. O tutor escolhe cada questão na hora: o assunto que mais rende por minuto agora, na dificuldade certa para você${p.revisao.hoje ? `, com as ${num(p.revisao.hoje)} revisões vencidas intercaladas` : ""}. Pare quando quiser.`),
+          chipsMeta, hojeBox,
+          h("div.linha", { style: { gap: "10px", marginTop: "4px", flexWrap: "wrap" } },
+            diag ? h("button.btn.prim.grande", { on: { click: () => ir("jogar", { aba: "simulados" }) } }, icone("prova"), "Simulado diagnóstico") : null,
+            h("button.btn.grande" + (diag ? "" : ".prim"), { on: { click: comecarFluxo } }, icone("jogar"), diag ? "Começar pelo Fluxo" : "Começar o Fluxo", diag ? null : h("span.tecla", "F")))]),
+    h("div.proximo-dir",
+      h("div.linha.entre", { style: { marginBottom: "6px" } }, h("div.rotulo", "Agora rende mais"), h("span.mudo", { style: { fontSize: "12px" }, title: dicaRende }, "por hora de estudo, estimativa")),
+      tu.indices.length ? tu.indices.slice(0, 4).map((x, i) => linhaTutor(x, i, true)) : h("div.mudo", "Sem assuntos no edital deste concurso."),
+      h("div.mudo", { style: { fontSize: "11.5px", marginTop: "6px" } }, diag ? "Por enquanto a ordem vem do peso na prova e do seu tempo: o tutor ainda não mediu você." : "Praticou há pouco? O assunto rende menos agora e o tutor intercala outro.")));
+  // atalho F: começa o Fluxo (só no painel, fora de campos de texto)
+  const teclaF = (e) => {
+    if (!document.body.contains(cardProximo)) return document.removeEventListener("keydown", teclaF);
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".modal-fundo, .paleta-fundo")) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    if (e.key.toLowerCase() === "f" && !vespera) { e.preventDefault(); comecarFluxo(); }
+  };
+  document.addEventListener("keydown", teclaF);
+
   // ---------- plano do dia ----------
-  const iconeTarefa = { redacao: "caderno", diagnostico: "prova", revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", ensaio: "prova", descanso: "respirar", logistica: "pasta" };
+  const iconeTarefa = { fluxo: "jogar", redacao: "caderno", diagnostico: "prova", revisao: "revisao", fracos: "alvo", avulsa: "raio", simulado: "prova", ensaio: "prova", descanso: "respirar", logistica: "pasta" };
   const acaoTarefa = {
     diagnostico: () => ir("jogar", { aba: "simulados" }),
     redacao: () => toast("Peça à sua IA um tema no estilo da banca, escreva à mão no tempo da prova e peça a correção (habilidade summa-corrigir): a nota entra sozinha pela pasta entrada/."),
     revisao: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }),
     fracos: (t) => iniciarSessao(opcoesFracos(S.concurso, t.quantidade || 20)),
+    fluxo: (t) => iniciarSessao({ modo: "fluxo", concurso: S.concurso, quantidade: t.quantidade || 30 }),
     avulsa: () => iniciarSessao({ modo: "avulsa", concurso: S.concurso }),
     simulado: () => ir("jogar", { aba: "simulados" }),
   };
@@ -100,19 +162,14 @@ export async function render(el) {
       h("div", h("div.t", t.titulo), t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque),
         t.tipo === "fracos" ? h("div.d", "Questões: " + (ORIGENS_FRACOS.find(([v]) => v === origemFracos())?.[1] || "Todas as origens").toLowerCase() + " · ",
           h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("jogar", { aba: "fracos" }); } } }, "mudar")) : null),
-      acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "diagnostico" || t.tipo === "revisao" || (t.tipo === "fracos" && !p.plano.diagnostico) ? ".prim" : ""), { on: { click: () => acaoTarefa[t.tipo](t) } }, "Começar") : null)),
+      acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "diagnostico" || t.tipo === "revisao" || ((t.tipo === "fracos" || t.tipo === "fluxo") && !p.plano.diagnostico) ? ".prim" : ""), { on: { click: () => acaoTarefa[t.tipo](t) } }, "Começar") : null)),
     h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, `Hoje: ${p.numeros.hoje} questões · ${p.numeros.dias_ativos_30} dias de estudo nos últimos 30`));
 
-  // ---------- onde o estudo rende mais ----------
+  // ---------- onde o estudo rende mais: o ranking inteiro do tutor ----------
   const cardValor = h("div.card",
-    h("h3", "Onde o estudo rende mais", h("span.dir.mudo", "ganho na chance se o assunto subir ½ logit")),
-    p.plano.diagnostico ? h("div.mudo", { style: { fontSize: "12.5px", marginBottom: "8px" } }, "Por enquanto a ordem vem do peso de cada assunto na prova: o modelo ainda não mediu seus pontos fracos. Faça o simulado diagnóstico.") : null,
-    p.valor_estudo.slice(0, 8).map((v) => h("div.valor-linha",
-      h("div", { title: v.a }, v.nome, h("div.barra", { style: { marginTop: "4px" } }, h("i", { style: { width: (v.dominio * 100).toFixed(0) + "%", background: corDominio(v.dominio) } }))),
-      h("div.num", { style: { textAlign: "right", color: v.d_aprov > 0.0005 ? "var(--certo)" : "var(--mudo)" } }, v.d_aprov > 0.0005 ? "+" + pct(v.d_aprov, 1) : sinal(v.d_pontos, 2) + " pt"),
-      v.a === p.id_redacao
-        ? h("button.btn.peq", { title: "Como treinar a redação", on: { click: () => toast("Escreva uma redação no tempo da prova e peça a correção à sua IA (habilidade summa-corrigir). Cada redação corrigida entra no seu nível de redação.") } }, "Como")
-        : h("button.btn.peq", { title: "Treinar este assunto", on: { click: () => iniciarSessao({ modo: "treino", concurso: S.concurso, quantidade: 15, filtro: { assunto: v.a, estado: null } }) } }, "Treinar"))));
+    h("h3", "Onde o estudo rende mais", h("span.dir.mudo", { title: dicaRende }, "por hora, agora")),
+    p.plano.diagnostico ? h("div.mudo", { style: { fontSize: "12.5px", marginBottom: "8px" } }, "Por enquanto a ordem vem do peso de cada assunto na prova e do seu tempo: o modelo ainda não mediu seus pontos fracos. Faça o simulado diagnóstico.") : null,
+    tu.indices.slice(0, 8).map((x, i) => linhaTutor(x, i, false)));
 
   // ---------- mapa do edital ----------
   const cardMapa = h("div.card.span2",
@@ -208,7 +265,8 @@ export async function render(el) {
     h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, "Peça à sua IA questões contra estas armadilhas: o relatório da pasta saida/ já as traz.")) : null;
 
   el.append(
-    h("div.heroi", cardRating, cardChance, cardNota),
+    cardProximo,
+    h("div.heroi", { style: { marginTop: "16px" } }, cardRating, cardChance, cardNota),
     h("div.grade.g3", { style: { marginTop: "16px" } }, h("div.span2", cardPlano), cardRevisao),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardMapa, cardValor),
     h("div.grade.g3", { style: { marginTop: "16px" } }, cardHist, cardMeta),

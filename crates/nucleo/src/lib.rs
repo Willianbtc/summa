@@ -10,6 +10,7 @@ pub mod aulas;
 pub mod banco;
 pub mod dificuldade;
 pub mod esquema;
+pub mod fluxo;
 pub mod importar;
 pub mod pasta;
 pub mod prompts;
@@ -1016,5 +1017,98 @@ mod testes {
         let prompt = b.prompt_treinador(u, "ta", prompts::ModoIa::Chat).unwrap();
         let _ = std::fs::remove_dir_all(&b.pasta);
         assert!(prompt.contains("Meu ritmo") && prompt.contains("LENTO"), "{prompt}");
+    }
+
+    #[test]
+    fn fluxo_escolhe_com_porque_intercala_revisao_e_nao_repete() {
+        // D-049
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("Atleta", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        // passado: duas questões de crase, uma errada COM certeza, há 40 dias (vencem hoje)
+        let s0 = b.iniciar_sessao(u, &OpcoesSessao { modo: "aula".into(), ids: Some(vec!["tc-q00".into(), "tc-q02".into()]), ..Default::default() }).unwrap();
+        let s0 = s0["id"].as_i64().unwrap();
+        b.responder(s0, "tc-q00", Some("A"), Some(2), Some(40_000)).unwrap();
+        b.responder(s0, "tc-q02", Some("C"), Some(1), Some(40_000)).unwrap();
+        b.finalizar(s0, None).unwrap();
+        b.c.execute("UPDATE respostas SET t = t - 40 * 86400000", []).unwrap();
+        b.c.execute("UPDATE sessoes SET inicio = inicio - 40 * 86400000", []).unwrap();
+
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "fluxo".into(), quantidade: Some(10), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        assert_eq!(s["ranqueada"], false);
+        assert_eq!(s["extra"]["meta"], 10);
+        // erro com certeza vencido: o fluxo começa por ele, na própria questão (D-044: a ideia
+        // errada fixada é confrontada nela mesma)
+        let q1 = &s["itens"][0];
+        assert_eq!(q1["revisao"], true, "{q1}");
+        assert!(q1["porque"].as_str().unwrap().starts_with("Revisão"), "{}", q1["porque"]);
+        assert_eq!(q1["id"], "tc-q00");
+        assert!(q1["correta"].is_null(), "gabarito só depois de responder");
+
+        let mut vistas = HashSet::new();
+        let mut tipos = Vec::new();
+        let mut atual = s;
+        for k in 0..6 {
+            let it = atual["itens"].as_array().unwrap().last().unwrap().clone();
+            let q = it["id"].as_str().unwrap().to_string();
+            assert!(vistas.insert(q.clone()), "repetiu {q}");
+            assert!(it["porque"].as_str().map_or(false, |p| !p.is_empty()), "{it}");
+            tipos.push(it["revisao"].as_bool().unwrap());
+            let fb = b.responder(sid, &q, Some("C"), Some(2), Some(30_000)).unwrap();
+            assert!(fb["correta"].as_str().is_some(), "feedback na hora");
+            if k < 5 {
+                atual = b.avancar_avulsa(sid).unwrap();
+            }
+        }
+        // a revisão entra intercalada (uma a cada duas), nunca duas seguidas
+        assert!(tipos.windows(2).all(|w| !(w[0] && w[1])), "{tipos:?}");
+        // a vencida comum volta como questão irmã inédita do mesmo assunto
+        let fim = b.sessao(sid).unwrap();
+        let irma = fim["itens"].as_array().unwrap().iter().find(|x| x["revisa"] == "tc-q02").expect("irmã de tc-q02");
+        assert_eq!(irma["assunto"], "lp-a");
+        assert_ne!(irma["id"], "tc-q02");
+        // a resposta à irmã conta como revisão do cartão da original: ela sai da fila de hoje
+        let fila = summa_motor::fsrs::fila(&b.agenda_revisao(u, None).unwrap(), analise::fim_do_dia(importar::agora()));
+        assert!(!fila.iter().any(|x| x.q == "tc-q00" || x.q == "tc-q02"), "{:?}", fila.iter().map(|x| &x.q).collect::<Vec<_>>());
+        let fim = b.finalizar(sid, None).unwrap();
+        assert_eq!(fim["estado"], "finalizada");
+        // outra sessão encerrada não avança
+        assert!(b.avancar_avulsa(sid).is_err());
+    }
+
+    #[test]
+    fn tutor_e_painel_trazem_o_proximo_passo() {
+        let b = banco_com_concurso();
+        let u = b.criar_usuario("Atleta", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let t = b.tutor(u, "tc", 5).unwrap();
+        let ix = t["indices"].as_array().unwrap();
+        assert_eq!(ix.len(), 2);
+        assert!(ix[0]["porque"].as_str().unwrap().contains("por hora"), "{}", ix[0]["porque"]);
+        assert!(ix[0]["nota"].as_f64().unwrap() >= ix[1]["nota"].as_f64().unwrap());
+        let p = b.painel(u, "tc").unwrap();
+        assert_eq!(p["tutor"]["indices"].as_array().unwrap().len(), 2);
+        let tipos: Vec<&str> = p["plano"]["tarefas"].as_array().unwrap().iter().filter_map(|x| x["tipo"].as_str()).collect();
+        assert!(tipos.contains(&"fluxo"), "{tipos:?}");
+    }
+    #[test]
+    fn resumo_foco_soma_hoje_e_os_7_dias() {
+        let b = Banco::em_memoria().unwrap();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.registrar_foco(u, "pomodoro", 25.0).unwrap();
+        b.registrar_foco(u, "pomodoro", 50.0).unwrap();
+        b.registrar_foco(u, "respiracao", 5.0).unwrap();
+        let r = b.resumo_foco(u, crate::importar::agora()).unwrap();
+        assert_eq!(r["hoje"]["pomodoro"].as_f64(), Some(75.0));
+        assert_eq!(r["hoje"]["respiracao"].as_f64(), Some(5.0));
+        assert_eq!(r["blocos"].as_u64(), Some(2));
+        let dias: Vec<f64> = r["dias"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        assert_eq!(dias.len(), 7);
+        assert_eq!(dias[6], 80.0, "hoje é o último dia");
+        assert_eq!(dias[..6].iter().sum::<f64>(), 0.0);
+        // daqui a 8 dias, nada disso aparece
+        let r = b.resumo_foco(u, crate::importar::agora() + 8 * 86_400_000).unwrap();
+        assert_eq!(r["dias"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).sum::<f64>(), 0.0);
     }
 }

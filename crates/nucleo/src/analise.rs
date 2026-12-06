@@ -215,9 +215,10 @@ impl Banco {
         Ok(fsrs::agenda(&revs, &OpcoesAgenda::em(agora(), prova)))
     }
 
-    /// (partida, irmã) → original, de todas as revisões com questão irmã do usuário (D-044).
+    /// (partida, irmã) → original, de todas as revisões com questão irmã do usuário (D-044),
+    /// também as que o fluxo intercalou (D-049).
     pub fn irmas_da_revisao(&self, usuario: i64) -> Result<HashMap<(i64, String), String>> {
-        let mut st = self.c.prepare("SELECT id, extra FROM sessoes WHERE usuario = ?1 AND modo = 'revisao' AND extra IS NOT NULL")?;
+        let mut st = self.c.prepare("SELECT id, extra FROM sessoes WHERE usuario = ?1 AND modo IN ('revisao', 'fluxo') AND extra IS NOT NULL")?;
         let linhas = st.query_map([usuario], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut out = HashMap::new();
         for (sid, e) in linhas {
@@ -262,6 +263,14 @@ impl Banco {
         let mut ov = o.clone();
         ov.n = 800;
         let (_, valor) = valor_do_estudo_com(&mk, &cc, &ov, 0.5);
+
+        // D-049: o tutor (o que mais rende AGORA, por minuto) — o "Próximo passo" da tela
+        let mut ctx_t = self.contexto_tutor(usuario, &cc, &resps, t)?;
+        let mut ot = o.clone();
+        ot.n = 1500;
+        ctx_t.valor_ponto = summa_motor::tutor::valor_do_ponto(&mk, &cc, &ot);
+        let ix_t = summa_motor::tutor::indices(&mk, &cc, &ctx_t);
+        let tutor = crate::fluxo::resumo_tutor(&cc, &ctx_t, &ix_t, 10);
 
         // disciplinas: domínio, rating da disciplina, questões disponíveis
         let mut disciplinas = Vec::new();
@@ -340,12 +349,18 @@ impl Banco {
         // D-048: o ensaio geral da semana da prova já foi feito? (simulado completo nos 5 dias antes da prova)
         let ensaio_feito = hz.fase == "semana-da-prova" && self.simulado_completo_desde(usuario, concurso, hz.prova - 5 * DIA_MS as i64)?;
         let mut plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje, medidas, ensaio_feito);
+        if let Some(ts) = plano["tarefas"].as_array_mut() {
+            for tf in ts.iter_mut().filter(|tf| tf["tipo"] == "fluxo") {
+                let nomes: Vec<String> = ix_t.iter().take(3).map(|x| x.nome.clone()).collect();
+                tf["detalhe"] = json!(nomes.join(" · "));
+            }
+        }
         // redação que elimina e nunca foi medida: tarefa própria (antes do treino)
         if let (Some(rd), Some(est)) = (cc.spec.redacao.as_ref().filter(|r| r.pontos > 0.0), o.redacao) {
             if !est.medida && hz.fase != "vespera" {
                 if let Some(ts) = plano["tarefas"].as_array_mut() {
                     let p_ok = hoje.redacao.as_ref().map_or(0.0, |r| r.p_ok);
-                    let pos = ts.iter().position(|t| t["tipo"] == "fracos").unwrap_or(ts.len());
+                    let pos = ts.iter().position(|t| t["tipo"] == "fluxo").unwrap_or(ts.len());
                     ts.insert(pos, json!({"tipo": "redacao", "titulo": "Escrever uma redação no tempo da prova e corrigir com a IA",
                         "detalhe": format!("A redação vale {} e elimina abaixo de {}.", rd.pontos, rd.minimo),
                         "porque": format!("Nenhuma redação corrigida: o Summa supõe {:.0}% de chance de você passar no mínimo, e isso pesa na sua chance de aprovação. Cada redação corrigida troca a suposição pela sua medida.", p_ok * 100.0)}));
@@ -363,6 +378,7 @@ impl Banco {
             "previsao_dia_da_prova": no_dia,
             "projecao": pj,
             "valor_estudo": valor.iter().take(10).collect::<Vec<_>>(),
+            "tutor": tutor,
             "disciplinas": disciplinas,
             "revisao": {"hoje": fila.len(), "importantes": importantes, "total": agenda.len()},
             "numeros": {"respondidas": resps.len(), "medidas": medidas, "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
@@ -460,6 +476,7 @@ impl Banco {
         if p["numeros"]["pool_banca"].as_bool() == Some(true) && p["numeros"]["disponiveis_mesma_banca"].as_i64().unwrap_or(0) > 0 {
             leitura.push("disponiveis_ineditas inclui questões de outros concursos da MESMA banca nos assuntos deste edital (disponiveis_mesma_banca): a ranqueada, o sob medida e os pontos fracos já as usam, e elas contam no rating como as do concurso.".to_string());
         }
+        leitura.push("tutor (D-049) = o que estudar AGORA: indices[] em ordem de pontos_hora (pontos na prova ganhos por hora de estudo naquele assunto) e aprov_hora (p.p. de chance de aprovação por hora; estimativa, a velocidade de aprender é suposição igual para todos). Já conta o quanto o atleta ainda aprende no assunto (prática acumulada), o espaçamento (praticou há pouco rende menos), o tempo dele por questão na disciplina e quanto vale um ponto ali. `porque` explica cada um. O modo Fluxo do app serve uma questão de cada vez nessa ordem, com as revisões intercaladas: é a recomendação padrão de treino.".to_string());
         leitura.push("Revisão (D-044): quando uma questão vence, o Summa serve uma questão IRMÃ inédita do mesmo nó (mesma armadilha, mesma banca quando há); a original só volta se foi erro com certeza ou se não houver irmã. A resposta à irmã conta como revisão do conceito.".to_string());
         if p["armadilhas"].as_array().map_or(false, |a| !a.is_empty()) {
             leitura.push("armadilhas = equívocos em que o atleta caiu (rótulo do distrator marcado, campo `distratores` da questão). Gere questões cujos distratores repitam essas armadilhas com roupa nova.".to_string());
@@ -728,21 +745,20 @@ fn plano_do_dia(
             (10, 5, Some(format!("Ensaio geral daqui a {em} {}: uma prova completa no horário e na duração da prova, 3 ou 4 dias antes dela. Até lá, treino e revisão.", if em == 1 { "dia" } else { "dias" })))
         }
     };
-    if let Some(top) = valor.first() {
+    // D-049: o treino do dia é o FLUXO: o tutor escolhe cada questão na hora (o painel troca o
+    // detalhe pelos 3 primeiros assuntos do tutor)
+    if !valor.is_empty() {
         let nomes: Vec<String> = valor.iter().take(3).map(|v| v.nome.clone()).collect();
-        tarefas.push(json!({"tipo": "fracos", "quantidade": n_fracos,
-            "titulo": if curta { format!("Treino curto: {n_fracos} questões onde a nota mais rende") }
-                else if diagnostico { format!("Treino onde a nota mais rende: {n_fracos} questões") }
-                else { format!("Treino de pontos fracos: {n_fracos} questões") },
+        tarefas.push(json!({"tipo": "fluxo", "quantidade": n_fracos,
+            "titulo": if curta { format!("Fluxo curto: {n_fracos} questões") }
+                else { format!("Fluxo: {n_fracos} questões, cada uma escolhida pelo tutor") },
             "detalhe": nomes.join(" · "),
             "porque": if curta {
-                "Poucas questões, só para manter o ritmo e a confiança: a esta altura, maratona cansa e assunto novo confunde mais do que ensina.".to_string()
+                "Poucas questões, só para manter o ritmo e a confiança: a esta altura, maratona cansa e assunto novo confunde mais do que ensina."
             } else if diagnostico {
-                "Por enquanto a ordem vem do peso de cada assunto na prova (edital e incidência da banca), não de fraquezas medidas. Depois do diagnóstico ela passa a mirar os seus pontos fracos de verdade.".to_string()
-            } else if top.d_aprov >= 0.0005 {
-                format!("São os assuntos onde estudar mais aumenta a chance de aprovação (o 1º vale +{:.1} ponto percentual por meio logit).", top.d_aprov * 100.0)
+                "Por enquanto a ordem vem do peso de cada assunto na prova (edital e incidência da banca) e do seu tempo, não de fraquezas medidas. Depois do diagnóstico ela passa a mirar onde você mais ganha de verdade."
             } else {
-                format!("São os assuntos que mais somam nota esperada (+{:.2} ponto no 1º) e mais reduzem o risco de eliminação.", top.d_pontos)
+                "O tutor escolhe cada questão na hora: o assunto que mais rende ponto (e chance de aprovação) por minuto AGORA, já descontado o que você praticou há pouco, e as revisões vencidas entram intercaladas. No laboratório de atletas simulados, essa escolha empata com um oráculo que conhece a verdade."
             }}));
     }
     if ineditas > 0 && n_avulsas > 0 {
@@ -811,7 +827,7 @@ mod testes_plano {
         // 2,7 dias: nada de simulado nem de ranqueadas; revisão, treino curto e logística
         let p = plano(2.7, false);
         let t = tipos(&p);
-        assert_eq!(t, vec!["revisao", "fracos", "logistica"], "{t:?}");
+        assert_eq!(t, vec!["revisao", "fluxo", "logistica"], "{t:?}");
         let fr = &p["tarefas"][1];
         assert_eq!(fr["quantidade"], 10);
         // mesmo sem medida, a 2 dias da prova não pede um diagnóstico inteiro
@@ -821,6 +837,6 @@ mod testes_plano {
         assert_eq!(tipos(&plano(0.8, false)), vec!["descanso"]);
         // fora da semana da prova, o plano de sempre
         let t = tipos(&plano(20.0, false));
-        assert_eq!(t, vec!["revisao", "fracos", "avulsa", "simulado"], "{t:?}");
+        assert_eq!(t, vec!["revisao", "fluxo", "avulsa", "simulado"], "{t:?}");
     }
 }
