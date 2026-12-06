@@ -1,6 +1,7 @@
 // Casca do Summa: estado global, navegação, barra lateral, topo e a pasta de entrada.
 import { api, h, limpar, icone, local, erro, toast, nativo, num, modal } from "./lib/base.js";
 import { emblema } from "./lib/graficos.js";
+import * as relogio from "./lib/relogio.js";
 
 export const S = {
   estado: null,     // pasta, usuários, concursos, estatísticas
@@ -19,6 +20,7 @@ const TELAS = {
   historico: { nome: "Histórico", icone: "prova", mod: () => import("./telas/historico.js") },
   aulas: { nome: "Aulas", icone: "livro", mod: () => import("./telas/aulas.js") },
   foco: { nome: "Foco", icone: "foco", mod: () => import("./telas/foco.js") },
+  estatisticas: { nome: "Estatísticas", icone: "grafico", mod: () => import("./telas/estatisticas.js") },
   ia: { nome: "IA e pasta", icone: "ia", mod: () => import("./telas/ia.js") },
   config: { nome: "Configurações", icone: "config", mod: () => import("./telas/config.js") },
   sessao: { nome: "Sessão", oculta: true, cheia: true, mod: () => import("./telas/sessao.js") },
@@ -98,7 +100,7 @@ function montarCasca() {
   titulo = h("div.titulo-tela");
   topoDir = h("div.linha");
   conteudo = h("main.conteudo");
-  limpar(raiz, h("div.casca", lateral, h("div.principal", h("header.topo", titulo, h("div.espaco"), topoDir), conteudo)));
+  limpar(raiz, h("div.casca", lateral, h("div.principal", h("header.topo", titulo, relogio.chip(() => ir("foco", { aba: "pomodoro" })), h("div.espaco"), topoDir), conteudo)));
 }
 
 // ---------------- início: pasta, perfis ----------------
@@ -152,6 +154,7 @@ async function entrar(u) {
   S.concurso = u.concurso_ativo || local.ler("concurso:" + u.id) || concursos.find((c) => c.questoes > 0)?.id || concursos[0]?.id || null;
   if (S.concurso && S.concurso !== u.concurso_ativo) api("definir_concurso", { usuario: u.id, concurso: S.concurso }).catch(() => {});
   montarCasca();
+  relogio.iniciar(u.id);
   atualizarTopo();
   ir(concursos.length ? "painel" : "ia");
 }
@@ -225,8 +228,15 @@ function comandos() {
   for (const [k, d] of Object.entries(TELAS)) if (!d.oculta && S.usuario) add("Ir para", d.nome, () => ir(k), d.icone);
   if (S.usuario) {
     add("Foco", "Respiração guiada", () => ir("foco", { aba: "respiracao" }), "respirar");
-    add("Foco", "Pomodoro", () => ir("foco", { aba: "pomodoro" }), "foco");
-    add("Foco", "Meditação", () => ir("foco", { aba: "meditacao" }), "foco");
+    add("Foco", "Pomodoro — começar um bloco de estudo", () => ir("foco", { aba: "pomodoro" }), "foco");
+    add("Foco", "Meditação", () => ir("foco", { aba: "meditacao" }), "alvo");
+    add("Foco", "Bosque — as árvores do seu estudo", () => ir("foco", { aba: "bosque" }), "arvore");
+    add("Estatísticas", "Relatório de hoje", () => ir("estatisticas", { periodo: "dia" }), "grafico");
+    add("Estatísticas", "Relatório da semana", () => ir("estatisticas", { periodo: "semana" }), "grafico");
+    add("Estatísticas", "Relatório do mês", () => ir("estatisticas", { periodo: "mes" }), "grafico");
+    add("Estatísticas", "Relatório do ano", () => ir("estatisticas", { periodo: "ano" }), "grafico");
+    add("Estatísticas", "O que funciona para você (descobertas)", () => ir("estatisticas", { periodo: "mes", rolar: "descobertas" }), "alvo");
+    add("Estatísticas", "Retrospectiva — relembrar como foi", () => ir("estatisticas", { periodo: "ano", retrospectiva: true }), "livro");
   }
   // treinar qualquer assunto do edital (do painel já calculado), na ordem do tutor
   const ordem = new Map((S.painel?.tutor?.indices || []).map((x, i) => [x.a, i]));
@@ -299,7 +309,8 @@ function ajudaAtalhos() {
       sec("Painel", [[t("F"), "Começar o Fluxo"]]),
       sec("Questão (treino, Fluxo, revisão)", [[t("A", "–", "E"), "Marcar alternativa"], [t("C", "E"), "Certo / Errado"], [t("1", "2", "3"), "Chute · Dúvida · Certeza"], [t("Enter"), "Confirmar"], [t("→"), "Próxima"], [h("span.mudo", "botão direito"), "Riscar alternativa"]]),
       sec("Simulado", [[t("←", "→"), "Questão anterior / próxima"], [t("K"), "Marquei no chute"]]),
-      sec("Foco", [[t("Espaço"), "Iniciar / pausar"], [t("R"), "Recomeçar"]]))]);
+      sec("Foco (estudo)", [[t("Espaço"), "Começar / pausar / voltar"], [t("D"), "Me distraí"], [t("+"), "5 minutos a mais"], [t("T"), "Terminar o bloco"]]),
+      sec("Foco (respiração e meditação)", [[t("Espaço"), "Iniciar / pausar"], [t("R"), "Recomeçar"]]))]);
 }
 
 // atalhos globais

@@ -10,7 +10,9 @@ pub mod aulas;
 pub mod banco;
 pub mod dificuldade;
 pub mod esquema;
+pub mod estatisticas;
 pub mod fluxo;
+pub mod foco;
 pub mod importar;
 pub mod pasta;
 pub mod prompts;
@@ -1097,18 +1099,129 @@ mod testes {
         let b = Banco::em_memoria().unwrap();
         let u = b.criar_usuario("A", None).unwrap();
         b.registrar_foco(u, "pomodoro", 25.0).unwrap();
-        b.registrar_foco(u, "pomodoro", 50.0).unwrap();
         b.registrar_foco(u, "respiracao", 5.0).unwrap();
-        let r = b.resumo_foco(u, crate::importar::agora()).unwrap();
-        assert_eq!(r["hoje"]["pomodoro"].as_f64(), Some(75.0));
-        assert_eq!(r["hoje"]["respiracao"].as_f64(), Some(5.0));
-        assert_eq!(r["blocos"].as_u64(), Some(2));
-        let dias: Vec<f64> = r["dias"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        let r = b.resumo_foco(u, None, crate::importar::agora()).unwrap();
+        assert_eq!(r["hoje"]["pomodoro"].as_f64().map(|x| x.round()), Some(25.0));
+        assert_eq!(r["hoje"]["respiracao"].as_f64().map(|x| x.round()), Some(5.0));
+        assert_eq!(r["blocos"].as_u64(), Some(1));
+        let dias: Vec<f64> = r["dias"].as_array().unwrap().iter().map(|x| x["min"].as_f64().unwrap()).collect();
         assert_eq!(dias.len(), 7);
-        assert_eq!(dias[6], 80.0, "hoje é o último dia");
-        assert_eq!(dias[..6].iter().sum::<f64>(), 0.0);
+        // respiração não é estudo; o pomodoro pode atravessar a meia-noite (teste rodando às 0h10)
+        assert!((dias[5] + dias[6] - 25.0).abs() < 0.1, "{dias:?}");
         // daqui a 8 dias, nada disso aparece
-        let r = b.resumo_foco(u, crate::importar::agora() + 8 * 86_400_000).unwrap();
-        assert_eq!(r["dias"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).sum::<f64>(), 0.0);
+        let r = b.resumo_foco(u, None, crate::importar::agora() + 8 * 86_400_000).unwrap();
+        assert_eq!(r["dias"].as_array().unwrap().iter().map(|x| x["min"].as_f64().unwrap()).sum::<f64>(), 0.0);
+    }
+
+    /// D-053: pausa com motivo, distração, +5 min e fim; o tempo parado não conta como foco.
+    #[test]
+    fn bloco_de_foco_com_pausa_honesta() {
+        let b = Banco::em_memoria().unwrap();
+        let u = b.criar_usuario("A", None).unwrap();
+        let n = crate::foco::NovoBloco { tipo: "pomodoro".into(), planejado_min: Some(25.0), intencao: Some("  porcentagem  ".into()), ..Default::default() };
+        let x = b.foco_comecar(u, n).unwrap();
+        let id = x["id"].as_i64().unwrap();
+        assert_eq!(x["estado"], "aberto");
+        assert_eq!(x["intencao"], "porcentagem");
+        assert_eq!(x["arvore"]["especie"], "ipe-amarelo");
+        assert_eq!(x["planejado_ms"].as_i64(), Some(25 * 60_000));
+        let x = b.foco_pausar(id, "casa").unwrap();
+        assert_eq!(x["pausado"], true);
+        // pausar de novo não abre outra pausa: só corrige o motivo
+        b.foco_pausar(id, "rua").unwrap();
+        let x = b.foco_retomar(id).unwrap();
+        assert_eq!(x["pausado"], false);
+        assert_eq!(x["pausas"].as_array().unwrap().len(), 1);
+        assert_eq!(x["pausas"][0]["motivo"], "rua");
+        b.foco_distracao(id).unwrap();
+        let x = b.foco_estender(id, 5.0).unwrap();
+        assert_eq!(x["planejado_ms"].as_i64(), Some(30 * 60_000));
+        assert_eq!(x["distracoes"].as_i64(), Some(1));
+        assert_eq!(b.foco_aberto(u).unwrap()["aberto"]["id"].as_i64(), Some(id));
+        let x = b.foco_terminar(id, "abandonado", Some(9), Some("o vizinho")).unwrap();
+        assert_eq!(x["estado"], "abandonado");
+        assert_eq!(x["nota"].as_i64(), Some(5), "nota fica entre 1 e 5");
+        assert_eq!(x["arvore"]["seca"], true);
+        assert_eq!(x["extra"]["anotacao"], "o vizinho");
+        assert!(b.foco_pausar(id, "casa").is_err(), "bloco terminado não pausa");
+        assert!(b.foco_aberto(u).unwrap()["aberto"].is_null());
+        assert!(b.foco_comecar(u, crate::foco::NovoBloco { tipo: "cochilo".into(), ..Default::default() }).is_err());
+    }
+
+    /// O app fechou com o bloco aberto: o bloco termina no último pulso, não quando o app volta.
+    #[test]
+    fn bloco_aberto_sem_pulso_fecha_no_ultimo_sinal() {
+        let b = Banco::em_memoria().unwrap();
+        let u = b.criar_usuario("A", None).unwrap();
+        let x = b.foco_comecar(u, crate::foco::NovoBloco { tipo: "livre".into(), ..Default::default() }).unwrap();
+        let id = x["id"].as_i64().unwrap();
+        let t = crate::importar::agora();
+        b.c.execute("UPDATE foco_blocos SET inicio = ?1, visto = ?2 WHERE id = ?3", rusqlite::params![t - 3_600_000, t - 3_000_000, id]).unwrap();
+        let r = b.foco_aberto(u).unwrap();
+        assert!(r["aberto"].is_null());
+        assert_eq!(r["fechado"]["estado"], "interrompido");
+        assert_eq!(r["fechado"]["fim"].as_i64(), Some(t - 3_000_000));
+        assert_eq!(r["fechado"]["foco_ms"].as_i64(), Some(600_000), "10 min até o último pulso");
+        assert_eq!(r["fechado"]["extra"]["fechado_sozinho"], true);
+        // começar um bloco novo fecha o que estivesse aberto
+        let a = b.foco_comecar(u, crate::foco::NovoBloco { tipo: "pomodoro".into(), planejado_min: Some(25.0), ..Default::default() }).unwrap();
+        let c = b.foco_comecar(u, crate::foco::NovoBloco { tipo: "pomodoro".into(), planejado_min: Some(25.0), ..Default::default() }).unwrap();
+        assert_eq!(b.foco_bloco(a["id"].as_i64().unwrap()).unwrap().estado, "interrompido");
+        assert_eq!(b.foco_aberto(u).unwrap()["aberto"]["id"], c["id"]);
+    }
+
+    /// D-054: o mesmo minuto num bloco de foco e numa questão conta uma vez; pausa não conta.
+    #[test]
+    fn relatorio_do_dia_conta_cada_minuto_uma_vez() {
+        use crate::estatisticas::meia_noite;
+        let b = Banco::em_memoria().unwrap();
+        let u = b.criar_usuario("A", None).unwrap();
+        let dia = chrono::NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+        let h10 = meia_noite(dia) + 10 * 3_600_000;
+        let m = 60_000i64;
+        // bloco das 10:00 às 10:30 com pausa (casa) das 10:20 às 10:25 e nota 4
+        let pausas = format!(r#"[{{"ini":{},"fim":{},"motivo":"casa"}}]"#, h10 + 20 * m, h10 + 25 * m);
+        b.c.execute(
+            "INSERT INTO foco_blocos (usuario, tipo, inicio, fim, visto, planejado_ms, foco_ms, estado, nota, distracoes, pausas, extra)
+             VALUES (?1, 'pomodoro', ?2, ?3, ?3, ?4, ?4, 'concluido', 4, 2, ?5, '{\"especie\":\"araucaria\"}')",
+            rusqlite::params![u, h10, h10 + 30 * m, 25 * m, pausas],
+        ).unwrap();
+        // questões às 10:10 e 10:12 (1 min cada, dentro do bloco) e às 11:00 (2 min, fora)
+        for (t, ms) in [(h10 + 10 * m, m), (h10 + 12 * m, m), (h10 + 60 * m, 2 * m)] {
+            b.c.execute("INSERT INTO respostas (usuario, questao, resposta, y, ms, t, primeira) VALUES (?1, 'q1', 'A', 1, ?2, ?3, 1)",
+                rusqlite::params![u, ms, t]).unwrap();
+        }
+        let r = b.relatorio_periodo(u, None, "dia", 0, Some("2026-03-10")).unwrap();
+        let min = r["estudo"]["min"].as_f64().unwrap();
+        assert!((min - 27.0).abs() < 1e-6, "25 de foco + 2 fora do bloco: {min}");
+        assert!((r["estudo"]["foco_min"].as_f64().unwrap() - 25.0).abs() < 1e-6);
+        assert!((r["horas"][10].as_f64().unwrap() - 27.0).abs() < 1e-6);
+        assert_eq!(r["foco"]["pausas"]["n"].as_u64(), Some(1));
+        assert_eq!(r["foco"]["pausas"]["motivos"][0]["motivo"], "casa");
+        assert!((r["foco"]["pausas"]["motivos"][0]["min"].as_f64().unwrap() - 5.0).abs() < 1e-6);
+        assert!((r["foco"]["maior_trecho_min"].as_f64().unwrap() - 20.0).abs() < 1e-6);
+        assert_eq!(r["foco"]["nota_media"].as_f64(), Some(4.0));
+        assert_eq!(r["questoes"]["n"].as_u64(), Some(3));
+        assert_eq!(r["questoes"]["no_foco"].as_u64(), Some(2));
+        assert_eq!(r["bosque"][0]["especie"], "araucaria");
+        assert_eq!(r["rotina"]["inicio_tipico"], "10:00");
+        assert_eq!(r["rotina"]["fim_tipico"], "11:00");
+        assert_eq!(r["linha"]["blocos"].as_array().unwrap().len(), 1);
+        assert!(r["destaques"].as_array().unwrap().iter().any(|x| x.as_str().unwrap().contains("27 min")), "{}", r["destaques"]);
+        // a semana inclui o dia; o dia anterior não tem nada
+        let s = b.relatorio_periodo(u, None, "semana", 0, Some("2026-03-12")).unwrap();
+        assert!((s["estudo"]["min"].as_f64().unwrap() - 27.0).abs() < 1e-6);
+        assert_eq!(s["serie"]["pontos"].as_array().unwrap().len(), 7);
+        let a = b.relatorio_periodo(u, None, "dia", 0, Some("2026-03-09")).unwrap();
+        assert_eq!(a["estudo"]["min"].as_f64(), Some(0.0));
+        // ano: série por mês e calendário de 365 dias
+        let y = b.relatorio_periodo(u, None, "ano", 0, Some("2026-07-01")).unwrap();
+        assert_eq!(y["serie"]["pontos"].as_array().unwrap().len(), 12);
+        assert_eq!(y["calendario"].as_array().unwrap().len(), 365);
+        // descobertas com pouco dado: tudo "medindo", nada inventado
+        let d = b.descobertas(u, None).unwrap();
+        assert!(d["partes_do_dia"].as_array().unwrap().iter().all(|x| x["veredito"] == "medindo"));
+        // bosque
+        assert_eq!(b.bosque(u, None, None, None).unwrap()["vivas"].as_u64(), Some(1));
     }
 }

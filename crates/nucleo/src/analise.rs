@@ -88,6 +88,24 @@ pub fn modelo_conhecimento(resps: &[Resp], itens: &HashMap<String, ItemInfo>) ->
     Modelo::replay(&evs)
 }
 
+/// A chance de acerto que o modelo de conhecimento dava a cada resposta ANTES dela (replay
+/// prequencial: prevê, depois aprende). `None` = a resposta não entra no modelo. É a base das
+/// descobertas sobre a rotina (D-054): resíduo = acerto − esta chance.
+pub fn previsoes(resps: &[Resp], itens: &HashMap<String, ItemInfo>) -> Vec<Option<f64>> {
+    let mut evs: Vec<(usize, Evento)> = resps
+        .iter()
+        .enumerate()
+        .filter_map(|(k, r)| itens.get(&r.questao).and_then(|it| evento_de(r, it, if r.primeira { 1.0 } else { W_REPETIDA })).map(|e| (k, e)))
+        .collect();
+    evs.sort_by_key(|(_, e)| e.t); // estável: a mesma ordem do replay
+    let mut m = Modelo::novo();
+    let mut out = vec![None; resps.len()];
+    for (k, e) in &evs {
+        out[*k] = Some(m.observar(e));
+    }
+    out
+}
+
 /// Modelo RANQUEADO: só a primeira resposta a cada questão, em sessão ranqueada.
 pub fn modelo_ranqueado(resps: &[Resp], itens: &HashMap<String, ItemInfo>, excluir_sessao: Option<i64>) -> Modelo {
     let evs: Vec<Evento> = resps

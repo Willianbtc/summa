@@ -257,11 +257,34 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             let carga: Vec<usize> = (0..14).map(|k| ag.iter().filter(|x| x.vence > hoje + (k - 1) * dia && x.vence <= hoje + k * dia).count()).collect();
             Ok(json!({"vencidas": fila.len(), "total": ag.len(), "importantes": fila.iter().filter(|x| x.importante).count(), "carga_14_dias": carga}))
         }
+        // ---- foco (D-053): blocos com começo, fim, pausas com motivo, distrações e nota
         "registrar_foco" => {
             e.b()?.registrar_foco(i(a, "usuario")?, s(a, "tipo")?, a.get("minutos").and_then(|x| x.as_f64()).unwrap_or(0.0))?;
             Ok(json!({"ok": true}))
         }
-        "resumo_foco" => e.b()?.resumo_foco(i(a, "usuario")?, agora()),
+        "foco_registrar" => {
+            let ms = a.get("ms").and_then(|x| x.as_i64())
+                .or_else(|| a.get("minutos").and_then(|x| x.as_f64()).map(|m| (m * 60_000.0).round() as i64)).unwrap_or(0);
+            e.b()?.foco_registrar(i(a, "usuario")?, s(a, "tipo")?, ms, a.get("extra").cloned().unwrap_or(json!({})))
+        }
+        "foco_comecar" => {
+            let n: crate::foco::NovoBloco = serde_json::from_value(a.clone())?;
+            e.b()?.foco_comecar(i(a, "usuario")?, n)
+        }
+        "foco_aberto" => e.b()?.foco_aberto(i(a, "usuario")?),
+        "foco_pausar" => e.b()?.foco_pausar(i(a, "bloco")?, so(a, "motivo").unwrap_or("outro")),
+        "foco_retomar" => e.b()?.foco_retomar(i(a, "bloco")?),
+        "foco_distracao" => e.b()?.foco_distracao(i(a, "bloco")?),
+        "foco_estender" => e.b()?.foco_estender(i(a, "bloco")?, a.get("min").and_then(|x| x.as_f64()).unwrap_or(5.0)),
+        "foco_pulso" => e.b()?.foco_pulso(i(a, "bloco")?),
+        "foco_terminar" => e.b()?.foco_terminar(i(a, "bloco")?, s(a, "estado")?, a.get("nota").and_then(|x| x.as_i64()), so(a, "anotacao")),
+        "foco_avaliar" => e.b()?.foco_avaliar(i(a, "bloco")?, a.get("nota").and_then(|x| x.as_i64()), so(a, "anotacao")),
+        "resumo_foco" => e.b()?.resumo_foco(i(a, "usuario")?, so(a, "concurso"), agora()),
+        // ---- estatísticas e relatórios (D-054)
+        "relatorio" => e.b()?.relatorio_periodo(i(a, "usuario")?, so(a, "concurso"), so(a, "periodo").unwrap_or("semana"),
+            a.get("n").and_then(|x| x.as_i64()).unwrap_or(30), so(a, "data")),
+        "bosque" => e.b()?.bosque(i(a, "usuario")?, so(a, "concurso"), a.get("ini").and_then(|x| x.as_i64()), a.get("fim").and_then(|x| x.as_i64())),
+        "descobertas" => e.b()?.descobertas(i(a, "usuario")?, so(a, "concurso")),
         "midia" => {
             let b = e.b()?;
             let rel = s(a, "caminho")?.trim_start_matches('/');

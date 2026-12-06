@@ -40,6 +40,16 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Velocidade de aprender medida por atleta e por assunto (hoje é suposição igual para todos), quando houver 200+ respostas por assunto.
 - [ ] Backtest do tutor com dados reais acumulados (o atleta que seguiu o Fluxo melhorou mais por hora?).
 
+## 1.1 — Foco que registra tudo e estatísticas (06/12/2026) ✅
+- [x] (06/12) **Blocos de foco** com começo, fim, pausas com motivo honesto, distrações, +5 min e nota do foco; Pomodoro e bloco livre; relógio na barra do topo que segue entre as telas; app fechado não vira estudo (D-053).
+- [x] (06/12) **Bosque**: uma árvore nativa por bloco (espécie = disciplina, tamanho = minutos, seca = desistiu), por semana, mês, ano ou tudo.
+- [x] (06/12) **Estatísticas** por dia, semana, mês, ano, últimos N dias e tudo: horas sem contar o mesmo minuto duas vezes, hora do dia, rotina (começo, fim, episódios, trecho sem parar), calendário, pausas e motivos, questões, disciplinas; o rating primeiro (D-054).
+- [x] (06/12) **O que funciona para você**: acerto acima do esperado por hora do dia, cansaço e hábitos, com encolhimento e intervalo de 90%; horas na semana × rating com correlação e intervalo; sugestão de horário (D-054).
+- [x] (06/12) **Retrospectiva** em cartões (dia, semana, mês, ano) e cartão "Como foi" no Painel.
+- [x] (06/12) Respiração e meditação com a evidência de cada técnica (fontes) e estatística sem placar.
+- [ ] Levar as descobertas para o tutor e o plano do dia (ex.: ranqueada no horário em que o atleta rende acima do esperado), quando houver 3 meses de dados reais.
+- [ ] Guardar o relatório de um período como imagem ou PDF.
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).

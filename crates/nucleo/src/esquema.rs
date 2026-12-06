@@ -334,6 +334,38 @@ const MIGRACOES: &[&str] = &[
         PRIMARY KEY (questao, autor)
     );
     "#,
+    // v9 — BLOCOS DE FOCO com começo, fim e pausas (D-053). A tabela `foco` guardava só
+    // "N minutos de pomodoro" no fim do bloco; agora cada bloco tem o instante em que começou
+    // e acabou, cada pausa com o motivo honesto (louça, rua, me chamaram…), as distrações, a
+    // disciplina, a intenção e a nota que o atleta deu ao próprio foco. `visto` é o último
+    // sinal de vida do app (pulso a cada 30 s): se o app fechar com o bloco aberto, ele é
+    // fechado ali, e não no instante em que o app volta. Os registros antigos de `foco` são
+    // copiados (começo = registro − minutos); a tabela antiga fica, sem uso.
+    r#"
+    CREATE TABLE foco_blocos (
+        id INTEGER PRIMARY KEY,
+        usuario INTEGER NOT NULL,
+        tipo TEXT NOT NULL,
+        inicio INTEGER NOT NULL,
+        fim INTEGER,
+        visto INTEGER NOT NULL,
+        planejado_ms INTEGER,
+        foco_ms INTEGER NOT NULL DEFAULT 0,
+        estado TEXT NOT NULL DEFAULT 'aberto',
+        concurso TEXT,
+        disciplina TEXT,
+        intencao TEXT,
+        nota INTEGER,
+        distracoes INTEGER NOT NULL DEFAULT 0,
+        pausas TEXT,
+        extra TEXT
+    );
+    CREATE INDEX foco_blocos_usuario ON foco_blocos(usuario, inicio);
+    INSERT INTO foco_blocos (usuario, tipo, inicio, fim, visto, foco_ms, estado, extra)
+        SELECT usuario, tipo, inicio - CAST(ROUND(minutos * 60000) AS INTEGER), inicio, inicio,
+               CAST(ROUND(minutos * 60000) AS INTEGER), 'concluido', '{"migrado":true}'
+        FROM foco WHERE minutos > 0;
+    "#,
 ];
 
 /// Versão do esquema que este programa conhece.
@@ -395,6 +427,23 @@ mod testes {
         c.execute("INSERT INTO aulas (arquivo, mtime, tamanho, indexado) VALUES ('a.html', 1, 2, 3)", []).unwrap();
         // rodar de novo não refaz nada
         assert_eq!(migrar(&c).unwrap(), MIGRACOES.len() as u32);
+    }
+
+    #[test]
+    fn migracao_v9_copia_o_foco_antigo_para_os_blocos() {
+        let c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRACOES[..8].iter().enumerate() {
+            c.execute_batch(&format!("BEGIN; {sql}; PRAGMA user_version = {}; COMMIT;", i + 1)).unwrap();
+        }
+        c.execute("INSERT INTO foco (usuario, tipo, inicio, minutos) VALUES (1, 'pomodoro', 1000000000, 25)", []).unwrap();
+        c.execute("INSERT INTO foco (usuario, tipo, inicio, minutos) VALUES (1, 'respiracao', 2000000000, 0)", []).unwrap();
+        migrar(&c).unwrap();
+        let (ini, fim, ms, est): (i64, i64, i64, String) = c
+            .query_row("SELECT inicio, fim, foco_ms, estado FROM foco_blocos", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap();
+        assert_eq!((ini, fim, ms, est.as_str()), (1000000000 - 1_500_000, 1000000000, 1_500_000, "concluido"));
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM foco_blocos", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "registro de 0 minuto não vira bloco");
     }
 
     #[test]

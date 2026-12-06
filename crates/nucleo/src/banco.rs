@@ -317,6 +317,7 @@ impl Banco {
             "DELETE FROM cadernos WHERE usuario = ?1",
             "DELETE FROM marcacoes WHERE usuario = ?1",
             "DELETE FROM foco WHERE usuario = ?1",
+            "DELETE FROM foco_blocos WHERE usuario = ?1",
             "DELETE FROM vistas_guardadas WHERE usuario = ?1",
             "UPDATE reportes SET usuario = 0 WHERE usuario = ?1",
             "DELETE FROM usuarios WHERE id = ?1",
@@ -905,35 +906,6 @@ impl Banco {
         Ok(v)
     }
 
-    // ------------------------------------------------------------------ foco (pomodoro, respiração)
-    pub fn registrar_foco(&self, usuario: i64, tipo: &str, minutos: f64) -> Result<()> {
-        self.c.execute("INSERT INTO foco (usuario, tipo, inicio, minutos) VALUES (?1,?2,?3,?4)", params![usuario, tipo, agora(), minutos])?;
-        Ok(())
-    }
-
-    /// Minutos de foco de hoje por tipo, blocos de pomodoro de hoje e o total de cada um dos
-    /// últimos 7 dias (o mais antigo primeiro; dias no fuso local).
-    pub fn resumo_foco(&self, usuario: i64, t: i64) -> Result<serde_json::Value> {
-        let dia = 86_400_000i64;
-        let fim = crate::analise::fim_do_dia(t);
-        let ini_hoje = fim - dia + 1;
-        let mut st = self.c.prepare("SELECT tipo, inicio, minutos FROM foco WHERE usuario = ?1 AND inicio > ?2 AND inicio <= ?3")?;
-        let linhas = st
-            .query_map(params![usuario, fim - 7 * dia, fim], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, f64>(2)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut dias = [0.0f64; 7];
-        let (mut hoje, mut blocos) = (serde_json::Map::new(), 0usize);
-        for (tipo, inicio, min) in linhas {
-            let k = ((fim - inicio) / dia).clamp(0, 6) as usize;
-            dias[6 - k] += min;
-            if inicio >= ini_hoje {
-                let v = hoje.get(&tipo).and_then(|x| x.as_f64()).unwrap_or(0.0) + min;
-                hoje.insert(tipo.clone(), serde_json::json!(v));
-                if tipo == "pomodoro" { blocos += 1; }
-            }
-        }
-        Ok(serde_json::json!({"hoje": hoje, "blocos": blocos, "dias": dias}))
-    }
 }
 
 /// Filtro da busca (super filtro).

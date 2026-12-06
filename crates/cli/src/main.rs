@@ -26,6 +26,12 @@ USO: summa <comando> [opções]          (pasta do atleta: --pasta <dir>, ou SUM
   tutor --usuario N [--concurso X] [--n 10]
                                          o que estudar agora: assuntos do que mais rende ao que menos
                                          rende por minuto, com o porquê (o mesmo tutor do modo Fluxo)
+  relatorio --usuario N [--periodo dia|semana|mes|ano|dias|tudo] [--n 30] [--data AAAA-MM-DD]
+                                         horas de estudo (sem contar o mesmo minuto duas vezes), hora do dia,
+                                         rotina, pausas e motivos, foco contínuo, questões, rating no período
+  descobertas --usuario N                o que funciona para você: acerto acima do esperado por hora do dia,
+                                         cansaço, foco, respiração (com intervalo de 90%)
+  bosque --usuario N                     uma árvore por bloco de foco (espécie = disciplina, tamanho = minutos)
   laboratorio                            atletas simulados: compara a escolha do tutor com outras
                                          (aleatória, edital, pontos fracos, ordem antiga, oráculo)
   importar <arquivo.json|pasta>...       importa pacotes, specs ou correções
@@ -188,6 +194,21 @@ fn rodar() -> Result<()> {
             let ag = b.agenda_revisao(u, None)?;
             let fila = summa_motor::fsrs::fila(&ag, summa_nucleo::analise::fim_do_dia(summa_nucleo::importar::agora()));
             imprimir(&json!({"vencidas": fila.len(), "fila": fila.iter().take(100).collect::<Vec<_>>()}));
+        }
+        "relatorio" => {
+            let u = usuario(&a)?;
+            let c = a.opts.get("concurso").map(String::as_str);
+            let per = a.opts.get("periodo").map(String::as_str).unwrap_or("semana");
+            let n = a.opts.get("n").and_then(|x| x.parse().ok()).unwrap_or(30);
+            imprimir(&b.relatorio_periodo(u, c, per, n, a.opts.get("data").map(String::as_str))?);
+        }
+        "descobertas" => {
+            let u = usuario(&a)?;
+            imprimir(&b.descobertas(u, a.opts.get("concurso").map(String::as_str))?);
+        }
+        "bosque" => {
+            let u = usuario(&a)?;
+            imprimir(&b.bosque(u, a.opts.get("concurso").map(String::as_str), None, None)?);
         }
         "tutor" => {
             let u = usuario(&a)?;

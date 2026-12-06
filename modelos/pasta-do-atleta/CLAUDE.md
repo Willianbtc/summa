@@ -35,6 +35,9 @@ summa prompt-aula <arquivo.html>             prompt para continuar uma aula de o
 summa reportes                               questões que o atleta reportou: confira, corrija e reimporte o MESMO id (volta ao jogo)
 summa dificuldades --concurso X --usuario 1  quanto do edital tem dificuldade classificada e se ela ajuda a prever o acerto
 summa prompt-dificuldade --concurso X [--disciplina D] [--limite 25]   lote para classificar (TRAZ GABARITOS)
+summa relatorio --usuario 1 [--periodo dia|semana|mes|ano|dias|tudo] [--data AAAA-MM-DD]   horas de estudo, hora do dia, rotina, pausas e motivos, rating no período
+summa descobertas --usuario 1               onde o atleta acerta ACIMA do esperado (hora do dia, cansaço, hábitos), com intervalo de 90%
+summa bosque --usuario 1                    uma árvore por bloco de foco
 ```
 
 ## Habilidades

@@ -3,6 +3,7 @@ import { api, h, icone, pct, num, sinal, data, erro, toast, duracao, local } fro
 import { emblema, linha, histograma, barrinhas, corDominio, CORES_FAIXA } from "../lib/graficos.js";
 import { S, ir } from "../app.js";
 import { iniciarSessao, opcoesFracos, origemFracos, ORIGENS_FRACOS } from "./jogar.js";
+import { cartaoRetro } from "./estatisticas.js";
 
 const FASES = { base: "Base", construcao: "Construção", "reta-final": "Reta final", "semana-da-prova": "Semana da prova", vespera: "Véspera" };
 
@@ -265,6 +266,7 @@ export async function render(el) {
     h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, "Peça à sua IA questões contra estas armadilhas: o relatório da pasta saida/ já as traz.")) : null;
 
   el.append(
+    cartaoRetro(),
     cardProximo,
     h("div.heroi", { style: { marginTop: "16px" } }, cardRating, cardChance, cardNota),
     h("div.grade.g3", { style: { marginTop: "16px" } }, h("div.span2", cardPlano), cardRevisao),

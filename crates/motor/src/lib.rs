@@ -17,6 +17,7 @@
 //! | [`estrategia`] | redação, regra de responder/deixar em branco onde a errada desconta, meta conservadora |
 //! | [`tutor`] | o que estudar AGORA: chance de aprovação ganha por hora em cada assunto (D-049) |
 //! | [`laboratorio`] | atletas sintéticos: prova, em simulação, qual política de estudo rende mais |
+//! | [`rotina`] | tempo de estudo sem contar duas vezes, trechos, episódios e o que funciona para você (D-054) |
 //!
 //! Documentação completa em `docs/` (ARQUITETURA.md, RANQUEADO.md, pesquisa/).
 
@@ -30,6 +31,7 @@ pub mod meta;
 pub mod num;
 pub mod previsao;
 pub mod regras;
+pub mod rotina;
 pub mod spec;
 pub mod tutor;
 

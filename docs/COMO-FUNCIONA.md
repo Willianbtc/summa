@@ -2,10 +2,10 @@
 resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para uma IA que abre o projeto sem contexto. Cada algoritmo com fórmula, parâmetros, arquivo e limitação; dados, telas, relatório da IA e glossário. Leia antes de mexer no programa ou de analisar o desempenho do atleta.
 ---
 
-# Como o Summa funciona (guia para a IA, versão 1.0.0)
+# Como o Summa funciona (guia para a IA, versão 1.1.0)
 
 > **Para quem é:** uma IA (ou pessoa) que abre o Summa sem saber nada. Leia isto inteiro uma
-> vez; depois use os links. Estado medido em **30/11/2026**; tutor, Fluxo e Foco novos em **06/12/2026** (1.0). Avaliação crítica e o que fazer
+> vez; depois use os links. Estado medido em **30/11/2026**; tutor, Fluxo e Foco novos em **06/12/2026** (1.0); blocos de foco, Estatísticas e Retrospectiva no mesmo dia (1.1). Avaliação crítica e o que fazer
 > depois: [`pesquisa/AVALIACAO.md`](pesquisa/AVALIACAO.md). Princípios que não se quebram:
 > [`VISAO.md`](VISAO.md).
 
@@ -59,10 +59,13 @@ estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso exi
 | `crates/motor/src/fsrs.rs` | FSRS-6 por questão com dia D |
 | `crates/motor/src/meta.rs` | metacognição (certeza × acerto), curva de cansaço |
 | `crates/motor/src/estrategia.rs` | redação do atleta, regra de responder/deixar em branco, meta conservadora |
-| `crates/nucleo/src/esquema.rs` | tabelas e visões do SQLite (migrações só por acréscimo; hoje esquema **6**) |
+| `crates/motor/src/rotina.rs` | tempo de estudo por união de intervalos, trechos e episódios, efeito encolhido com intervalo de 90%, correlação com intervalo (D-054) |
+| `crates/nucleo/src/esquema.rs` | tabelas e visões do SQLite (migrações só por acréscimo; hoje esquema **9**) |
 | `crates/nucleo/src/banco.rs` | questões, concursos, busca, `questao_tela` (gabarito só com `revelar`) |
 | `crates/nucleo/src/sessao.rs` | sessões, `responder`, `finalizar`, seleção adaptativa, `ordenar_por_valor`, descartar, devolver, excluir |
-| `crates/nucleo/src/analise.rs` | modelos do usuário, painel, armadilhas, plano do dia, relatório da IA |
+| `crates/nucleo/src/analise.rs` | modelos do usuário, painel, armadilhas, plano do dia, relatório da IA, `previsoes` (p̂ antes de cada resposta) |
+| `crates/nucleo/src/foco.rs` | blocos de foco: começar, pausar com motivo, retomar, distração, +min, pulso, terminar, avaliar (D-053) |
+| `crates/nucleo/src/estatisticas.rs` | janelas (dia … tudo) no fuso local, relatório do período, resumo do Foco, bosque, descobertas (D-054) |
 | `crates/nucleo/src/importar.rs` | pacotes JSON, specs, correções, Órbita, pasta `entrada/` |
 | `crates/nucleo/src/api.rs` | **API única** das telas (`despachar(ação, args)`) |
 | `crates/cli/src/main.rs` | `summa.exe` (comandos da IA) e `summa servir` |
@@ -80,6 +83,13 @@ empírica, **ainda nunca preenchidas**), `extra` (JSON: rubrica, espelho, `distr
 **Resposta** (`respostas`): usuário, sessão, questão, `resposta` (letra/texto ou NULL = em
 branco), `y` (1, 0, fração da discursiva, NULL), `certeza` (0 chute, 1 dúvida, 2 certeza), `ms`,
 `ordem` na sessão, `primeira` (1ª vez que vê a questão), `ranqueada` (conta no rating), `modo`.
+
+**Bloco de foco** (`foco_blocos`, esquema 9, D-053): usuário, tipo (`pomodoro`, `livre`,
+`respiracao`, `meditacao`), `inicio`, `fim`, `visto` (último pulso do app), `planejado_ms`,
+`foco_ms`, `estado` (aberto, concluido, interrompido, abandonado), concurso, disciplina,
+`intencao`, `nota` (1–5), `distracoes`, `pausas` (JSON `[{ini, fim, motivo}]`), `extra`
+(espécie da árvore, `estendido_min`, `anotacao`, padrão da respiração…). A tabela antiga `foco`
+foi copiada para cá na migração e não é mais usada.
 
 **Visões (a regra do que conta):**
 | Visão | Regra | Usada em |
@@ -326,6 +336,45 @@ Cada questão leva o **porquê** (`extra.porque`, mostrado em "Por que esta ques
 "Concordância: rende ~0,19 p.p. de aprovação por hora. Você acerta ~39% aqui…". Custo: ~6 ms
 por escolha. Atalho no painel: **F**.
 
+### 4.16 Foco, estatísticas e o que funciona para você (`foco.rs`, `rotina.rs`, `estatisticas.rs`, D-053/D-054, 1.1)
+**Bloco de foco.** Pomodoro (tempo planejado; acaba sozinho) ou livre (o relógio sobe; descanso
+= foco ÷ 5, de 3 a 20 min). Pausar abre uma pausa com o motivo declarado; "Me distraí" (D) conta
+uma distração sem parar o relógio; "+5 min" estende o plano. Tempo de foco = fim − começo −
+pausas. O relógio (`app/ui/js/lib/relogio.js`) segue entre as telas e manda pulso a cada 30 s;
+ao abrir, um bloco sem pulso há mais de 3 min é fechado no último pulso (`fechado_sozinho`).
+Cada bloco de estudo vira uma árvore (espécie pela disciplina; tamanho 1 a 5 pelos minutos de
+foco: menos de 10, 25, 50, 90 e 90 ou mais, `rotina::tamanho_arvore`; abandonado = seca).
+
+**Tempo de estudo** = união dos intervalos de foco (sem as pausas) e do tempo de cada questão
+respondida (fim = instante da resposta, começo = fim − `ms`, com teto de 10 min; sem `ms`, 1 min).
+Questões a até 3 min uma da outra formam um trecho só (ler o comentário também é estudo). Um mesmo
+minuto conta uma vez. Trecho contínuo = um pedaço sem buraco dessa união; episódio = trechos a até
+30 min um do outro; "dia com estudo" = 10 min ou mais. O dia acaba à meia-noite local; um bloco
+que atravessa a meia-noite é cortado entre os dois dias.
+
+**Relatório do período** (`relatorio_periodo`): dia, semana (seg–dom), mês, ano, últimos N dias
+ou tudo. Traz estudo (total, dias, média, melhor dia, série por hora/dia/mês), partes do dia,
+24 horas, dias da semana, rotina (começo e fim típicos = medianas, episódios por dia, trecho
+típico, % do foco em trechos de 25 min ou mais), foco (blocos por estado, distrações por hora,
+notas), pausas por motivo, questões (acerto, mediana do tempo, inéditas acima do esperado),
+disciplinas, calma, bosque, rating no período (primeiro e último ponto, faixa) e o período
+anterior; se o período ainda não acabou, a comparação é até o mesmo ponto.
+
+**Descobertas** (`descobertas`): para cada resposta inédita, resíduo `r = y − p̂`, com `p̂` a
+chance do modelo de conhecimento ANTES dela (`analise::previsoes`). Para cada grupo (madrugada,
+manhã, tarde, noite; 0–30 min, 30–90 min, mais de 90 min de estudo seguido, mais de 3 h no dia;
+com o Foco ligado, até 1 h depois de respirar/meditar, blocos com nota 4–5, respostas com menos
+de 40% do tempo típico) compara a média do resíduo com a do resto. A diferença `d` vai para
+`d·τ²/(τ² + se²)` (prior normal, τ = 5 p.p.; `se²` = Σ p̂(1 − p̂)/n² de cada lado), com
+intervalo de 90% da posterior (desvio `√(τ²·se²/(τ² + se²))`, `rotina::efeito`); menos de 30
+respostas = "medindo". Veredito "melhor"/"pior" só se o intervalo inteiro estiver de um lado do
+zero; a sugestão de horário sai do melhor grupo de hora do dia. Semanas: horas de estudo × Δ
+rating, Pearson com intervalo de 90% pelo z de Fisher (a partir de 6 semanas).
+
+**Retrospectiva**: o relatório contado em cartões (tempo, melhor dia, mês mais forte, horário,
+foco, o que interrompeu, questões, bosque, rating, "Para o próximo"). O Painel mostra "Como foi"
+ontem / a semana (seg e ter) / o mês (dias 1–3) / o ano (1–7 de jan) uma vez, se houve estudo.
+
 ### 4.13 Como uma partida termina (`sessao.rs::finalizar`)
 Nota pela regra da banca com tudo o que foi entregue (em branco = em branco). Questões sem
 resposta viram linhas em branco; as **omitidas** (antes da última tocada) contam como "não
@@ -368,7 +417,11 @@ você. O que protege o perfil de ser "contaminado":
 | Painel | Revisão, "Você sabe o que sabe?", Armadilhas, auditoria | 4.9, 4.10, 4.11, 4.1 |
 | Sessão | "previsto 53%" | chance do modelo antes de responder |
 | Sessão (Fluxo) | "Por que esta questão", contador "12 / 30" | 4.15 (`extra.porque`, `extra.meta`) |
-| Foco | Respiração contada (1→N inspirando, N→1 soltando, pontos segurando), Pomodoro, Meditação; "Hoje" e 7 dias | `foco.js`; tabela `foco`, API `resumo_foco` (D-052) |
+| Foco | Estudo (Pomodoro ou livre, pausas com motivo, distrações, +5 min, nota), Bosque, Respiração contada (1→N inspirando, N→1 soltando, pontos segurando), Meditação; "Hoje" com meta e 7 dias; "O que a ciência diz" com fontes | `foco.js`, `lib/relogio.js`; tabela `foco_blocos`, API `foco_*`, `resumo_foco`, `bosque` (D-052, D-053) |
+| Todas | Chip do relógio no topo (foco, pausa, intervalo) | `relogio.chip` (D-053) |
+| Estatísticas | Rating do período, resumo, cifras, série, hora do dia, rotina, calendário, foco, pausas, questões, disciplinas, calma sem placar, bosque | 4.16 (`relatorio`) |
+| Estatísticas | "O que funciona para você": p.p. acima do esperado com intervalo de 90% e veredito; horas × rating | 4.16 (`descobertas`) |
+| Painel / Estatísticas | Retrospectiva e "Como foi" | 4.16 |
 | Todas | Paleta de comandos (Ctrl+K) e atalhos (?) | `app.js`, D-051 |
 | Sessão | +12/−9 | rating antes/depois (só avulsa ranqueada) |
 | Resultado | nota, desempenho da partida, não alcançadas | 4.13 |
