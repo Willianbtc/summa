@@ -25,6 +25,7 @@ const TELAS = {
   config: { nome: "Configurações", icone: "config", mod: () => import("./telas/config.js") },
   sessao: { nome: "Sessão", oculta: true, cheia: true, mod: () => import("./telas/sessao.js") },
   resultado: { nome: "Resultado", oculta: true, mod: () => import("./telas/resultado.js") },
+  concursos: { nome: "Concursos", oculta: true, mod: () => import("./telas/concursos.js") },
 };
 
 const raiz = document.getElementById("app");
@@ -58,21 +59,26 @@ export async function ir(tela, params = {}) {
   }
 }
 
+/** Troca o concurso ativo do usuário e vai para `destino` (padrão: a tela atual). */
+export async function trocarConcurso(id, destino = null) {
+  S.concurso = id;
+  local.gravar("concurso:" + S.usuario.id, id);
+  await api("definir_concurso", { usuario: S.usuario.id, concurso: id });
+  S.painel = null;
+  atualizarTopo();
+  // sessão e resultado são de uma partida (de um concurso): trocar de concurso volta ao painel
+  ir(destino || (["sessao", "resultado"].includes(S.tela) ? "painel" : S.tela || "painel"));
+}
+
 /** Atualiza o chip de rating e a contagem do topo. */
 export async function atualizarTopo() {
   limpar(topoDir);
   if (!S.usuario) return;
   const concursos = S.estado?.concursos || [];
-  const sel = h("select.seletor-concurso", { on: { change: async (e) => {
-    S.concurso = e.target.value;
-    local.gravar("concurso:" + S.usuario.id, S.concurso);
-    await api("definir_concurso", { usuario: S.usuario.id, concurso: S.concurso });
-    S.painel = null;
-    atualizarTopo();
-    // sessão e resultado são de uma partida (de um concurso): trocar de concurso volta ao painel
-    ir(["sessao", "resultado"].includes(S.tela) ? "painel" : S.tela || "painel");
-  } } }, concursos.map((c) => h("option", { value: c.id, selected: c.id === S.concurso }, c.curto || c.nome || c.id)));
+  const sel = h("select.seletor-concurso", { on: { change: (e) => trocarConcurso(e.target.value).catch(erro) } },
+    concursos.map((c) => h("option", { value: c.id, selected: c.id === S.concurso }, c.curto || c.nome || c.id)));
   topoDir.append(sel);
+  if (concursos.length > 1) topoDir.append(h("button.btn.fantasma.peq", { title: "Qual concurso? Comparar os concursos com a sua medida", on: { click: () => ir("concursos") } }, icone("grafico"), "Comparar"));
   if (!S.concurso) return;
   try {
     const r = await api("rating", { usuario: S.usuario.id, concurso: S.concurso });
@@ -226,6 +232,7 @@ function comandos() {
     add("Estudar", "Pontos fracos (lista com filtro de origem)", () => ir("jogar", { aba: "fracos" }), "alvo");
   }
   for (const [k, d] of Object.entries(TELAS)) if (!d.oculta && S.usuario) add("Ir para", d.nome, () => ir(k), d.icone);
+  if (S.usuario && (S.estado?.concursos || []).length > 1) add("Ir para", "Qual concurso? Comparar os concursos com a sua medida", () => ir("concursos"), "grafico");
   if (S.usuario) {
     add("Foco", "Respiração guiada", () => ir("foco", { aba: "respiracao" }), "respirar");
     add("Foco", "Pomodoro — começar um bloco de estudo", () => ir("foco", { aba: "pomodoro" }), "foco");

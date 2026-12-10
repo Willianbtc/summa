@@ -438,6 +438,49 @@ mod testes {
     }
 
     #[test]
+    fn partida_a_serio_aparece_antes_de_descartar_e_volta_em_lote() {
+        // D-055: o atleta vê o que está jogando fora, e o trabalho sério descartado tem volta
+        use crate::sessao::partida_seria;
+        assert!(partida_seria(&[20_000, 30_000, 16_000]));
+        assert!(!partida_seria(&[60_000, 60_000]), "2 respostas: pouco para dizer");
+        assert!(!partida_seria(&[3_000, 4_000, 90_000]), "mediana de 4 s: clique sem ler");
+
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let mut ids = Vec::new();
+        for (n, ms) in [(4usize, 40_000i64), (3, 2_000)] {
+            let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "treino".into(), concurso: Some("tc".into()), quantidade: Some(n), ..Default::default() }).unwrap();
+            let sid = s["id"].as_i64().unwrap();
+            for (k, it) in s["itens"].as_array().unwrap().iter().enumerate() {
+                let marca = if k == 0 { "B" } else { "C" };
+                b.responder(sid, it["id"].as_str().unwrap(), Some(marca), Some(2), Some(ms)).unwrap();
+            }
+            b.finalizar(sid, None).unwrap();
+            ids.push(sid);
+        }
+        let p = b.peso_das_partidas(&b.ativas_do_usuario(u).unwrap()).unwrap();
+        assert_eq!(p["partidas"], 2);
+        assert_eq!(p["respondidas"], 7);
+        assert_eq!(p["serias"]["ids"], json!([ids[0]]), "só a partida lenta é a sério");
+        assert_eq!(p["serias"]["respondidas"], 4);
+        assert!((p["serias"]["minutos"].as_f64().unwrap() - 160_000.0 / 60_000.0).abs() < 1e-9);
+
+        b.descartar_historico(u).unwrap();
+        assert_eq!(b.respostas_usuario(u).unwrap().len(), 0);
+        let d = b.peso_das_partidas(&b.descartadas_do_usuario(u).unwrap()).unwrap();
+        assert_eq!(d["serias"]["respondidas"], 4);
+        // o painel avisa do trabalho sério fora das contas
+        assert_eq!(b.painel(u, "tc").unwrap()["guardado"]["respondidas"], 4);
+        let r = b.restaurar_sessoes(d["serias"]["ids"].as_array().unwrap().iter().filter_map(|x| x.as_i64()).collect::<Vec<_>>().as_slice()).unwrap();
+        assert_eq!(r["restauradas"], 1);
+        let resps = b.respostas_usuario(u).unwrap();
+        assert_eq!(resps.len(), 4);
+        assert!(resps.iter().all(|r| r.primeira), "voltam como 1ª resposta: medem de novo");
+        assert!(b.painel(u, "tc").unwrap()["guardado"].is_null(), "nada sério fora das contas");
+    }
+
+    #[test]
     fn devolver_excluir_e_apagar_usuario() {
         // D-034: "já vista" só com o gabarito à mostra, e o atleta tem volta
         let mut b = banco_com_concurso();
@@ -926,6 +969,29 @@ mod testes {
         assert!(fim["nota"]["por_disc"].get("lp").is_some() && fim["nota"]["por_disc"].get("port").is_none(), "{}", fim["nota"]);
         // o atleta pode desligar: só as do concurso
         api::despachar(&mut api::Estado { banco: Some(b) }, "definir_pool_banca", &json!({"usuario": u, "ligado": false})).map(|_| ()).unwrap_or(());
+    }
+
+    #[test]
+    fn comparar_concursos_com_a_mesma_medida() {
+        // D-056: todos os concursos com a medida do atleta; o que cai nos mesmos nós aparece
+        let b = banco_mesma_banca();
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "ta").unwrap();
+        let c = b.comparar_concursos(u).unwrap();
+        assert_eq!(c["ativo"], "ta");
+        assert_eq!(c["medidas"], 0);
+        let por: std::collections::HashMap<String, serde_json::Value> = c["concursos"].as_array().unwrap().iter().map(|x| (x["id"].as_str().unwrap().to_string(), x.clone())).collect();
+        assert_eq!(por.len(), 3);
+        assert_eq!(por["ta"]["ativo"], true);
+        assert!(por["ta"]["sobreposicao"].is_null(), "o ativo não se compara consigo");
+        assert!(por["ta"]["previsao"].is_null(), "sem medida não há chance (D-030)");
+        let s_tb = por["tb"]["sobreposicao"].as_f64().unwrap();
+        assert!((s_tb - 0.5).abs() < 0.05, "crase em comum, metade da prova: {s_tb}");
+        // a sobreposição é de conteúdo, não de banca: a crase do Cebraspe é o mesmo nó
+        assert!((por["tc"]["sobreposicao"].as_f64().unwrap() - 0.5).abs() < 0.05);
+        assert_eq!(por["ta"]["ineditas"], b.painel(u, "ta").unwrap()["numeros"]["disponiveis_ineditas"]);
+        let d = por["tb"]["dominio"].as_f64().unwrap();
+        assert!(d > 0.2 && d < 0.9, "{d}");
     }
 
     #[test]

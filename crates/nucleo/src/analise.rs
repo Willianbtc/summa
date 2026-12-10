@@ -15,6 +15,7 @@ use summa_motor::medida::Evento;
 use summa_motor::meta::metacognicao;
 use summa_motor::num::DIA_MS;
 use summa_motor::previsao::{prever, OpcoesPrevisao};
+use summa_motor::spec::{cobertura_por_disciplina, sobreposicao};
 use summa_motor::{Concurso, Modelo};
 
 /// Peso de uma resposta repetida no modelo de conhecimento (pode ser memória do gabarito).
@@ -346,20 +347,8 @@ impl Banco {
         // inéditas que servem ao concurso: as dele e as da mesma banca nos assuntos do edital (D-043)
         let pool = self.pool(concurso)?;
         let com_banca = self.usa_pool_banca(usuario);
-        let vistas: HashSet<String> = {
-            let mut st = self.c.prepare("SELECT DISTINCT questao FROM questoes_vistas WHERE usuario = ?1")?;
-            let v = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
-            v
-        };
-        let (mut disponiveis, mut disponiveis_banca) = (0i64, 0i64);
-        for (id, (_, propria)) in &pool.mapa {
-            let Some(it) = itens.get(id) else { continue };
-            if it.anulada || !(it.tipo == "me" || it.tipo == "ce") || vistas.contains(id) || !(*propria || com_banca) {
-                continue;
-            }
-            disponiveis += 1;
-            disponiveis_banca += (!*propria) as i64;
-        }
+        let vistas = self.vistas_do_usuario(usuario)?;
+        let (disponiveis, disponiveis_banca) = self.ineditas_para(usuario, concurso, &itens, &vistas)?;
         let historico = self.historico_rating(usuario, concurso)?;
         let ritmo = ritmo(&cc, &resps, &pool, t);
         // Quanto o modelo já MEDIU: só a 1ª resposta a cada questão é medida limpa.
@@ -386,7 +375,19 @@ impl Banco {
             }
         }
 
+        // D-055: trabalho feito a sério que está fora das contas (partidas descartadas)
+        let guardado = {
+            let ids = self.descartadas_do_usuario(usuario)?;
+            if ids.is_empty() {
+                Value::Null
+            } else {
+                let p = self.peso_das_partidas(&ids)?;
+                if p["serias"]["respondidas"].as_u64().unwrap_or(0) > 0 { p["serias"].clone() } else { Value::Null }
+            }
+        };
+
         Ok(json!({
+            "guardado": guardado,
             "concurso": {"id": cc.id(), "nome": cc.spec.nome, "curto": cc.spec.curto, "banca": cc.spec.banca, "cargo": cc.spec.cargo,
                          "data_prova": cc.spec.data_prova, "duracao_min": cc.spec.duracao_min, "classificacao": cc.spec.classificacao},
             "horizonte": hz,
@@ -410,6 +411,84 @@ impl Banco {
             "historico_rating": historico,
             "plano": plano,
         }))
+    }
+
+    /// Questões que o usuário já viu (a única pergunta "já viu?" do programa: `questoes_vistas`).
+    pub fn vistas_do_usuario(&self, usuario: i64) -> Result<HashSet<String>> {
+        let mut st = self.c.prepare("SELECT DISTINCT questao FROM questoes_vistas WHERE usuario = ?1")?;
+        let v = st.query_map([usuario], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<HashSet<_>>>()?;
+        Ok(v)
+    }
+
+    /// Inéditas que servem a um concurso: as dele e, com o pool ligado, as da mesma banca nos
+    /// assuntos do edital (D-043). Devolve (total, das quais de outros concursos).
+    pub fn ineditas_para(&self, usuario: i64, concurso: &str, itens: &HashMap<String, ItemInfo>, vistas: &HashSet<String>) -> Result<(i64, i64)> {
+        let pool = self.pool(concurso)?;
+        let com_banca = self.usa_pool_banca(usuario);
+        let (mut total, mut da_banca) = (0i64, 0i64);
+        for (id, (_, propria)) in &pool.mapa {
+            let Some(it) = itens.get(id) else { continue };
+            if it.anulada || !(it.tipo == "me" || it.tipo == "ce") || vistas.contains(id) || !(*propria || com_banca) {
+                continue;
+            }
+            total += 1;
+            da_banca += (!*propria) as i64;
+        }
+        Ok((total, da_banca))
+    }
+
+    /// Qual concurso? (D-056) Todos os concursos do banco vistos com a MESMA medida do atleta:
+    /// o modelo mede nós da taxonomia, não concursos, então o que ele já sabe vale em todos.
+    /// Para cada um: a prova (banca, data, questões), o acerto previsto numa questão média do
+    /// edital, a chance de aprovação (só com 10+ respostas inéditas, como no painel, D-030), as
+    /// inéditas à disposição e quanto da prova cai nos mesmos nós do concurso ativo.
+    pub fn comparar_concursos(&self, usuario: i64) -> Result<Value> {
+        let t = agora();
+        let u = self.usuario(usuario)?;
+        let itens = self.itens()?;
+        let resps = self.respostas_usuario(usuario)?;
+        let mk = modelo_conhecimento(&resps, &itens);
+        let medidas = resps.iter().filter(|r| r.primeira).count();
+        let vistas = self.vistas_do_usuario(usuario)?;
+        let ativo = u.concurso_ativo.as_deref().and_then(|id| self.concurso(id).ok());
+        let mut out = Vec::new();
+        for rc in self.listar_concursos()? {
+            let Ok(cc) = self.concurso(&rc.id) else { continue };
+            let hz = self.horizonte(usuario, &cc)?;
+            let vagas = cc.vagas();
+            let wt: f64 = vagas.iter().map(|v| v.w).sum::<f64>().max(1e-9);
+            let dominio: f64 = vagas.iter().map(|v| v.w * mk.dominio(&cc, &v.a, t).p).sum::<f64>() / wt;
+            let previsao = if medidas >= 10 {
+                let mut o = self.contexto_previsao(usuario, &cc, &resps, &itens, t)?;
+                o.n = 2000;
+                let p = prever(&mk, &cc, &o);
+                json!({"p_aprov": p.p_aprov, "p_imed": p.p_imed, "p_elim": p.p_elim, "nota": p.quantis.p50, "p10": p.quantis.p10,
+                       "p90": p.quantis.p90, "max": p.max, "corte": p.corte, "meta": p.meta.aprovacao})
+            } else {
+                Value::Null
+            };
+            let (ineditas, da_banca) = self.ineditas_para(usuario, &rc.id, &itens, &vistas)?;
+            let (sobre, comum) = match &ativo {
+                Some(a) if a.id() != cc.id() => {
+                    let cob = cobertura_por_disciplina(a, &cc);
+                    let comum: Vec<Value> = cc.disc.iter().zip(&cob).filter(|(_, c)| **c >= 0.5).map(|(d, c)| json!({"nome": d.nome, "cobertura": c})).collect();
+                    (Some(sobreposicao(a, &cc)), comum)
+                }
+                _ => (None, Vec::new()),
+            };
+            out.push(json!({
+                "id": rc.id, "nome": rc.nome, "curto": rc.curto, "banca": rc.banca, "cargo": rc.cargo,
+                "ativo": ativo.as_ref().map_or(false, |a| a.id() == cc.id()),
+                "data_prova": rc.data_prova, "horizonte": hz,
+                "questoes_prova": cc.disc.iter().map(|d| d.n).sum::<f64>(), "disciplinas": cc.disc.len(),
+                "redacao": cc.spec.redacao.as_ref().map_or(false, |r| r.pontos > 0.0),
+                "errada_desconta": cc.spec.pontuacao.errada < 0.0,
+                "dominio": dominio, "previsao": previsao,
+                "ineditas": ineditas, "ineditas_da_banca": da_banca, "questoes_banco": rc.questoes,
+                "sobreposicao": sobre, "em_comum": comum,
+            }));
+        }
+        Ok(json!({"medidas": medidas, "ativo": u.concurso_ativo, "concursos": out}))
     }
 
     /// θ da prova ao longo do tempo (fotos semanais, replay do modelo de conhecimento).

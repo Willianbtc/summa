@@ -50,6 +50,13 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Levar as descobertas para o tutor e o plano do dia (ex.: ranqueada no horário em que o atleta rende acima do esperado), quando houver 3 meses de dados reais.
 - [ ] Guardar o relatório de um período como imagem ou PDF.
 
+## 1.2 — O que você fez fica (10/12/2026)
+- [x] (10/12) **Descartar mostra o que sai**: partida a sério (3 respostas ou mais, mediana de 15 s ou mais) pede confirmação com questões, acerto e tempo; "Descartar todo o histórico" também (D-055).
+- [x] (10/12) Trabalho a sério descartado aparece no Histórico e no Painel com **Restaurar** de uma vez (D-055).
+- [x] (10/12) **Qual concurso?**: todos os concursos com a mesma medida (acerto, chance, nota provável, inéditas) e o peso em comum com o ativo, por assunto (D-056).
+- [x] (10/12) Prova que já passou vira aviso no plano com "Escolher o próximo concurso" (D-056).
+- [ ] Publicar a 1.2.
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).

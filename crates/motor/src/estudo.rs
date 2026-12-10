@@ -126,6 +126,9 @@ pub struct Horizonte {
     pub dias: f64,
     /// "base" (> 90 dias), "construcao" (31–90), "reta-final" (8–30), "semana-da-prova" (2–7), "vespera" (≤ 1).
     pub fase: &'static str,
+    /// A data oficial já passou (a prova foi feita): o plano segue com a data fictícia, mas a
+    /// tela avisa e oferece o próximo concurso (D-056). Instante da prova que passou (ms).
+    pub passou: Option<i64>,
 }
 
 /// Sem data oficial, o Summa trabalha com uma data fictícia CONSERVADORA: 90 dias depois de
@@ -134,6 +137,7 @@ pub struct Horizonte {
 /// atleta despreparado se o edital sair de repente (o comum: 2 a 3 meses entre edital e prova).
 pub fn horizonte(data_oficial: Option<i64>, inicio_plano: i64, agora: i64) -> Horizonte {
     let dia = DIA_MS as i64;
+    let passou = data_oficial.filter(|p| *p <= agora - dia);
     let (prova, oficial) = match data_oficial {
         Some(p) if p > agora - dia => (p, true),
         _ => ((inicio_plano + 90 * dia).max(agora + 45 * dia), false),
@@ -150,7 +154,7 @@ pub fn horizonte(data_oficial: Option<i64>, inicio_plano: i64, agora: i64) -> Ho
     } else {
         "base"
     };
-    Horizonte { prova, oficial, dias, fase }
+    Horizonte { prova, oficial, dias, fase, passou }
 }
 
 /// Projeção para o dia da prova: ritmo de melhora medido (θ por dia, regressão ponderada
@@ -210,7 +214,13 @@ mod testes {
         let h2 = horizonte(None, 0, 80 * dia);
         assert_eq!(h2.prova, 125 * dia, "nunca menos de 45 dias à frente");
         let h3 = horizonte(Some(7 * dia), 0, 0);
-        assert!(h3.oficial && h3.fase == "semana-da-prova");
+        assert!(h3.oficial && h3.fase == "semana-da-prova" && h3.passou.is_none());
+        // prova feita: volta à data fictícia e avisa que passou
+        let h4 = horizonte(Some(10 * dia), 0, 12 * dia);
+        assert!(!h4.oficial && h4.passou == Some(10 * dia) && h4.prova >= 12 * dia + 45 * dia);
+        // no próprio dia ainda vale a data oficial
+        let h5 = horizonte(Some(10 * dia), 0, 10 * dia + dia / 2);
+        assert!(h5.oficial && h5.passou.is_none());
     }
 
     #[test]

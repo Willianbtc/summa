@@ -23,7 +23,7 @@ resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para u
   **onde estudar** (valor do estudo), **quando rever** (FSRS) e, juntando tudo, **o que fazer
   agora**: o **tutor** (1.0) escolhe a próxima questão pela chance de aprovação ganha por minuto,
   e o modo **Fluxo** serve uma questão de cada vez escolhida por ele.
-- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (83 testes) · `summa ajuda` ·
+- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (96 testes) · `summa ajuda` ·
   `summa versao` · `summa tutor --usuario 1` · `summa laboratorio` ·
   `summa servir --porta 8790 --ui app/ui --pasta <pasta de TESTE>`.
 
@@ -375,11 +375,27 @@ rating, Pearson com intervalo de 90% pelo z de Fisher (a partir de 6 semanas).
 foco, o que interrompeu, questões, bosque, rating, "Para o próximo"). O Painel mostra "Como foi"
 ontem / a semana (seg e ter) / o mês (dias 1–3) / o ano (1–7 de jan) uma vez, se houve estudo.
 
+### 4.17 Qual concurso? (`analise.rs::comparar_concursos`, `spec.rs::sobreposicao`, D-056, 1.2)
+A medida é por nó da taxonomia; por isso o mesmo atleta tem acerto previsto, chance e nota
+provável em **todos** os concursos do banco, cada um com as regras do seu edital (Monte Carlo
+de 2.000 provas, só com 10 medidas ou mais). O **peso em comum** de duas provas é
+Σ por nó de min(pa, pb), em que p é a fração dos pontos da prova naquele nó (o peso da
+disciplina repartido entre os nós dela; `pontos_por_no`): 100% = mesmo conteúdo com o mesmo
+peso. Por disciplina, `cobertura_por_disciplina` diz quanto dela cai em nós que o outro
+concurso também cobra. Data oficial vencida há 1 dia ou mais vira `Horizonte.passou`: o plano
+avisa e oferece o próximo concurso.
+
 ### 4.13 Como uma partida termina (`sessao.rs::finalizar`)
 Nota pela regra da banca com tudo o que foi entregue (em branco = em branco). Questões sem
 resposta viram linhas em branco; as **omitidas** (antes da última tocada) contam como "não
 sabia" se inéditas; as **não alcançadas** (depois dela) ficam só na nota (D-028). Partida pode
 ser **descartada** e restaurada (D-027): sai de tudo, nada se apaga.
+
+Descartar mostra antes o que sai (D-055). Partida **a sério** (`sessao::partida_seria`): 3
+respostas ou mais e mediana de 15 s ou mais por questão. Descartar uma delas, ou o histórico
+inteiro quando há alguma, abre um aviso com questões, acerto e tempo, e "Manter" é o botão
+principal. O trabalho a sério que já está descartado aparece no Histórico e no Painel
+(`painel.guardado`) com **Restaurar**, que traz todas de uma vez (`restaurar_sessoes`).
 
 ### 4.14 "Já vista" e o atleta tem volta (D-034)
 Uma questão só fica "já vista" (deixa de contar no rating) quando o **gabarito apareceu** para
@@ -415,6 +431,10 @@ você. O que protege o perfil de ser "contaminado":
 | Painel | Onde o estudo rende mais (top 8 do tutor, "+0,27 p.p./h") | 4.6 (`tutor`) |
 | Painel | Mapa do edital | domínio por assunto; apagado = pouco medido (σ > 0,9) |
 | Painel | Revisão, "Você sabe o que sabe?", Armadilhas, auditoria | 4.9, 4.10, 4.11, 4.1 |
+| Painel | "N questões feitas a sério estão fora das contas" (Restaurar) | 4.13, D-055 (`guardado`) |
+| Painel | Aviso "A prova de … já passou" no plano | 4.17 (`horizonte.passou`) |
+| Histórico | "Trabalho fora das contas"; aviso antes de descartar o que foi a sério | 4.13, D-055 (`peso_das_partidas`) |
+| Concursos ("Comparar") | Você acerta, chance, nota provável, inéditas, peso em comum com o ativo | 4.17 (`comparar_concursos`) |
 | Sessão | "previsto 53%" | chance do modelo antes de responder |
 | Sessão (Fluxo) | "Por que esta questão", contador "12 / 30" | 4.15 (`extra.porque`, `extra.meta`) |
 | Foco | Estudo (Pomodoro ou livre, pausas com motivo, distrações, +5 min, nota), Bosque, Respiração contada (1→N inspirando, N→1 soltando, pontos segurando), Meditação; "Hoje" com meta e 7 dias; "O que a ciência diz" com fontes | `foco.js`, `lib/relogio.js`; tabela `foco_blocos`, API `foco_*`, `resumo_foco`, `bosque` (D-052, D-053) |

@@ -731,3 +731,12 @@ details.porque > div { margin-top: 6px; padding: 8px 12px; border-left: 2px soli
 .teclas { display: inline-flex; gap: 3px; align-items: center; }
 .atalhos-sec { display: flex; flex-direction: column; gap: 7px; font-size: 13px; color: var(--texto-2); }
 .atalhos-sec .rotulo { margin-bottom: 2px; }
+
+/* D-055: trabalho a sério fora das contas */
+.guardado-aviso { border: 1px solid rgba(217,164,65,.35); background: rgba(217,164,65,.06); border-radius: var(--raio-p); padding: 12px 14px; font-size: 13.5px; display: flex; flex-direction: column; gap: 4px; }
+.guardado-aviso .kpi.p { font-size: 20px; }
+.card.guardado { border-color: rgba(217,164,65,.35); }
+
+/* D-056: qual concurso? */
+.concursos .card.concurso-ativo { border-color: rgba(217,164,65,.45); }
+.kpis-concurso { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px 22px; }

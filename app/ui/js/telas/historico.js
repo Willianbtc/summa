@@ -3,14 +3,71 @@
 // sai do rating, do domínio, da revisão e das estatísticas, sem apagar nada (D-027).
 // Questão marcada sem ler pode ser DEVOLVIDA (volta a ser inédita), e partida descartada pode ser
 // EXCLUÍDA para sempre (D-034).
-import { api, h, num, sinal, dataHora, confirmarOpcao, erro, toast, limpar } from "../lib/base.js";
+import { api, h, num, pct, sinal, data, dataHora, confirmarOpcao, modal, erro, toast, limpar } from "../lib/base.js";
 import { S, ir, atualizarTopo } from "../app.js";
 
 const MODO = { fluxo: "Fluxo", simulado: "Simulado", "sob-medida": "Sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Aula" };
 const NAO_LI = "Não li as questões que marquei nesta partida: devolver todas (voltam a ser inéditas e o gabarito delas some)";
 
+// ---------- D-055: trabalho feito a sério não sai das contas sem o atleta ver o que sai ----------
+
+/** "52 min", "1 h 05" */
+export function minutos(m) {
+  const t = Math.round(m || 0);
+  return t < 60 ? `${t} min` : `${Math.floor(t / 60)} h ${String(t % 60).padStart(2, "0")}`;
+}
+
+/** Os números de um conjunto de partidas: questões, acerto e tempo de questão. */
+export function numerosDoPeso(p) {
+  const caixa = (valor, rotulo) => h("div", h("div.kpi.p.num", valor), h("div.rotulo", rotulo));
+  return h("div.linha", { style: { gap: "26px", margin: "6px 0 14px", flexWrap: "wrap" } },
+    caixa(num(p.respondidas), p.respondidas === 1 ? "questão" : "questões"),
+    caixa(pct(p.acerto), `${num(p.acertos)} ${p.acertos === 1 ? "acerto" : "acertos"}`),
+    p.minutos >= 1 ? caixa(minutos(p.minutos), "de questão") : null);
+}
+
+/** Dias (dd/mm/aaaa) em que as partidas começaram, sem repetir, em português: "06/12 e 08/12". */
+export function diasDe(inicios) {
+  const d = [...new Set((inicios || []).slice().sort((a, b) => a - b).map((t) => data(t)))];
+  return d.length < 2 ? d.join("") : `${d.slice(0, -1).join(", ")} e ${d[d.length - 1]}`;
+}
+
+/** Aviso antes de descartar trabalho a sério. Devolve true se o atleta quer descartar mesmo assim. */
+function avisoTrabalhoSerio(titulo, peso, texto, rotuloManter, rotuloDescartar) {
+  return new Promise((res) => {
+    const m = modal([
+      h("h2", titulo),
+      numerosDoPeso(peso),
+      ...texto.map((t) => h("p.mudo", t)),
+      h("div.linha", { style: { justifyContent: "flex-end", marginTop: "16px", gap: "8px", flexWrap: "wrap" } },
+        h("button.btn.fantasma", { on: { click: () => { m.fechar(); res(true); } } }, rotuloDescartar),
+        h("button.btn.prim", { on: { click: () => { m.fechar(); res(false); } } }, rotuloManter)),
+    ], { fechar: false });
+  });
+}
+
+const POR_QUE_FICA = [
+  "Descartar serve para o que não foi a sério: partida aberta sem querer, teste, outra pessoa usando a sua conta.",
+  "Um dia ruim pode ficar. O Summa já dá mais peso ao que é recente e percebe em poucos dias quando você melhora. Descartar não muda o que você sabe; só tira das contas a prova do que você fez.",
+];
+
+/** Restaura de uma vez as partidas a sério que estão descartadas. Devolve true se restaurou. */
+export async function restaurarSerias(ids) {
+  try {
+    const x = await api("restaurar_sessoes", { sessoes: ids });
+    S.painel = null;
+    atualizarTopo();
+    toast(x.restauradas === 1 ? "Partida restaurada: volta a contar" : `${x.restauradas} partidas restauradas: voltam a contar`);
+    return true;
+  } catch (e) { erro(e); return false; }
+}
+
 /** Pergunta e descarta uma partida. Devolve true se descartou. */
 export async function descartarPartida(id) {
+  try {
+    const p = await api("peso_das_partidas", { sessao: id });
+    if (p.serias?.partidas && !(await avisoTrabalhoSerio("Esta partida foi a sério", p, POR_QUE_FICA, "Manter a partida", "Descartar mesmo assim"))) return false;
+  } catch (e) { /* sem o peso, segue a confirmação de sempre */ }
   const r = await confirmarOpcao("Descartar esta partida?",
     "Ela sai do histórico e de todas as contas: rating, domínio dos assuntos, revisão e estatísticas. Dá para restaurar no Histórico (\"mostrar descartadas\"). As questões que você não respondeu, e tudo de um simulado que você não entregou, continuam inéditas. As que você respondeu vendo o gabarito continuam \"já vistas\", a não ser que você as devolva.",
     "Descartar", NAO_LI);
@@ -63,14 +120,27 @@ export async function render(el) {
     if (!descartadas.length) mostrarDescartadas = false;
     const ss = mostrarDescartadas ? todas : todas.filter((s) => s.descartada == null);
     const ativas = todas.length - descartadas.length;
-    limpar(caixa, h("div.card",
+    // D-055: trabalho feito a sério que está descartado tem volta, com os números à vista
+    let guardado = null;
+    if (descartadas.length) {
+      try { guardado = (await api("peso_das_partidas", { usuario: S.usuario.id, quais: "descartadas" })).serias; } catch (e) { guardado = null; }
+    }
+    const quando = guardado?.respondidas ? diasDe(guardado.inicios) : "";
+    const cardGuardado = guardado?.respondidas ? h("div.card.guardado", { style: { marginBottom: "16px" } },
+      h("h3", "Trabalho fora das contas"),
+      h("p", { style: { margin: "0 0 4px" } }, `${guardado.partidas === 1 ? "1 partida feita a sério está descartada" : `${guardado.partidas} partidas feitas a sério estão descartadas`} (feitas em ${quando}). Elas não contam em nada agora: nem no rating, nem no que o Summa sabe de você.`),
+      numerosDoPeso(guardado),
+      h("div.linha", { style: { gap: "10px", flexWrap: "wrap", alignItems: "center" } },
+        h("button.btn.prim", { on: { click: async () => { if (await restaurarSerias(guardado.ids)) desenhar(); } } }, guardado.partidas === 1 ? "Restaurar esta partida" : `Restaurar as ${guardado.partidas}`),
+        h("span.mudo", { style: { fontSize: "12.5px" } }, "A sério = 3 ou mais respostas e, no meio delas, 15 s ou mais por questão. As outras descartadas continuam como estão."))) : null;
+    limpar(caixa, cardGuardado, h("div.card",
       h("h3", "Partidas", h("span.dir.mudo", `${ativas} sessões${descartadas.length ? ` · ${descartadas.length} descartadas` : ""}`)),
       h("div.linha", { style: { flexWrap: "wrap", gap: "8px", marginBottom: "10px" } },
         h("div.mudo", { style: { fontSize: "12.5px", flex: 1, minWidth: "260px" } },
           "Abriu e não fez a sério? Descarte a partida: ela deixa de contar no rating, no domínio, na revisão e nas estatísticas. Marcou uma questão sem ler? Abra a partida e use \"Não li\": a questão volta a ser inédita."),
         descartadas.length ? h("button.btn.peq.fantasma", { on: { click: () => { mostrarDescartadas = !mostrarDescartadas; desenhar(); } } }, mostrarDescartadas ? "Esconder descartadas" : `Mostrar descartadas (${descartadas.length})`) : null,
         mostrarDescartadas && descartadas.length ? h("button.btn.peq.perigo", { title: "Apaga de verdade as partidas descartadas", on: { click: async () => { if (await excluirPartidas({ usuario: S.usuario.id })) desenhar(); } } }, descartadas.length === 1 ? "Excluir a descartada" : `Excluir as ${descartadas.length} descartadas`) : null,
-        ativas ? h("button.btn.peq", { on: { click: () => zerar(todas.filter((s) => s.descartada == null)) } }, "Descartar todo o histórico") : null),
+        ativas ? h("button.btn.peq.fantasma", { title: "Tira todas as partidas das contas (dá para restaurar)", on: { click: () => zerar(todas.filter((s) => s.descartada == null)) } }, "Descartar todo o histórico") : null),
       ss.length ? h("table.tabela",
         h("tr", h("th", "Quando"), h("th", "Modo"), h("th", "Questões"), h("th", "Acertos"), h("th", "Nota"), h("th", "Rating"), h("th", "Desempenho"), h("th", "")),
         ss.map((s) => {
@@ -97,6 +167,19 @@ export async function render(el) {
   }
 
   async function zerar(ativas) {
+    try {
+      const p = await api("peso_das_partidas", { usuario: S.usuario.id, quais: "ativas" });
+      const sr = p.serias;
+      if (sr?.respondidas) {
+        const seguir = await avisoTrabalhoSerio(
+          sr.partidas === 1 ? "Recomeçar tira das contas 1 partida a sério" : `Recomeçar tira das contas ${sr.partidas} partidas a sério`,
+          sr,
+          [`Feitas em ${diasDe(sr.inicios)}. Recomeçar não muda o que você sabe; muda só o que o Summa sabe sobre você: o painel volta a dizer "medindo" e o tutor volta a escolher pelo peso do edital, não pelos seus pontos fracos.`,
+           "Se o que incomoda é um começo ruim, ele já pesa cada vez menos: o Summa dá mais peso ao que é recente e percebe em poucos dias quando você melhora."],
+          "Manter tudo", "Recomeçar mesmo assim");
+        if (!seguir) return;
+      }
+    } catch (e) { /* sem o peso, segue a confirmação de sempre */ }
     const r = await confirmarOpcao("Descartar todo o histórico?",
       `As ${ativas.length} partidas saem de todas as contas e você recomeça do zero (rating, domínio, revisão e estatísticas). As questões que você respondeu vendo o gabarito continuam "já vistas" para o rating ser justo; as que ficaram em branco voltam a ser inéditas. Nada é apagado: cada partida pode ser restaurada depois.`,
       "Descartar tudo",

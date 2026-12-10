@@ -4,6 +4,7 @@ import { emblema, linha, histograma, barrinhas, corDominio, CORES_FAIXA } from "
 import { S, ir } from "../app.js";
 import { iniciarSessao, opcoesFracos, origemFracos, ORIGENS_FRACOS } from "./jogar.js";
 import { cartaoRetro } from "./estatisticas.js";
+import { numerosDoPeso, diasDe, restaurarSerias } from "./historico.js";
 
 const FASES = { base: "Base", construcao: "Construção", "reta-final": "Reta final", "semana-da-prova": "Semana da prova", vespera: "Véspera" };
 
@@ -118,9 +119,22 @@ export async function render(el) {
   const comecarFluxo = () => iniciarSessao({ modo: "fluxo", concurso: S.concurso, quantidade: meta - feitasHoje > 0 ? meta - feitasHoje : meta });
   const vespera = hz.fase === "vespera";
   const diag = p.plano.diagnostico;
+  // D-055: trabalho a sério fora das contas — um aviso, com os números, e depois respeita a escolha
+  const gd = p.guardado;
+  const chaveGd = gd ? `guardado-visto:${S.usuario.id}:${(gd.ids || []).join(",")}` : null;
+  const avisoGuardado = gd && !local.ler(chaveGd, false) ? h("div.guardado-aviso",
+    h("div", h("b", `${num(gd.respondidas)} questões feitas a sério estão fora das contas`),
+      h("span.mudo", ` (descartadas; feitas em ${diasDe(gd.inicios)}). `),
+      h("span.mudo", medidas < 30 ? "Com elas de volta o Summa já conhece você melhor." : "Restaurar devolve a medida delas.")),
+    numerosDoPeso(gd),
+    h("div.linha", { style: { gap: "8px", flexWrap: "wrap" } },
+      h("button.btn.peq.prim", { on: { click: async () => { if (await restaurarSerias(gd.ids)) ir("painel"); } } }, "Restaurar"),
+      h("button.btn.peq.fantasma", { on: { click: () => ir("historico") } }, "Ver no histórico"),
+      h("button.btn.peq.fantasma", { on: { click: (e) => { local.gravar(chaveGd, true); e.target.closest(".guardado-aviso")?.remove(); } } }, "Deixar como está"))) : null;
   const cardProximo = h("div.card.proximo",
     h("div.proximo-esq",
       h("div.rotulo", "Próximo passo"),
+      avisoGuardado,
       vespera
         ? [h("h2", "Véspera: descanse"), h("p", p.plano.tarefas[0]?.porque || "Sono consolida a memória. Revisão leve, no máximo 20 minutos."),
           h("div.linha", h("button.btn.prim.grande", { on: { click: () => ir("foco", { aba: "respiracao" }) } }, icone("respirar"), "Respirar e desligar"))]
@@ -158,6 +172,9 @@ export async function render(el) {
   };
   const cardPlano = h("div.card",
     h("h3", "Plano de hoje", h("span.dir.mudo", `${FASES[hz.fase] || hz.fase} · ${num(Math.max(0, hz.dias))} dias · ${hz.oficial ? "data oficial " + data(hz.prova) : "data fictícia conservadora " + data(hz.prova)}`)),
+    hz.passou ? h("div.aviso", { style: { marginBottom: "10px", fontSize: "13px" } },
+      `A prova de ${data(hz.passou)} já passou; o plano segue com uma data fictícia. `,
+      h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("concursos"); } } }, "Escolher o próximo concurso →")) : null,
     p.plano.tarefas.map((t) => h("div.tarefa",
       h("div.ic", icone(iconeTarefa[t.tipo] || "alvo")),
       h("div", h("div.t", t.titulo), t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque),

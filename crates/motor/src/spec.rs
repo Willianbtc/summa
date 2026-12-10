@@ -324,6 +324,57 @@ impl Concurso {
     }
 }
 
+/// Onde caem os pontos de uma prova, por nó do modelo de conhecimento (D-056): cada assunto
+/// leva o seu peso esperado na nota (questões esperadas × peso da disciplina), repartido entre os
+/// nós que o representam. Soma 1. Chave = (disciplina-mãe, nó), a mesma do modelo.
+pub fn pontos_por_no(cc: &Concurso) -> HashMap<(String, String), f64> {
+    let mut out: HashMap<(String, String), f64> = HashMap::new();
+    for v in cc.vagas() {
+        let ks = cc.chaves(&v.a);
+        let tot: f64 = ks.iter().map(|k| k.peso.max(0.0)).sum::<f64>();
+        for k in &ks {
+            let f = if tot > 0.0 { k.peso.max(0.0) / tot } else { 1.0 / ks.len() as f64 };
+            *out.entry((k.disc.clone(), k.no.clone())).or_default() += v.w * f;
+        }
+    }
+    let soma: f64 = out.values().sum();
+    if soma > 0.0 {
+        for x in out.values_mut() {
+            *x /= soma;
+        }
+    }
+    out
+}
+
+/// Quanto de duas provas cai nos MESMOS nós (D-056): Σ min(pontos de A no nó, pontos de B no nó).
+/// 1 = a mesma prova; 0 = nada em comum pelo nó (o que se aprende numa ainda ajuda a outra pela
+/// disciplina e pelo nível geral, então isto é um piso do que se transfere). Simétrica.
+pub fn sobreposicao(a: &Concurso, b: &Concurso) -> f64 {
+    let pa = pontos_por_no(a);
+    let pb = pontos_por_no(b);
+    pa.iter().map(|(k, x)| x.min(*pb.get(k).unwrap_or(&0.0))).sum::<f64>().clamp(0.0, 1.0)
+}
+
+/// Por disciplina de `b`: que fração dos pontos dela cai em nós que a prova `a` também cobra.
+/// Mesma ordem de `b.disc`.
+pub fn cobertura_por_disciplina(a: &Concurso, b: &Concurso) -> Vec<f64> {
+    let nos_a: std::collections::HashSet<String> = pontos_por_no(a).into_keys().map(|(_, no)| no).collect();
+    let mut tot = vec![0.0; b.disc.len()];
+    let mut dentro = vec![0.0; b.disc.len()];
+    for v in b.vagas() {
+        let ks = b.chaves(&v.a);
+        let soma: f64 = ks.iter().map(|k| k.peso.max(0.0)).sum::<f64>();
+        for k in &ks {
+            let f = if soma > 0.0 { k.peso.max(0.0) / soma } else { 1.0 / ks.len() as f64 };
+            tot[v.d] += v.w * f;
+            if nos_a.contains(&k.no) {
+                dentro[v.d] += v.w * f;
+            }
+        }
+    }
+    tot.iter().zip(&dentro).map(|(t, d)| if *t > 0.0 { d / t } else { 0.0 }).collect()
+}
+
 /// Cada disciplina tem N questões fixas; o assunto de cada uma é incerto: mistura o
 /// plano do edital (`questoes`) com o que a banca cobrou (`historico`), com peso
 /// `peso_historico`, mais uma suavização pequena (assunto que nunca caiu pode cair).
@@ -359,4 +410,42 @@ fn composicao(spec: &Spec, disc: &[DiscInfo]) -> Vec<CompDisc> {
         });
     }
     out
+}
+
+#[cfg(test)]
+mod testes_sobreposicao {
+    use super::*;
+
+    fn cc(id: &str, assuntos: &[(&str, f64, &str)]) -> Concurso {
+        let ass: Vec<String> = assuntos.iter().map(|(a, q, _)| format!(r#"{{"id":"{a}","questoes":{q}}}"#)).collect();
+        let total: f64 = assuntos.iter().map(|(_, q, _)| q).sum();
+        let s: Spec = serde_json::from_str(&format!(
+            r#"{{"id":"{id}","peso_historico":0,"disciplinas":[{{"id":"d","questoes":{total},"assuntos":[{}]}}],"classificacao":{{"corte":0.6,"primeiro":0.9}}}}"#,
+            ass.join(",")
+        ))
+        .unwrap();
+        let mut c = Concurso::novo(s);
+        for (a, _, no) in assuntos {
+            if !no.is_empty() {
+                c.mapa.insert(a.to_string(), vec![Chave { disc: "lp".into(), no: no.to_string(), peso: 1.0 }]);
+            }
+        }
+        c
+    }
+
+    #[test]
+    fn sobreposicao_conta_os_mesmos_nos() {
+        let a = cc("a", &[("x", 10.0, "lp.crase"), ("y", 10.0, "lp.regencia")]);
+        let b = cc("b", &[("x", 10.0, "lp.crase"), ("z", 10.0, "")]);
+        // metade de cada prova cai no mesmo nó (a suavização da composição mexe pouco)
+        let s = sobreposicao(&a, &b);
+        assert!((s - 0.5).abs() < 0.03, "{s}");
+        assert!((sobreposicao(&b, &a) - s).abs() < 1e-12, "simétrica");
+        assert!((sobreposicao(&a, &a) - 1.0).abs() < 1e-9);
+        // nó local (sem taxonomia) nunca coincide com outro concurso
+        let c = cc("c", &[("w", 10.0, "")]);
+        assert!(sobreposicao(&b, &c) < 1e-12);
+        let cob = cobertura_por_disciplina(&a, &b);
+        assert!((cob[0] - 0.5).abs() < 0.03, "{cob:?}");
+    }
 }

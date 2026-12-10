@@ -135,6 +135,30 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
         "descartar_sessao" => e.b()?.descartar_sessao(i(a, "sessao")?),
         "restaurar_sessao" => e.b()?.restaurar_sessao(i(a, "sessao")?),
         "descartar_historico" => e.b()?.descartar_historico(i(a, "usuario")?),
+        // D-055: o peso do que se vai descartar (ou do que já está descartado) e a volta em lote
+        "peso_das_partidas" => {
+            let b = e.b()?;
+            let ids: Vec<i64> = if let Some(sid) = a.get("sessao").and_then(|x| x.as_i64()) {
+                vec![sid]
+            } else if let Some(v) = a.get("sessoes").and_then(|x| x.as_array()) {
+                v.iter().filter_map(|x| x.as_i64()).collect()
+            } else {
+                match so(a, "quais").unwrap_or("ativas") {
+                    "descartadas" => b.descartadas_do_usuario(i(a, "usuario")?)?,
+                    _ => b.ativas_do_usuario(i(a, "usuario")?)?,
+                }
+            };
+            b.peso_das_partidas(&ids)
+        }
+        "restaurar_sessoes" => {
+            let ids: Vec<i64> = a.get("sessoes").and_then(|x| x.as_array()).map(|v| v.iter().filter_map(|x| x.as_i64()).collect()).unwrap_or_default();
+            if ids.is_empty() {
+                bail!("falta 'sessoes'");
+            }
+            e.b()?.restaurar_sessoes(&ids)
+        }
+        // D-056: os concursos do banco vistos com a mesma medida do atleta
+        "comparar_concursos" => e.b()?.comparar_concursos(i(a, "usuario")?),
         // D-034: "não li" (devolver), excluir de verdade, apagar usuário
         "devolver" => {
             let desfazer = a.get("desfazer").and_then(|x| x.as_bool()).unwrap_or(false);

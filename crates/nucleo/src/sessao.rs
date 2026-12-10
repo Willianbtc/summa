@@ -850,6 +850,75 @@ impl Banco {
         Ok(json!({"ok": true, "descartadas": n}))
     }
 
+    /// Restaura várias partidas de uma vez (D-055), com uma recontagem só no fim.
+    pub fn restaurar_sessoes(&mut self, ids: &[i64]) -> Result<Value> {
+        let mut usuarios: Vec<i64> = Vec::new();
+        let mut n = 0usize;
+        for &sid in ids {
+            let u: Option<i64> =
+                self.c.query_row("SELECT usuario FROM sessoes WHERE id = ?1 AND descartada IS NOT NULL", [sid], |r| r.get(0)).optional()?;
+            let Some(u) = u else { continue };
+            n += self.c.execute("UPDATE sessoes SET descartada = NULL WHERE id = ?1", [sid])?;
+            if !usuarios.contains(&u) {
+                usuarios.push(u);
+            }
+        }
+        for u in usuarios {
+            self.recalcular_primeiras(u, None)?;
+            self.novo_ponto_rating(u)?;
+        }
+        Ok(json!({"ok": true, "restauradas": n}))
+    }
+
+    /// Partidas do usuário que estão valendo (não descartadas).
+    pub fn ativas_do_usuario(&self, usuario: i64) -> Result<Vec<i64>> {
+        let mut st = self.c.prepare("SELECT id FROM sessoes WHERE usuario = ?1 AND descartada IS NULL")?;
+        let v = st.query_map([usuario], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
+    /// O peso de um conjunto de partidas (D-055): quantas respostas, acertos e minutos de
+    /// questão há nelas, e quais foram feitas A SÉRIO (`partida_seria`). Serve para o atleta ver
+    /// o que está prestes a tirar das contas antes de descartar, e para achar trabalho sério que
+    /// ficou descartado.
+    pub fn peso_das_partidas(&self, ids: &[i64]) -> Result<Value> {
+        let mut st_r = self.c.prepare("SELECT ms, y FROM respostas WHERE sessao = ?1 AND resposta IS NOT NULL")?;
+        let mut st_s = self.c.prepare("SELECT inicio FROM sessoes WHERE id = ?1")?;
+        let mut por = Vec::new();
+        let (mut tot, mut ser) = (Peso::default(), Peso::default());
+        let mut ids_serias = Vec::new();
+        let mut inicios = Vec::new();
+        for &sid in ids {
+            let Some(inicio) = st_s.query_row([sid], |r| r.get::<_, i64>(0)).optional()? else { continue };
+            let linhas = st_r
+                .query_map([sid], |r| Ok((r.get::<_, Option<i64>>(0)?.unwrap_or(0), r.get::<_, Option<f64>>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let ms: Vec<i64> = linhas.iter().map(|(m, _)| *m).collect();
+            let p = Peso {
+                partidas: 1,
+                respondidas: linhas.len(),
+                acertos: linhas.iter().filter(|(_, y)| y.map_or(false, |y| y >= 0.5)).count(),
+                ms: ms.iter().sum(),
+            };
+            let seria = partida_seria(&ms);
+            tot.somar(&p);
+            if seria {
+                ser.somar(&p);
+                ids_serias.push(sid);
+                inicios.push(inicio);
+            }
+            por.push(json!({"id": sid, "inicio": inicio, "respondidas": p.respondidas, "acertos": p.acertos,
+                "minutos": p.ms as f64 / 60_000.0, "mediana_s": mediana(&ms) as f64 / 1000.0, "seria": seria}));
+        }
+        let mut serias = ser.json();
+        serias["ids"] = json!(ids_serias);
+        serias["inicios"] = json!(inicios);
+        let mut out = tot.json();
+        out["serias"] = serias;
+        out["por_partida"] = json!(por);
+        Ok(out)
+    }
+
     /// Refaz as marcas "1ª resposta" e "conta no rating" depois de descartar/restaurar/devolver
     /// (todas as questões da partida, ou todas as do usuário).
     fn recalcular_primeiras(&mut self, usuario: i64, sessao: Option<i64>) -> Result<()> {
@@ -1096,6 +1165,56 @@ impl Banco {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
+    }
+}
+
+/// Respostas mínimas para uma partida contar como feita a sério (D-055).
+pub const SERIA_MIN_RESPOSTAS: usize = 3;
+/// Tempo do meio (mediana) mínimo por questão, em ms, para uma partida contar como a sério.
+/// Ler um enunciado de concurso leva mais que isso; abaixo, parece clique sem ler ou teste.
+pub const SERIA_MIN_MEDIANA_MS: i64 = 15_000;
+
+/// Partida feita A SÉRIO (D-055): 3 ou mais respostas e mediana de 15 s ou mais por questão.
+/// Descartar foi feito para o contrário (partida aberta sem querer, teste, alguém usando a
+/// conta: D-027); uma partida a sério que sai das contas apaga a prova do trabalho feito, e
+/// por isso a tela mostra os números antes e oferece a volta depois.
+pub fn partida_seria(ms_das_respostas: &[i64]) -> bool {
+    ms_das_respostas.len() >= SERIA_MIN_RESPOSTAS && mediana(ms_das_respostas) >= SERIA_MIN_MEDIANA_MS
+}
+
+fn mediana(v: &[i64]) -> i64 {
+    if v.is_empty() {
+        return 0;
+    }
+    let mut s = v.to_vec();
+    s.sort_unstable();
+    let n = s.len();
+    if n % 2 == 1 {
+        s[n / 2]
+    } else {
+        (s[n / 2 - 1] + s[n / 2]) / 2
+    }
+}
+
+#[derive(Default)]
+struct Peso {
+    partidas: usize,
+    respondidas: usize,
+    acertos: usize,
+    ms: i64,
+}
+
+impl Peso {
+    fn somar(&mut self, o: &Peso) {
+        self.partidas += o.partidas;
+        self.respondidas += o.respondidas;
+        self.acertos += o.acertos;
+        self.ms += o.ms;
+    }
+    fn json(&self) -> Value {
+        json!({"partidas": self.partidas, "respondidas": self.respondidas, "acertos": self.acertos,
+               "acerto": if self.respondidas > 0 { Some(self.acertos as f64 / self.respondidas as f64) } else { None },
+               "minutos": self.ms as f64 / 60_000.0})
     }
 }
 
