@@ -56,6 +56,11 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (10/12) **Qual concurso?**: todos os concursos com a mesma medida (acerto, chance, nota provável, inéditas) e o peso em comum com o ativo, por assunto (D-056).
 - [x] (10/12) Prova que já passou vira aviso no plano com "Escolher o próximo concurso" (D-056).
 
+## 1.3 — Para quem começa do zero (10/12/2026) ✅
+- [x] (10/12) **Escolher o concurso** ao criar o perfil: prova com data primeiro, a que já passou por último, e para quais outros o mesmo estudo serve (D-058).
+- [x] (10/12) **Painel sem número não medido** no começo: "ainda não medido", mapa cinza, tempo da prova no lugar do ritmo, primeiros passos (D-058).
+- [x] (10/12) **Reserva de outras bancas**: o Fluxo usa questões de outra banca no mesmo assunto do edital quando as da banca acabam ali; ranqueada e simulado não mudam (D-057).
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).

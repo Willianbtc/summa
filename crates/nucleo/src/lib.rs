@@ -972,6 +972,40 @@ mod testes {
     }
 
     #[test]
+    fn reserva_de_outra_banca_no_mesmo_assunto() {
+        // D-057: outra banca ou outro formato no mesmo nó do edital fica de reserva: não entra
+        // na ranqueada, mas o Fluxo a usa quando as do concurso e da banca acabam no assunto
+        let mut b = banco_mesma_banca();
+        let pool = b.pool("ta").unwrap();
+        let mut reserva: Vec<&str> = pool.reserva.keys().map(|k| k.as_str()).collect();
+        reserva.sort();
+        assert_eq!(reserva, vec!["tb-ce", "tb-fcc", "tc-c1"], "outra banca, outro formato; o nó fora do edital não");
+        assert_eq!(pool.reserva("tc-c1", true), Some("lp-crase"));
+        assert_eq!(pool.reserva("tc-c1", false), None, "pool desligado: só o concurso");
+        let u = b.criar_usuario("A", None).unwrap();
+        b.definir_concurso_ativo(u, "ta").unwrap();
+        let p = b.painel(u, "ta").unwrap();
+        assert_eq!(p["numeros"]["disponiveis_ineditas"], 10, "a reserva não entra no total");
+        assert_eq!(p["numeros"]["disponiveis_reserva"], 3);
+        // a ranqueada não chega à reserva
+        let do_pool: HashSet<String> = pool.mapa.keys().cloned().collect();
+        assert_eq!(b.proxima_avulsa(u, "ta", &do_pool).unwrap(), None);
+        // o Fluxo, sim, com o porquê
+        let cc = b.concurso("ta").unwrap();
+        let na_sessao: Vec<String> = do_pool.iter().cloned().collect();
+        let e = b.escolher_fluxo(u, &cc, &std::collections::HashMap::new(), &na_sessao, &HashSet::new()).unwrap();
+        assert!(["tb-ce", "tb-fcc", "tc-c1"].contains(&e.id.as_str()), "{}", e.id);
+        assert!(e.porque.contains("outra banca"), "{}", e.porque);
+        // na tela, ela aparece no assunto deste edital, marcada como de outra banca
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "fluxo".into(), concurso: Some("ta".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        b.c.execute("UPDATE sessao_itens SET questao = 'tc-c1' WHERE sessao = ?1", [sid]).unwrap();
+        let tela = b.sessao(sid).unwrap();
+        assert_eq!(tela["itens"][0]["assunto"], "lp-crase");
+        assert_eq!(tela["itens"][0]["de_outra_banca"], true);
+    }
+
+    #[test]
     fn comparar_concursos_com_a_mesma_medida() {
         // D-056: todos os concursos com a medida do atleta; o que cai nos mesmos nós aparece
         let b = banco_mesma_banca();
@@ -987,6 +1021,11 @@ mod testes {
         assert!(por["ta"]["previsao"].is_null(), "sem medida não há chance (D-030)");
         let s_tb = por["tb"]["sobreposicao"].as_f64().unwrap();
         assert!((s_tb - 0.5).abs() < 0.05, "crase em comum, metade da prova: {s_tb}");
+        // D-058: cada um diz para quais outros o mesmo estudo serve, o mais parecido primeiro
+        let par = por["ta"]["parecidos"].as_array().unwrap();
+        assert_eq!(par.len(), 2);
+        assert!(par[0]["sobreposicao"].as_f64() >= par[1]["sobreposicao"].as_f64());
+        assert!(par.iter().any(|x| x["id"] == "tb" && (x["sobreposicao"].as_f64().unwrap() - s_tb).abs() < 1e-9), "simétrica");
         // a sobreposição é de conteúdo, não de banca: a crase do Cebraspe é o mesmo nó
         assert!((por["tc"]["sobreposicao"].as_f64().unwrap() - 0.5).abs() < 0.05);
         assert_eq!(por["ta"]["ineditas"], b.painel(u, "ta").unwrap()["numeros"]["disponiveis_ineditas"]);

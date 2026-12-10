@@ -348,7 +348,7 @@ impl Banco {
         let pool = self.pool(concurso)?;
         let com_banca = self.usa_pool_banca(usuario);
         let vistas = self.vistas_do_usuario(usuario)?;
-        let (disponiveis, disponiveis_banca) = self.ineditas_para(usuario, concurso, &itens, &vistas)?;
+        let (disponiveis, disponiveis_banca, disponiveis_reserva) = self.ineditas_para(usuario, concurso, &itens, &vistas)?;
         let historico = self.historico_rating(usuario, concurso)?;
         let ritmo = ritmo(&cc, &resps, &pool, t);
         // Quanto o modelo já MEDIU: só a 1ª resposta a cada questão é medida limpa.
@@ -401,7 +401,7 @@ impl Banco {
             "disciplinas": disciplinas,
             "revisao": {"hoje": fila.len(), "importantes": importantes, "total": agenda.len()},
             "numeros": {"respondidas": resps.len(), "medidas": medidas, "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
-                        "disponiveis_ineditas": disponiveis, "disponiveis_mesma_banca": disponiveis_banca, "pool_banca": com_banca,
+                        "disponiveis_ineditas": disponiveis, "disponiveis_mesma_banca": disponiveis_banca, "disponiveis_reserva": disponiveis_reserva, "pool_banca": com_banca,
                         "auditoria": auditoria(&mk), "auditoria_dificuldade": auditoria_dificuldade(&resps, &itens)},
             "metacognicao": mc,
             "ritmo": ritmo,
@@ -421,20 +421,23 @@ impl Banco {
     }
 
     /// Inéditas que servem a um concurso: as dele e, com o pool ligado, as da mesma banca nos
-    /// assuntos do edital (D-043). Devolve (total, das quais de outros concursos).
-    pub fn ineditas_para(&self, usuario: i64, concurso: &str, itens: &HashMap<String, ItemInfo>, vistas: &HashSet<String>) -> Result<(i64, i64)> {
+    /// assuntos do edital (D-043). Devolve (total, das quais de outros concursos, reserva): a
+    /// reserva são as inéditas de outra banca ou de outro formato nos assuntos do edital, que o
+    /// Fluxo usa quando as do assunto acabam (D-057); não entram no total.
+    pub fn ineditas_para(&self, usuario: i64, concurso: &str, itens: &HashMap<String, ItemInfo>, vistas: &HashSet<String>) -> Result<(i64, i64, i64)> {
         let pool = self.pool(concurso)?;
         let com_banca = self.usa_pool_banca(usuario);
         let (mut total, mut da_banca) = (0i64, 0i64);
+        let valida = |id: &str| itens.get(id).map_or(false, |it| !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !vistas.contains(id));
         for (id, (_, propria)) in &pool.mapa {
-            let Some(it) = itens.get(id) else { continue };
-            if it.anulada || !(it.tipo == "me" || it.tipo == "ce") || vistas.contains(id) || !(*propria || com_banca) {
+            if !valida(id) || !(*propria || com_banca) {
                 continue;
             }
             total += 1;
             da_banca += (!*propria) as i64;
         }
-        Ok((total, da_banca))
+        let reserva = if com_banca { pool.reserva.keys().filter(|id| valida(id)).count() as i64 } else { 0 };
+        Ok((total, da_banca, reserva))
     }
 
     /// Qual concurso? (D-056) Todos os concursos do banco vistos com a MESMA medida do atleta:
@@ -451,9 +454,10 @@ impl Banco {
         let medidas = resps.iter().filter(|r| r.primeira).count();
         let vistas = self.vistas_do_usuario(usuario)?;
         let ativo = u.concurso_ativo.as_deref().and_then(|id| self.concurso(id).ok());
+        let todos: Vec<_> = self.listar_concursos()?.into_iter().filter_map(|rc| self.concurso(&rc.id).ok().map(|cc| (rc, cc))).collect();
         let mut out = Vec::new();
-        for rc in self.listar_concursos()? {
-            let Ok(cc) = self.concurso(&rc.id) else { continue };
+        for (rc, cc) in &todos {
+            let cc = cc.clone();
             let hz = self.horizonte(usuario, &cc)?;
             let vagas = cc.vagas();
             let wt: f64 = vagas.iter().map(|v| v.w).sum::<f64>().max(1e-9);
@@ -467,7 +471,14 @@ impl Banco {
             } else {
                 Value::Null
             };
-            let (ineditas, da_banca) = self.ineditas_para(usuario, &rc.id, &itens, &vistas)?;
+            let (ineditas, da_banca, reserva) = self.ineditas_para(usuario, &rc.id, &itens, &vistas)?;
+            // para quem ainda não escolheu: o que estudar para este serve também para quais (D-058)
+            let mut parecidos: Vec<Value> = todos
+                .iter()
+                .filter(|(o, _)| o.id != rc.id)
+                .map(|(o, occ)| json!({"id": o.id, "curto": if o.curto.is_empty() { &o.nome } else { &o.curto }, "sobreposicao": sobreposicao(&cc, occ)}))
+                .collect();
+            parecidos.sort_by(|a, b| b["sobreposicao"].as_f64().partial_cmp(&a["sobreposicao"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
             let (sobre, comum) = match &ativo {
                 Some(a) if a.id() != cc.id() => {
                     let cob = cobertura_por_disciplina(a, &cc);
@@ -484,8 +495,8 @@ impl Banco {
                 "redacao": cc.spec.redacao.as_ref().map_or(false, |r| r.pontos > 0.0),
                 "errada_desconta": cc.spec.pontuacao.errada < 0.0,
                 "dominio": dominio, "previsao": previsao,
-                "ineditas": ineditas, "ineditas_da_banca": da_banca, "questoes_banco": rc.questoes,
-                "sobreposicao": sobre, "em_comum": comum,
+                "ineditas": ineditas, "ineditas_da_banca": da_banca, "ineditas_reserva": reserva, "questoes_banco": rc.questoes,
+                "sobreposicao": sobre, "em_comum": comum, "parecidos": parecidos,
             }));
         }
         Ok(json!({"medidas": medidas, "ativo": u.concurso_ativo, "concursos": out}))
@@ -572,6 +583,9 @@ impl Banco {
         leitura.push("ritmo = mediana do tempo por questão (até confirmar) em cada disciplina, contra o orçamento da prova (duração menos a reserva para a folha de respostas, dividida pelas questões). 'lento' = risco de deixar questões sem resposta no fim: treine essa disciplina com relógio.".to_string());
         if p["numeros"]["pool_banca"].as_bool() == Some(true) && p["numeros"]["disponiveis_mesma_banca"].as_i64().unwrap_or(0) > 0 {
             leitura.push("disponiveis_ineditas inclui questões de outros concursos da MESMA banca nos assuntos deste edital (disponiveis_mesma_banca): a ranqueada, o sob medida e os pontos fracos já as usam, e elas contam no rating como as do concurso.".to_string());
+        }
+        if p["numeros"]["disponiveis_reserva"].as_i64().unwrap_or(0) > 0 {
+            leitura.push("disponiveis_reserva: inéditas de OUTRA banca (ou de outro formato) nos mesmos assuntos do edital. Não entram na ranqueada nem no simulado; o Fluxo as usa num assunto quando as da banca acabam ali, antes de descer para um assunto que rende menos (D-057).".to_string());
         }
         leitura.push("tutor (D-049) = o que estudar AGORA: indices[] em ordem de pontos_hora (pontos na prova ganhos por hora de estudo naquele assunto) e aprov_hora (p.p. de chance de aprovação por hora; estimativa, a velocidade de aprender é suposição igual para todos). Já conta o quanto o atleta ainda aprende no assunto (prática acumulada), o espaçamento (praticou há pouco rende menos), o tempo dele por questão na disciplina e quanto vale um ponto ali. `porque` explica cada um. O modo Fluxo do app serve uma questão de cada vez nessa ordem, com as revisões intercaladas: é a recomendação padrão de treino.".to_string());
         leitura.push("Revisão (D-044): quando uma questão vence, o Summa serve uma questão IRMÃ inédita do mesmo nó (mesma armadilha, mesma banca quando há); a original só volta se foi erro com certeza ou se não houver irmã. A resposta à irmã conta como revisão do conceito.".to_string());

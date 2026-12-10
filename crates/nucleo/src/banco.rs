@@ -85,6 +85,11 @@ pub fn normalizar_banca(nome: &str) -> String {
 #[derive(Debug, Default)]
 pub struct Pool {
     pub mapa: HashMap<String, (String, bool)>,
+    /// Reserva (D-057): questões de OUTRA banca, ou da mesma banca em outro formato, que caem
+    /// num nó do edital. Não entram na ranqueada, no sob medida nem no simulado (o estilo da
+    /// banca e o rating ficam como estão); servem ao treino de um assunto e ao Fluxo quando as
+    /// inéditas do concurso e da banca acabam naquele assunto. Questão → assunto do edital.
+    pub reserva: HashMap<String, String>,
 }
 
 impl Pool {
@@ -99,6 +104,10 @@ impl Pool {
     }
     pub fn de_fora(&self, com_banca: bool) -> usize {
         if com_banca { self.mapa.values().filter(|x| !x.1).count() } else { 0 }
+    }
+    /// Assunto do edital de uma questão da reserva (D-057); `com_banca` desligado = só o concurso.
+    pub fn reserva(&self, id: &str, com_banca: bool) -> Option<&str> {
+        if com_banca { self.reserva.get(id).map(|a| a.as_str()) } else { None }
     }
 }
 
@@ -204,7 +213,8 @@ impl Banco {
     /// As questões que servem ao concurso (D-043). Para cada nó da taxonomia, o assunto do
     /// edital em que ele mais aparece nas questões do próprio concurso (ou o que a spec declara
     /// em `taxon`); questão de outro concurso entra se for da mesma banca, do mesmo formato da
-    /// disciplina e de um desses nós.
+    /// disciplina e de um desses nós. As demais que caem num desses nós (outra banca ou outro
+    /// formato) ficam na reserva (D-057).
     pub fn pool(&self, concurso: &str) -> Result<Arc<Pool>> {
         if let Some(p) = self.cache_pool.borrow().get(concurso) {
             return Ok(p.clone());
@@ -235,6 +245,7 @@ impl Banco {
             }
         }
         let mut mapa = HashMap::new();
+        let mut reserva = HashMap::new();
         for it in itens.values() {
             if it.concurso.as_deref() == Some(concurso) {
                 if let Some(a) = it.assunto.as_ref().filter(|a| cc.ass.contains_key(*a)) {
@@ -242,17 +253,20 @@ impl Banco {
                 }
                 continue;
             }
-            if banca.is_empty() || it.anulada || it.banca.as_deref() != Some(banca.as_str()) {
+            if it.anulada || !(it.tipo == "me" || it.tipo == "ce") {
                 continue;
             }
             let Some((a, _)) = it.taxon.as_ref().and_then(|t| do_no.get(t)) else { continue };
             let Some(ai) = cc.ass.get(a) else { continue };
-            if cc.disc[ai.disc].tipo != it.tipo {
-                continue;
+            let mesma = !banca.is_empty() && it.banca.as_deref() == Some(banca.as_str()) && cc.disc[ai.disc].tipo == it.tipo;
+            if mesma {
+                mapa.insert(it.id.clone(), (a.clone(), false));
+            } else {
+                // D-057: o mesmo assunto, com outra banca ou outro formato: fica de reserva
+                reserva.insert(it.id.clone(), a.clone());
             }
-            mapa.insert(it.id.clone(), (a.clone(), false));
         }
-        let p = Arc::new(Pool { mapa });
+        let p = Arc::new(Pool { mapa, reserva });
         self.cache_pool.borrow_mut().insert(concurso.to_string(), p.clone());
         Ok(p)
     }

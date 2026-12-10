@@ -8,6 +8,10 @@ import { numerosDoPeso, diasDe, restaurarSerias } from "./historico.js";
 
 const FASES = { base: "Base", construcao: "Construção", "reta-final": "Reta final", "semana-da-prova": "Semana da prova", vespera: "Véspera" };
 
+// Incerteza (logit) acima da qual o assunto ainda não foi medido: o número seria só o ponto
+// de partida do modelo (o candidato médio), e número não medido não se mostra (Visão, princípio 1).
+const POUCO_MEDIDO = 0.9;
+
 export async function render(el) {
   if (!S.concurso) {
     el.append(h("div.card", h("div.vazio", "Nenhum concurso no banco ainda. Vá em ", h("a", { href: "#", on: { click: () => ir("ia") } }, "IA e pasta"), " para importar questões e specs.")));
@@ -25,8 +29,10 @@ export async function render(el) {
       h("div",
         h("div.r.num", num(r.r)),
         h("div.faixa", { style: { color: CORES_FAIXA[r.faixa.nivel] } }, r.faixa.rotulo, r.faixa.divisao ? h("span.mudo.num", { style: { fontSize: "13px", marginLeft: "8px" } }, r.faixa.pdl + " PDL") : null),
-        h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px" } }, `estimativa central ${num(r.central)} · ±${num(r.mais_menos)}`),
-        h("div.mudo", { style: { fontSize: "12.5px" } }, `${num(r.respostas)} respostas ranqueadas`),
+        r.respostas
+          ? [h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px" } }, `estimativa central ${num(r.central)} · ±${num(r.mais_menos)}`),
+            h("div.mudo", { style: { fontSize: "12.5px" } }, `${num(r.respostas)} respostas ranqueadas`)]
+          : h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px", maxWidth: "34ch" } }, "Todo mundo começa aqui. O rating anda com a questão ranqueada e os simulados; o Fluxo e a revisão não mexem nele."),
         r.travado ? h("div.chip.info", { style: { marginTop: "6px" } }, "Mestre+ exige simulado nos últimos 21 dias") : null)),
   );
 
@@ -97,7 +103,7 @@ export async function render(el) {
     h("span.pos.num", String(i + 1)),
     h("div", { style: { minWidth: 0 } },
       h("div.nome", x.nome),
-      h("div.sub", `${x.disc_nome || x.disc} · você acerta ${pct(x.dominio)} · ${num(x.esperadas, 1)} q. na prova`),
+      h("div.sub", `${x.disc_nome || x.disc} · ${x.sd > POUCO_MEDIDO ? "ainda não medido" : "você acerta " + pct(x.dominio)} · ${num(x.esperadas, 1)} q. na prova`),
       h("div.barra", h("i", { style: { width: ((x.nota / maxNota) * 100).toFixed(1) + "%" } }))),
     h("span.rende.num", { title: dicaRende }, rende(x)),
     compacta ? null : x.a === p.id_redacao
@@ -145,7 +151,11 @@ export async function render(el) {
           chipsMeta, hojeBox,
           h("div.linha", { style: { gap: "10px", marginTop: "4px", flexWrap: "wrap" } },
             diag ? h("button.btn.prim.grande", { on: { click: () => ir("jogar", { aba: "simulados" }) } }, icone("prova"), "Simulado diagnóstico") : null,
-            h("button.btn.grande" + (diag ? "" : ".prim"), { on: { click: comecarFluxo } }, icone("jogar"), diag ? "Começar pelo Fluxo" : "Começar o Fluxo", diag ? null : h("span.tecla", "F")))]),
+            h("button.btn.grande" + (diag ? "" : ".prim"), { on: { click: comecarFluxo } }, icone("jogar"), diag ? "Começar pelo Fluxo" : "Começar o Fluxo", diag ? null : h("span.tecla", "F"))),
+          semMedida ? h("ul.primeiros-passos",
+            h("li", "Cada questão inédita que você responde mede você por assunto. O que você aprende vale em todo concurso que cobra o mesmo assunto."),
+            h("li", `A chance de aprovação e a nota aparecem com 10 respostas inéditas e ficam firmes com 30 (você tem ${num(medidas)}).`),
+            h("li", "Marque a certeza em cada questão: erro com certeza volta primeiro na revisão, e o Summa aprende quando você chuta.")) : null]),
     h("div.proximo-dir",
       h("div.linha.entre", { style: { marginBottom: "6px" } }, h("div.rotulo", "Agora rende mais"), h("span.mudo", { style: { fontSize: "12px" }, title: dicaRende }, "por hora de estudo, estimativa")),
       tu.indices.length ? tu.indices.slice(0, 4).map((x, i) => linhaTutor(x, i, true)) : h("div.mudo", "Sem assuntos no edital deste concurso."),
@@ -193,12 +203,17 @@ export async function render(el) {
   const cardMapa = h("div.card.span2",
     h("h3", "Mapa do edital", h("span.dir.mudo", "cada quadrado é um assunto; cor = chance de acertar questão média")),
     h("div.grade.g2", { style: { gap: "4px 28px" } }, p.disciplinas.map((d) => h("div.mapa-disc",
-      h("div.cab", h("b", d.nome), h("span.mudo.num", { style: { fontSize: "12px" } }, `${num(d.questoes_prova)} q. · ${pct(d.dominio)} · `, h("span", { style: { color: CORES_FAIXA[d.faixa.nivel] } }, d.faixa.rotulo))),
-      h("div.mapa-celulas", d.assuntos.map((a) => h("i", {
-        title: `${a.nome}\nDomínio: ${pct(a.dominio)} (±${num(a.sd, 2)} logit)\nQuestões esperadas na prova: ${num(a.esperadas, 1)}${a.edital ? "\nEdital: " + a.edital : ""}`,
-        style: { background: corDominio(a.dominio), opacity: a.sd > 0.9 ? 0.45 : 1, width: Math.max(14, Math.min(34, 10 + a.esperadas * 8)) + "px" },
-      })))))),
-    h("div.mudo", { style: { fontSize: "12px", marginTop: "6px" } }, "Quadrado apagado = ainda pouco medido. Largura = peso na prova."));
+      h("div.cab", h("b", d.nome), h("span.mudo.num", { style: { fontSize: "12px" } }, `${num(d.questoes_prova)} q. · `,
+        semMedida ? "não medido" : [`${pct(d.dominio)} · `, h("span", { style: { color: CORES_FAIXA[d.faixa.nivel] } }, d.faixa.rotulo)])),
+      h("div.mapa-celulas", d.assuntos.map((a) => {
+        // sem medida no assunto, a cor seria só o ponto de partida do modelo: quadrado neutro
+        const medido = a.sd <= POUCO_MEDIDO && !semMedida;
+        return h("i", {
+          title: `${a.nome}\n${medido ? `Domínio: ${pct(a.dominio)} (±${num(a.sd, 2)} logit)` : "Ainda não medido: responda questões deste assunto"}\nQuestões esperadas na prova: ${num(a.esperadas, 1)}${a.edital ? "\nEdital: " + a.edital : ""}`,
+          style: { background: medido ? corDominio(a.dominio) : "var(--borda)", width: Math.max(14, Math.min(34, 10 + a.esperadas * 8)) + "px" },
+        });
+      }))))),
+    h("div.mudo", { style: { fontSize: "12px", marginTop: "6px" } }, "Quadrado cinza = ainda não medido. Largura = peso na prova."));
 
   // ---------- revisão, metacognição, histórico ----------
   const rv = p.revisao;
@@ -224,7 +239,7 @@ export async function render(el) {
   const hist = (p.historico_rating || []).map((x) => ({ x: x.t, y: x.r }));
   const cardHist = h("div.card.span2",
     h("h3", "Evolução do rating"),
-    linha(hist, { faixas: [{ y: 1000, rotulo: "Ouro" }, { y: 1400, rotulo: "Esmeralda" }, { y: 1800, rotulo: "Mestre" }, { y: 2200, rotulo: "Desafiante" }] }));
+    hist.length < 2 ? h("div.mudo", { style: { fontSize: "13px", padding: "18px 0" } }, "O gráfico aparece depois das primeiras partidas ranqueadas (questão ranqueada ou simulado).") : linha(hist, { faixas: [{ y: 1000, rotulo: "Ouro" }, { y: 1400, rotulo: "Esmeralda" }, { y: 1800, rotulo: "Mestre" }, { y: 2200, rotulo: "Desafiante" }] }));
 
   const aud = p.numeros.auditoria;
   const cardNumeros = h("div.card",
@@ -233,7 +248,8 @@ export async function render(el) {
       h("div", h("div.kpi.p.num", num(p.numeros.respondidas)), h("div.rotulo", "respondidas")),
       h("div", h("div.kpi.p.num", pct(p.numeros.acerto)), h("div.rotulo", "acerto geral")),
       h("div", h("div.kpi.p.num", num(p.numeros.disponiveis_ineditas)), h("div.rotulo", { title: p.numeros.disponiveis_mesma_banca ? `Inclui ${num(p.numeros.disponiveis_mesma_banca)} de outros concursos da mesma banca, nos assuntos do seu edital` : "Questões que você nunca viu" }, "inéditas p/ você"),
-        p.numeros.disponiveis_mesma_banca ? h("div.mudo.num", { style: { fontSize: "11.5px" } }, `${num(p.numeros.disponiveis_mesma_banca)} da mesma banca`) : null),
+        p.numeros.disponiveis_mesma_banca ? h("div.mudo.num", { style: { fontSize: "11.5px" } }, `${num(p.numeros.disponiveis_mesma_banca)} da mesma banca`) : null,
+        p.numeros.disponiveis_reserva ? h("div.mudo.num", { style: { fontSize: "11.5px" }, title: "Inéditas de outras bancas (ou de outro formato) nos mesmos assuntos do seu edital. O Fluxo as usa num assunto quando as da sua banca acabam ali. Não entram na ranqueada nem no simulado." }, `+${num(p.numeros.disponiveis_reserva)} de outras bancas`) : null),
       h("div", h("div.kpi.p.num", aud ? num(aud.brier, 3) : "—"), h("div.rotulo", { title: "Erro de Brier das previsões do próprio modelo (menor é melhor; 0,25 = chute)" }, "auditoria do modelo"))),
     linhaDificuldade(p.numeros.auditoria_dificuldade));
 
@@ -241,14 +257,14 @@ export async function render(el) {
   const rt = p.ritmo;
   const SIT = { lento: ["lento", "errado", "risco de faltar tempo"], "no-limite": ["no limite", "ouro", "sem folga"], folga: ["com folga", "certo", "sobra tempo"], pouco: ["poucas", "", "menos de 5 respostas com tempo"] };
   const cardRitmo = rt?.orcamento_s ? h("div.card",
-    h("h3", "Seu ritmo", h("span.dir.mudo", { title: `A prova tem ${num(rt.duracao_min)} minutos; tirando ${num(rt.reserva_min)} de reserva para o cartão-resposta, sobra este tempo para cada questão` }, `${duracao(rt.orcamento_s * 1000)} / questão`)),
+    h("h3", rt.prova_no_seu_ritmo_min != null ? "Seu ritmo" : "Tempo da prova", h("span.dir.mudo", { title: `A prova tem ${num(rt.duracao_min)} minutos; tirando ${num(rt.reserva_min)} de reserva para o cartão-resposta, sobra este tempo para cada questão` }, `${duracao(rt.orcamento_s * 1000)} / questão`)),
     rt.prova_no_seu_ritmo_min != null
       ? h("div", { style: { marginBottom: "8px" } },
         h("div.linha", { style: { alignItems: "baseline", gap: "8px" } },
           h("div.kpi.p.num", { style: { whiteSpace: "nowrap", color: rt.prova_no_seu_ritmo_min > rt.duracao_min - rt.reserva_min ? "var(--errado)" : "var(--certo)" } }, `${num(rt.prova_no_seu_ritmo_min)} min`),
           h("span.mudo", `para a prova inteira (ela tem ${num(rt.duracao_min)})`)),
         h("div.mudo", { style: { fontSize: "12px" } }, "No seu passo dos últimos 60 dias: o tempo do meio (mediana) de cada disciplina × as questões dela na prova."))
-      : h("div.mudo", { style: { fontSize: "12.5px", marginBottom: "8px" } }, "Ainda há poucas respostas com tempo medido. Um simulado cronometrado mostra o seu passo de verdade."),
+      : h("div.mudo", { style: { fontSize: "12.5px", marginBottom: "8px" } }, `A prova dá ${duracao(rt.orcamento_s * 1000)} por questão (${num(rt.duracao_min)} minutos, tirando ${num(rt.reserva_min)} para o cartão-resposta). O seu passo aparece aqui depois das primeiras respostas com tempo; um simulado cronometrado mostra o de verdade.`),
     (rt.disciplinas || []).map((d) => {
       const [rot, cls, dica] = SIT[d.situacao] || SIT.pouco;
       return h("div.linha.entre", { style: { padding: "5px 0", borderBottom: "1px solid var(--borda)" } },

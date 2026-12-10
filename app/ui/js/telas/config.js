@@ -62,12 +62,12 @@ export async function render(el) {
               const r = await api("definir_pool_banca", { usuario: S.usuario.id, ligado: e.target.checked });
               S.usuario.config = { ...(S.usuario.config || {}), pool_banca: r.pool_banca };
               S.painel = null;
-              toast(r.pool_banca ? "Ligado: questões da mesma banca entram no seu treino" : "Desligado: só as questões do seu concurso");
+              toast(r.pool_banca ? "Ligado: questões da mesma banca entram no seu treino; as de outra banca, de reserva no Fluxo" : "Desligado: só as questões do seu concurso");
             } catch (err) { erro(err); }
           } } }),
           h("span", "Usar questões de outros concursos da mesma banca nos assuntos do meu edital",
             h("div.mudo", { style: { fontSize: "12.5px", marginTop: "4px", lineHeight: 1.55 } },
-              "Exemplo: o seu concurso é da Cesgranrio e o banco tem uma prova do Banco do Brasil feita pela Cesgranrio. A questão de crase do BB entra na sua ranqueada, no simulado sob medida e na revisão, como se fosse do seu edital (a banca escreve do mesmo jeito). Questão de outra banca e assunto que não cai na sua prova ficam de fora. O simulado de uma prova oficial nunca muda."))),
+              "Exemplo: o seu concurso é da Cesgranrio e o banco tem uma prova do Banco do Brasil feita pela Cesgranrio. A questão de crase do BB entra na sua ranqueada, no simulado sob medida e na revisão, como se fosse do seu edital (a banca escreve do mesmo jeito). Questão de outra banca no mesmo assunto fica de reserva: só o Fluxo a usa, quando as da sua banca acabam naquele assunto. Assunto que não cai na sua prova fica de fora. O simulado de uma prova oficial nunca muda."))),
       ),
       h("div.card",
         h("h3", "Pasta do atleta"),

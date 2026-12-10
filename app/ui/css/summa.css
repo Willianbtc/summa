@@ -740,3 +740,10 @@ details.porque > div { margin-top: 6px; padding: 8px 12px; border-left: 2px soli
 /* D-056: qual concurso? */
 .concursos .card.concurso-ativo { border-color: rgba(217,164,65,.45); }
 .kpis-concurso { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px 22px; }
+
+/* 1.3: primeiros passos no painel de quem ainda não foi medido */
+.primeiros-passos { margin: 14px 0 0; padding-left: 18px; color: var(--texto-2); font-size: 13px; line-height: 1.5; max-width: 70ch; }
+.primeiros-passos li { margin: 2px 0; }
+/* escolha do primeiro concurso */
+.concursos .parecidos { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--borda); font-size: 12.5px; color: var(--texto-2); }
+.concursos .card.concurso-passou { opacity: .72; }

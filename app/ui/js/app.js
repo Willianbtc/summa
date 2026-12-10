@@ -157,12 +157,16 @@ async function entrar(u) {
   S.usuario = u;
   local.gravar("usuario", u.id);
   const concursos = S.estado.concursos || [];
-  S.concurso = u.concurso_ativo || local.ler("concurso:" + u.id) || concursos.find((c) => c.questoes > 0)?.id || concursos[0]?.id || null;
-  if (S.concurso && S.concurso !== u.concurso_ativo) api("definir_concurso", { usuario: u.id, concurso: S.concurso }).catch(() => {});
+  const escolhido = u.concurso_ativo || local.ler("concurso:" + u.id);
+  // perfil novo com mais de um concurso no banco: ele escolhe (D-058); até lá as telas usam o
+  // primeiro com questões, sem gravar a escolha
+  const escolher = !escolhido && concursos.filter((c) => c.questoes > 0).length > 1;
+  S.concurso = escolhido || concursos.find((c) => c.questoes > 0)?.id || concursos[0]?.id || null;
+  if (S.concurso && !escolher && S.concurso !== u.concurso_ativo) api("definir_concurso", { usuario: u.id, concurso: S.concurso }).catch(() => {});
   montarCasca();
   relogio.iniciar(u.id);
   atualizarTopo();
-  ir(concursos.length ? "painel" : "ia");
+  ir(escolher ? "concursos" : concursos.length ? "painel" : "ia");
 }
 
 export async function iniciar() {

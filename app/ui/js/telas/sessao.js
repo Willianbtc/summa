@@ -187,7 +187,8 @@ export async function render(el, params) {
       q.origem === "oficial" && q.cargo ? h("span.chip", { title: q.cargo }, q.cargo.length > 60 ? q.cargo.slice(0, 58) + "…" : q.cargo) : null,
       q.revisao && !q.revisa ? h("span.chip.info", { title: "Revisão espaçada (FSRS): a hora certa de rever esta questão" }, "revisão") : null,
       q.revisa ? h("span.chip.info", { title: "Você errou uma questão deste assunto e chegou a hora de revisar. Em vez de repetir a mesma (que você já viu e pode lembrar a letra), vem esta irmã: mesmo assunto, nível parecido. Assim a revisão testa a ideia, não a memória da resposta. Ela conta para o cartão da original." }, "revisão: questão irmã") : null,
-      q.de_outro_concurso ? h("span.chip", { title: "Questão de outro concurso da mesma banca, no mesmo assunto do seu edital. Conta para o rating e para o domínio como as do seu concurso (desligue em Ajustes, se preferir)." }, "de " + q.de_outro_concurso) : null,
+      q.de_outra_banca ? h("span.chip.info", { title: "Questão de outra banca (ou de outro formato) sobre o mesmo assunto do seu edital. Veio porque as da sua banca neste assunto acabaram: o conteúdo é o mesmo e conta para o seu domínio do assunto. Não entra na ranqueada nem no simulado." }, "outra banca · " + q.de_outro_concurso)
+        : q.de_outro_concurso ? h("span.chip", { title: "Questão de outro concurso da mesma banca, no mesmo assunto do seu edital. Conta para o rating e para o domínio como as do seu concurso (desligue em Ajustes, se preferir)." }, "de " + q.de_outro_concurso) : null,
       q.disciplina_nome ? h("span.chip", q.disciplina_nome) : null,
       q.taxon_caminho?.length ? h("span.chip", { title: q.taxon_caminho.join(" › ") }, q.taxon_caminho.slice(1).join(" › ") || q.taxon_caminho[0]) : q.assunto_nome ? h("span.chip", q.assunto_nome) : null,
       h("span.chip", "dificuldade " + (q.dificuldade || "—")),

@@ -38,6 +38,8 @@ const N_VALOR_PONTO: usize = 1500;
 pub const ACERTO_ALVO: f64 = 0.75;
 /// Questão já errada volta no fluxo (quando as inéditas acabam) depois de tantos dias.
 const DIAS_REVER_ERRO: f64 = 3.0;
+/// Por que a questão veio da reserva (D-057).
+pub const RESERVA_PORQUE: &str = " As inéditas da sua banca neste assunto acabaram: esta é de outra banca ou de outro formato, sobre o mesmo assunto do seu edital. O conteúdo é o mesmo; o estilo da banca você treina nas da banca, que voltam quando houver novas.";
 const DIA_MS: f64 = 86_400_000.0;
 
 /// A questão que o fluxo escolheu e por quê.
@@ -152,11 +154,15 @@ impl Banco {
         let com_banca = self.usa_pool_banca(usuario);
         let de_aula = self.questoes_de_aula()?;
         let serve = |it: &ItemInfo| !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !ja.contains(it.id.as_str()) && !de_aula.contains_key(&it.id);
-        // por assunto do edital, as candidatas
+        // por assunto do edital, as candidatas: as do concurso e da banca; à parte, a reserva
+        // (outra banca ou outro formato no mesmo assunto, D-057)
         let mut por_assunto: HashMap<&str, Vec<&ItemInfo>> = HashMap::new();
+        let mut reserva: HashMap<&str, Vec<&ItemInfo>> = HashMap::new();
         for it in itens.values().filter(|it| serve(it)) {
             if let Some(a) = pool.serve(&it.id, com_banca) {
                 por_assunto.entry(a).or_default().push(it);
+            } else if let Some(a) = pool.reserva(&it.id, com_banca) {
+                reserva.entry(a).or_default().push(it);
             }
         }
         // última resposta de cada questão (para o retorno das erradas quando as inéditas acabam)
@@ -166,20 +172,23 @@ impl Banco {
                 ultima.insert(r.questao.as_str(), (r.t, y < 0.5));
             }
         }
-        for (passo, tipo) in [(0, "nova"), (1, "erro")] {
+        let vale = |it: &ItemInfo, passo: u8| -> bool {
+            if passo == 0 {
+                !vistas.contains(&it.id)
+            } else {
+                ultima.get(it.id.as_str()).map_or(false, |&(tu, errou)| errou && (t - tu) as f64 >= DIAS_REVER_ERRO * DIA_MS)
+            }
+        };
+        for (passo, tipo) in [(0u8, "nova"), (1u8, "erro")] {
             for x in &ix {
-                let Some(cands) = por_assunto.get(x.a.as_str()) else { continue };
-                let cands: Vec<&ItemInfo> = cands
-                    .iter()
-                    .copied()
-                    .filter(|it| {
-                        if passo == 0 {
-                            !vistas.contains(&it.id)
-                        } else {
-                            ultima.get(it.id.as_str()).map_or(false, |&(tu, errou)| errou && (t - tu) as f64 >= DIAS_REVER_ERRO * DIA_MS)
-                        }
-                    })
-                    .collect();
+                // D-057: acabaram as inéditas do concurso e da banca neste assunto? Antes de
+                // descer para um assunto que rende menos, a reserva do MESMO assunto
+                let mut cands: Vec<&ItemInfo> = por_assunto.get(x.a.as_str()).map(|v| v.iter().copied().filter(|it| vale(it, passo)).collect()).unwrap_or_default();
+                let mut de_reserva = false;
+                if cands.is_empty() {
+                    cands = reserva.get(x.a.as_str()).map(|v| v.iter().copied().filter(|it| vale(it, passo)).collect()).unwrap_or_default();
+                    de_reserva = !cands.is_empty();
+                }
                 if cands.is_empty() {
                     continue;
                 }
@@ -187,6 +196,8 @@ impl Banco {
                 let mut porque = tutor::porque(x, ativo);
                 if passo == 1 {
                     porque.push_str(" As inéditas deste assunto acabaram: esta você errou há alguns dias.");
+                } else if de_reserva {
+                    porque.push_str(RESERVA_PORQUE);
                 }
                 return Ok(Escolha { id, porque, revisa: None, tipo });
             }

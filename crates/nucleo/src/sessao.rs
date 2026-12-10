@@ -582,8 +582,13 @@ impl Banco {
             qv["ordem"] = json!(ordem);
             if let (Some((cc, pool)), Some(qc)) = (&edital, qv["concurso"].as_str().map(String::from)) {
                 if Some(&qc) != conc_s.as_ref() {
-                    if let Some((a, ai)) = pool.assunto(&q).and_then(|a| cc.ass.get(a).map(|ai| (a, ai))) {
+                    // D-057: a da reserva (outra banca ou outro formato) também cai num assunto do edital
+                    let da_reserva = pool.assunto(&q).is_none() && pool.reserva(&q, true).is_some();
+                    if let Some((a, ai)) = pool.assunto(&q).or_else(|| pool.reserva(&q, true)).and_then(|a| cc.ass.get(a).map(|ai| (a, ai))) {
                         qv["de_outro_concurso"] = qv["concurso_nome"].clone();
+                        if da_reserva {
+                            qv["de_outra_banca"] = json!(true);
+                        }
                         qv["disciplina"] = json!(cc.disc[ai.disc].id);
                         qv["disciplina_nome"] = json!(cc.disc[ai.disc].nome);
                         qv["assunto"] = json!(a);

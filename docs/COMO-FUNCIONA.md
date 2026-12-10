@@ -23,7 +23,7 @@ resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para u
   **onde estudar** (valor do estudo), **quando rever** (FSRS) e, juntando tudo, **o que fazer
   agora**: o **tutor** (1.0) escolhe a próxima questão pela chance de aprovação ganha por minuto,
   e o modo **Fluxo** serve uma questão de cada vez escolhida por ele.
-- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (96 testes) · `summa ajuda` ·
+- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (97 testes) · `summa ajuda` ·
   `summa versao` · `summa tutor --usuario 1` · `summa laboratorio` ·
   `summa servir --porta 8790 --ui app/ui --pasta <pasta de TESTE>`.
 
@@ -251,6 +251,13 @@ sob medida, os pontos fracos, a ordem do treino e a revisão com irmã; a quest�
 disciplina e o assunto deste edital e o chip "de <concurso>". Desliga em Configurações
 (`config.pool_banca`). Transpetro: 835 próprias + 582 da Cesgranrio (BB, Caixa) = 1.417.
 
+**Reserva (D-057, 1.3).** As questões de outro concurso que caem num nó do edital mas são de
+**outra banca** ou de **outro formato** ficam em `Pool.reserva`, com o assunto do edital. Só o
+Fluxo as usa: quando um assunto fica sem inédita do concurso e da banca, vem uma da reserva do
+mesmo assunto antes de descer para um assunto que rende menos. Não entram na ranqueada, no sob
+medida, no simulado nem nos pontos fracos (o estilo da banca e o rating ficam como estão). Na
+sessão: chip "outra banca · <concurso>"; no painel: "+N de outras bancas" (fora do total).
+
 ### 4.8 Data da prova e projeção (`estudo.rs`)
 - Sem data oficial: **data fictícia conservadora** = 90 dias depois de escolher o concurso, nunca
   menos de 45 dias à frente (D-009). Fases: base > 90 dias, construção 31–90, reta final 8–30,
@@ -331,7 +338,9 @@ acabou de acontecer:
    inédita (D-044). Tira da fila do FSRS do mesmo jeito que o modo `revisao`.
 2. Senão, o assunto do topo do tutor recalculado (o espaçamento já conta a questão de agora há
    pouco) e, nele, uma inédita perto de 75% de acerto previsto (sorteio entre as 3 mais perto).
-3. Sem inédita: questões erradas há 3 dias ou mais.
+   Sem inédita do concurso e da banca no assunto, uma da **reserva** do mesmo assunto (outra
+   banca ou outro formato, D-057) antes de passar ao próximo assunto.
+3. Sem inédita em nenhum assunto: questões erradas há 3 dias ou mais.
 Cada questão leva o **porquê** (`extra.porque`, mostrado em "Por que esta questão"), por exemplo
 "Concordância: rende ~0,19 p.p. de aprovação por hora. Você acerta ~39% aqui…". Custo: ~6 ms
 por escolha. Atalho no painel: **F**.
@@ -385,6 +394,12 @@ peso. Por disciplina, `cobertura_por_disciplina` diz quanto dela cai em nós que
 concurso também cobra. Data oficial vencida há 1 dia ou mais vira `Horizonte.passou`: o plano
 avisa e oferece o próximo concurso.
 
+**Perfil novo (D-058, 1.3).** Sem concurso escolhido, a mesma tela abre sozinha como "Para qual
+concurso você vai estudar?": prova com data primeiro, prova aplicada por último, e em cada cartão
+`parecidos` (o peso em comum com cada um dos outros, listado a partir de 10%). Sem 10 medidas o
+cartão mostra só o que já se sabe: questões para treinar, reserva de outras bancas, dias até a
+prova.
+
 ### 4.13 Como uma partida termina (`sessao.rs::finalizar`)
 Nota pela regra da banca com tudo o que foi entregue (em branco = em branco). Questões sem
 resposta viram linhas em branco; as **omitidas** (antes da última tocada) contam como "não
@@ -429,12 +444,16 @@ você. O que protege o perfil de ser "contaminado":
 | Painel | Nota provável e histograma | quantis do Monte Carlo |
 | Painel | Plano de hoje | 4.12 |
 | Painel | Onde o estudo rende mais (top 8 do tutor, "+0,27 p.p./h") | 4.6 (`tutor`) |
-| Painel | Mapa do edital | domínio por assunto; apagado = pouco medido (σ > 0,9) |
+| Painel | Mapa do edital | domínio por assunto; cinza = ainda não medido (σ > 0,9 ou menos de 10 medidas), sem medalha por disciplina (D-058) |
+| Painel | "ainda não medido" nas linhas do tutor; primeiros passos; "Tempo da prova" até haver tempo medido | D-058 |
+| Painel | Inéditas p/ você, "N da mesma banca", "+N de outras bancas" | 4.7 (pool e reserva, D-043/D-057) |
 | Painel | Revisão, "Você sabe o que sabe?", Armadilhas, auditoria | 4.9, 4.10, 4.11, 4.1 |
 | Painel | "N questões feitas a sério estão fora das contas" (Restaurar) | 4.13, D-055 (`guardado`) |
 | Painel | Aviso "A prova de … já passou" no plano | 4.17 (`horizonte.passou`) |
 | Histórico | "Trabalho fora das contas"; aviso antes de descartar o que foi a sério | 4.13, D-055 (`peso_das_partidas`) |
 | Concursos ("Comparar") | Você acerta, chance, nota provável, inéditas, peso em comum com o ativo | 4.17 (`comparar_concursos`) |
+| Concursos (perfil novo) | "Para qual concurso você vai estudar?", questões para treinar, "+N de outras bancas", "O mesmo estudo serve também para" | 4.17, D-058 (`parecidos`) |
+| Sessão (Fluxo) | chip "outra banca · <concurso>" | D-057 (`de_outra_banca`) |
 | Sessão | "previsto 53%" | chance do modelo antes de responder |
 | Sessão (Fluxo) | "Por que esta questão", contador "12 / 30" | 4.15 (`extra.porque`, `extra.meta`) |
 | Foco | Estudo (Pomodoro ou livre, pausas com motivo, distrações, +5 min, nota), Bosque, Respiração contada (1→N inspirando, N→1 soltando, pontos segurando), Meditação; "Hoje" com meta e 7 dias; "O que a ciência diz" com fontes | `foco.js`, `lib/relogio.js`; tabela `foco_blocos`, API `foco_*`, `resumo_foco`, `bosque` (D-052, D-053) |
