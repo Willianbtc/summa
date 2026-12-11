@@ -68,7 +68,7 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (10/12) **Treino aberto**: treino, caderno e pontos fracos sem quantidade fixa; resultado conta só as feitas (D-059).
 - [ ] Efeito "condição de prova" medido no simulado (resíduo do simulado × fora dele) aplicado à chance de aprovação, quando houver dados.
 
-## 1.5 — Professor do tamanho do aluno (10/12/2026)
+## 1.5 — Professor do tamanho do aluno (10/12/2026) ✅
 - [x] (10/12) **Prompt de estudo pelo que aconteceu**: antes de responder (dicas em escada, sem resposta), errou (a IA pergunta como você pensou, ensina o que falta, variação conferida), dúvida, certeza (curto). Metade do tamanho (D-060).
 - [x] (10/12) **Leva os dados do Summa**: certeza, tempo × passo da prova, causa, armadilha e o seu nível medido no assunto (D-060).
 - [x] (10/12) **Volta para as questões**: depois do erro, 2 ou 3 questões reais do assunto no Summa (D-060).
