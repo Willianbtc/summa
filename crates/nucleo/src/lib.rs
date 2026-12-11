@@ -1139,6 +1139,82 @@ mod testes {
     }
 
     #[test]
+    fn chance_de_cada_concurso_conta_so_as_respostas_dele() {
+        // D-062: 30 respostas de Português e Informática para o concurso "xa" medem o "xa"
+        // inteiro; no "xb" só o Português conta, e a Seguridade (80% da prova) segue sem medida
+        let mut b = Banco::em_memoria().unwrap();
+        for (id, discs) in [
+            ("xa", json!([{"id": "port", "nome": "Português", "questoes": 20, "assuntos": [{"id": "crase", "nome": "Crase", "questoes": 20}]},
+                          {"id": "info", "nome": "Informática", "questoes": 20, "assuntos": [{"id": "redes", "nome": "Redes", "questoes": 20}]}])),
+            ("xb", json!([{"id": "port", "nome": "Português", "questoes": 10, "assuntos": [{"id": "crase", "nome": "Crase", "questoes": 10}]},
+                          {"id": "seg", "nome": "Seguridade Social", "questoes": 40, "assuntos": [{"id": "benef", "nome": "Benefícios", "questoes": 40}]}])),
+        ] {
+            b.importar_valor(&json!({"id": id, "nome": id, "banca": "X", "duracao_min": 240, "disciplinas": discs}), "spec", &Default::default(), &Default::default()).unwrap();
+        }
+        let q = |id: String, conc: &str, disc: &str, assunto: &str, taxon: &str| {
+            json!({"id": id, "concurso": conc, "disciplina": disc, "assunto": assunto, "taxon": taxon, "tipo": "me", "enunciado": "Q",
+                   "alternativas": {"A": "a", "B": "b", "C": "c", "D": "d", "E": "e"}, "correta": "C", "origem": "oficial"})
+        };
+        let mut qs = Vec::new();
+        for i in 0..15 {
+            qs.push(q(format!("xa-c{i}"), "xa", "port", "crase", "lp.sintaxe.crase"));
+            qs.push(q(format!("xa-r{i}"), "xa", "info", "redes", "info.redes.internet"));
+        }
+        qs.push(q("xb-c".into(), "xb", "port", "crase", "lp.sintaxe.crase"));
+        for i in 0..10 {
+            qs.push(q(format!("xb-s{i}"), "xb", "seg", "benef", "seg.beneficios.auxilio"));
+        }
+        // classificada de passagem num nó de Informática: 1 de 11 no assunto, não representa a Seguridade
+        qs.push(q("xb-passagem".into(), "xb", "seg", "benef", "info.redes.internet"));
+        b.importar_valor(&json!({"summa": 1, "tipo": "pacote", "id": "x", "questoes": qs}), "x", &Default::default(), &Default::default()).unwrap();
+        let itens = b.itens().unwrap();
+        let resps: Vec<analise::Resp> = itens
+            .keys()
+            .filter(|id| id.starts_with("xa-"))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .enumerate()
+            .map(|(k, id)| analise::Resp { id: k as i64, sessao: None, questao: id.clone(), resposta: Some("C".into()), y: Some(1.0), certeza: None, causa: None,
+                ms: None, t: 1_000 + k as i64, ordem: None, ranqueada: false, primeira: true, modo: Some("fluxo".into()) })
+            .collect();
+        assert_eq!(resps.len(), 30);
+
+        let a = analise::medida_do_concurso(&b.concurso("xa").unwrap(), &resps, &itens);
+        assert_eq!(a.medidas, 30);
+        assert!(a.sem_medida.is_empty());
+        assert!(a.mostrar && a.firme);
+
+        let x = analise::medida_do_concurso(&b.concurso("xb").unwrap(), &resps, &itens);
+        assert_eq!(x.medidas, 15, "só a crase cai no edital do xb");
+        assert_eq!(x.por_disciplina, vec![15, 0]);
+        assert_eq!(x.sem_medida.len(), 1);
+        assert_eq!(x.sem_medida[0].0, "Seguridade Social");
+        assert!((x.fracao_sem_medida - 0.8).abs() < 1e-9, "{}", x.fracao_sem_medida);
+        assert!(x.mostrar, "15 respostas no edital: o número aparece");
+        assert!(!x.firme, "mas é provisório: 80% da prova nunca foi medida");
+
+        // a questão do próprio concurso conta sempre na disciplina dela, mesmo num nó de passagem
+        let mut com_xb = resps.clone();
+        com_xb.push(analise::Resp { id: 99, questao: "xb-passagem".into(), t: 5_000, ..resps[0].clone() });
+        let x2 = analise::medida_do_concurso(&b.concurso("xb").unwrap(), &com_xb, &itens);
+        assert_eq!(x2.medidas, 16);
+        assert_eq!(x2.por_disciplina, vec![15, 1]);
+        assert!(x2.sem_medida.is_empty());
+
+        // a mesma conta chega à tela "Qual concurso?" e ao painel
+        let u = b.criar_usuario("A", None).unwrap();
+        let c = b.comparar_concursos(u).unwrap();
+        let por: std::collections::HashMap<String, serde_json::Value> = c["concursos"].as_array().unwrap().iter().map(|x| (x["id"].as_str().unwrap().to_string(), x.clone())).collect();
+        assert_eq!(por["xb"]["medidas"], 0);
+        assert!(por["xb"]["previsao"].is_null());
+        assert_eq!(por["xb"]["sem_medida"][0]["nome"], "Seguridade Social");
+        let p = b.painel(u, "xb").unwrap();
+        assert_eq!(p["numeros"]["previsao_firme"], false);
+        assert_eq!(p["numeros"]["previsao_mostrar"], false);
+        assert_eq!(p["disciplinas"][1]["medidas"], 0);
+    }
+
+    #[test]
     fn desligar_o_pool_volta_ao_concurso() {
         let b = banco_mesma_banca();
         let u = b.criar_usuario("A", None).unwrap();

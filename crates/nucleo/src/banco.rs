@@ -170,8 +170,9 @@ impl Banco {
     /// pacote inicial instalado com o programa (`semente.rs`): questões, provas, aulas e imagens.
     pub fn abrir(pasta: &Path) -> Result<Banco> {
         std::fs::create_dir_all(pasta)?;
-        let plantada = match crate::semente::semente_padrao() {
-            Some(s) => crate::semente::plantar(&s, pasta)?,
+        let semente = crate::semente::semente_padrao();
+        let plantada = match &semente {
+            Some(s) => crate::semente::plantar(s, pasta)?,
             None => false,
         };
         let c = Connection::open(pasta.join("summa.db"))?;
@@ -187,6 +188,13 @@ impl Banco {
             // do rating o treino de aula: refaz as marcas de 1ª resposta e "conta no rating" e
             // grava um ponto novo no gráfico do rating com o valor certo.
             b.refazer_marcas_de_todos()?;
+        }
+        if let Some(s) = &semente {
+            // D-061: texto corrigido que veio com o programa (só no que ninguém editou aqui).
+            // Falhar aqui não impede de abrir: a correção fica para a próxima vez.
+            if let Err(e) = b.aplicar_correcoes(s) {
+                eprintln!("aviso: não apliquei as correções do pacote inicial: {e:#}");
+            }
         }
         Ok(b)
     }

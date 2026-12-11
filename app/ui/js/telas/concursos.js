@@ -32,8 +32,9 @@ export async function render(el) {
     semMedida
       ? (escolher ? null : h("div.aviso", { style: { fontSize: "13px", marginTop: "8px" } },
         `O seu acerto e a chance de aprovação aparecem com 10 respostas inéditas (você tem ${num(c.medidas)}). Até lá dá para comparar o tamanho, as regras e o conteúdo de cada prova.`))
-      : c.medidas < 30
-        ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px" } }, `Previsão provisória: ${num(c.medidas)} respostas inéditas medidas. Com 30 ou mais ela fica firme.`)
+      : c.concursos.some((x) => !x.previsao_firme)
+        ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px", maxWidth: "75ch" } },
+          "O seu nível geral vale em todos, mas a chance de cada concurso só conta as respostas nos assuntos dele: fica provisória até 30 delas e enquanto parte grande da prova não tiver nenhuma resposta sua.")
         : null));
 
   el.append(h("div.grade.g2.concursos", lista.map((x) => cartao(x))));
@@ -44,6 +45,13 @@ export async function render(el) {
       : x.data_prova ? h("span.chip.info", `prova em ${data(hz.prova)} · ${num(Math.max(0, Math.ceil(hz.dias)))} dias`)
       : h("span.chip", { title: "Sem edital com data: o plano usa uma data fictícia conservadora" }, "sem data oficial");
     const pv = x.previsao;
+    // D-062: o número de cada concurso só aparece com 10 respostas nos assuntos DELE
+    const semX = semMedida || !pv;
+    const sem = x.sem_medida || [];
+    const provisoria = pv && !x.previsao_firme
+      ? (x.medidas < 30 ? `Provisória: ${num(x.medidas)} respostas nos assuntos deste edital (firme com 30).` : "Provisória.")
+        + (sem.length ? ` Sem nenhuma resposta sua: ${sem.map((d) => d.nome).join(", ")} (${pct(sem.reduce((a, d) => a + d.fracao, 0))} da prova).` : "")
+      : null;
     const kpi = (valor, rotulo, dica) => h("div", { title: dica || "" }, h("div.kpi.p.num", valor), h("div.rotulo", rotulo));
     const regras = [
       `${num(x.questoes_prova)} questões`,
@@ -66,12 +74,13 @@ export async function render(el) {
         x.ineditas_reserva ? kpi(`+${num(x.ineditas_reserva)}`, "de outras bancas", "Mesmos assuntos do edital, outra banca ou outro formato. O Fluxo as usa num assunto quando as da banca acabam ali; não entram na ranqueada nem no simulado.") : null,
         x.data_prova && !hz.passou ? kpi(num(Math.max(0, Math.ceil(hz.dias))), "dias até a prova", "Data oficial da prova") : null)
       : h("div.kpis-concurso",
-        kpi(semMedida ? "—" : pct(x.dominio), "você acerta", semMedida ? "Aparece com 10 respostas inéditas: antes disso seria só o ponto de partida do modelo" : "Chance de acertar uma questão média deste edital, pesada pelo que cai na prova"),
-        kpi(pv ? pct(pv.p_aprov) : "—", "chance de aprovação", pv ? `Monte Carlo com as regras deste edital (${num(2000)} provas simuladas)` : "Aparece com 10 respostas inéditas"),
+        kpi(semX ? "—" : pct(x.dominio), "você acerta", semX ? `Aparece com 10 respostas inéditas nos assuntos deste edital (você tem ${num(x.medidas ?? 0)}): antes disso seria só o ponto de partida do modelo` : "Chance de acertar uma questão média deste edital, pesada pelo que cai na prova"),
+        kpi(pv ? pct(pv.p_aprov) : "—", "chance de aprovação", pv ? `Monte Carlo com as regras deste edital (${num(2000)} provas simuladas)` : `Aparece com 10 respostas inéditas nos assuntos deste edital (você tem ${num(x.medidas ?? 0)})`),
         kpi(pv ? `${num(pv.nota, pv.max > 100 ? 0 : 1)}` : "—", pv ? `nota provável de ${num(pv.max)} · corte ${num(pv.corte, 1)}` : "nota provável",
           x.errada_desconta ? "Neste edital cada errada anula uma certa: a nota é menor que o acerto faz parecer" : "Mediana das provas simuladas"),
         kpi(num(x.ineditas), "inéditas para você", (x.ineditas_da_banca ? `Inclui ${num(x.ineditas_da_banca)} de outros concursos da mesma banca, nos assuntos deste edital.` : "Questões deste concurso que você nunca viu.")
           + (x.ineditas_reserva ? ` Fora essas, ${num(x.ineditas_reserva)} de outras bancas nos mesmos assuntos, que o Fluxo usa quando as da banca acabam num assunto.` : ""))),
+      provisoria && !semMedida ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "10px" } }, provisoria) : null,
       hz.passou ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "12px" } },
         "A prova já foi aplicada. As questões dela continuam no banco e entram nos outros concursos quando o assunto é o mesmo.") : null,
       escolher && parecidos.length && !hz.passou ? h("div.parecidos", { title: "Quanto dos pontos das duas provas cai nos mesmos assuntos, com o peso de cada assunto nas duas" },

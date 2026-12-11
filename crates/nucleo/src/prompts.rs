@@ -509,7 +509,7 @@ impl Banco {
         let n = &d["numeros"];
         let medidas = n["medidas"].as_i64().unwrap_or(0);
         s.push_str(&format!(
-            "Questões respondidas: {} (medidas, isto é, respondidas pela 1ª vez: {medidas}); acerto geral {}; hoje {}.\n",
+            "Questões respondidas: {} (medidas, isto é, respondidas pela 1ª vez e nos assuntos deste edital: {medidas}); acerto geral {}; hoje {}.\n",
             n["respondidas"].as_i64().unwrap_or(0),
             pct(&n["acerto"]),
             n["hoje"].as_i64().unwrap_or(0)
@@ -523,9 +523,19 @@ impl Banco {
             ));
         }
         let p = &d["previsao_hoje"];
-        if medidas >= 30 {
+        // D-062: as disciplinas da prova que nenhuma resposta mediu (o domínio delas é suposição)
+        let sem: Vec<String> = n["sem_medida"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|x| format!("{} ({:.0}% da prova)", x["nome"].as_str().unwrap_or("?"), x["fracao"].as_f64().unwrap_or(0.0) * 100.0))
+            .collect();
+        let firme = n["previsao_firme"].as_bool().unwrap_or(medidas >= 30);
+        let mostrar = n["previsao_mostrar"].as_bool().unwrap_or(medidas >= 10);
+        if mostrar {
             s.push_str(&format!(
-                "Chance de aprovação hoje: {}; chance de ser eliminado: {}; nota provável {:.0} de {:.0} (corte estimado {:.0}).\n",
+                "Chance de aprovação hoje{}: {}; chance de ser eliminado: {}; nota provável {:.0} de {:.0} (corte estimado {:.0}).\n",
+                if firme { "" } else { " (PROVISÓRIA)" },
                 pct(&p["p_aprov"]),
                 pct(&p["p_elim"]),
                 p["esperado"].as_f64().unwrap_or(0.0),
@@ -533,7 +543,13 @@ impl Banco {
                 p["corte"].as_f64().unwrap_or(0.0)
             ));
         } else {
-            s.push_str(&format!("Chance de aprovação: ainda não medida (só {medidas} respostas medidas; o Summa precisa de pelo menos 30).\n"));
+            s.push_str(&format!("Chance de aprovação: ainda não medida (só {medidas} respostas medidas nos assuntos deste edital; o Summa precisa de pelo menos 10 para mostrar e 30 para ficar firme).\n"));
+        }
+        if !sem.is_empty() {
+            s.push_str(&format!(
+                "Ainda sem NENHUMA resposta medida: {}. Nessas disciplinas o domínio é o candidato médio ajustado pelo nível geral, não uma medida: não as chame de ponto forte nem de ponto fraco.\n",
+                sem.join(", ")
+            ));
         }
         if let Some(ds) = d["disciplinas"].as_array() {
             s.push_str("\nDomínio por disciplina (chance de acertar uma questão média do banco):\n");
@@ -550,7 +566,7 @@ impl Banco {
                 s.push_str(&format!(
                     "- {}: {} ({} questões na prova){}\n",
                     x["nome"].as_str().unwrap_or(""),
-                    pct(&x["dominio"]),
+                    if x["medidas"].as_i64() == Some(0) { format!("{} (suposição: nenhuma resposta medida)", pct(&x["dominio"])) } else { pct(&x["dominio"]) },
                     x["questoes_prova"].as_f64().map(|q| format!("{q:.0}")).unwrap_or_else(|| "?".into()),
                     if fracos.is_empty() { String::new() } else { format!("; mais fracos já medidos: {}", fracos.join(", ")) }
                 ));

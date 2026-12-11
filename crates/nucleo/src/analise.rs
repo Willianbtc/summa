@@ -105,6 +105,107 @@ pub fn modelo_conhecimento(resps: &[Resp], itens: &HashMap<String, ItemInfo>) ->
     Modelo::replay(&evs)
 }
 
+/// Com menos respostas medidas NOS ASSUNTOS DO EDITAL do que isto, a chance de aprovação do
+/// concurso não aparece (seria só o ponto de partida do modelo).
+pub const MEDIDAS_MOSTRAR: usize = 10;
+/// A partir daqui a chance fica firme, se a prova também estiver coberta (ver `SEM_MEDIDA_MAX`).
+pub const MEDIDAS_FIRME: usize = 30;
+/// Fração máxima da prova (em pontos) em disciplinas sem NENHUMA resposta medida para a chance
+/// ser chamada de firme.
+pub const SEM_MEDIDA_MAX: f64 = 0.10;
+/// Um nó só representa um assunto do edital (para dizer se a disciplina foi medida) se tiver
+/// pelo menos esta fração das questões do assunto.
+pub const NO_MINIMO: f64 = 0.10;
+
+/// Quanto da prova de um concurso as respostas do atleta já mediram (D-062).
+///
+/// O modelo de conhecimento tem uma camada geral comum a todos os concursos: o que se sabe de
+/// crase no BB vale para a crase do INSS. Por isso uma disciplina que o atleta nunca respondeu
+/// ainda tem estimativa: o candidato médio, puxado pelo nível geral dele. Isso é suposição, não
+/// medida. Esta conta separa as duas coisas: só valem as 1ªs respostas cujo nó cai nos assuntos
+/// DESTE edital, e cada disciplina da prova sem nenhuma delas é listada com o peso que tem.
+#[derive(Debug, Clone, Serialize)]
+pub struct MedidaDoConcurso {
+    /// 1ªs respostas que caem nos assuntos deste edital.
+    pub medidas: usize,
+    /// Por disciplina do edital (mesma ordem de `cc.disc`).
+    pub por_disciplina: Vec<usize>,
+    /// Disciplinas que valem ponto e não têm nenhuma resposta medida: (nome, fração da prova).
+    pub sem_medida: Vec<(String, f64)>,
+    pub fracao_sem_medida: f64,
+    /// A chance de aprovação já é número (e não "—").
+    pub mostrar: bool,
+    /// A chance de aprovação já é medida firme, e não provisória.
+    pub firme: bool,
+}
+
+pub fn medida_do_concurso(cc: &Concurso, resps: &[Resp], itens: &HashMap<String, ItemInfo>) -> MedidaDoConcurso {
+    let nd = cc.disc.len();
+    let mut nos: Vec<HashSet<String>> = vec![HashSet::new(); nd];
+    let mut peso = vec![0.0; nd];
+    for v in cc.vagas() {
+        if v.d >= nd {
+            continue;
+        }
+        peso[v.d] += v.w.max(0.0);
+        // o mapa traz até 6 nós por assunto, contados nas questões do concurso; um nó com uma
+        // ou outra questão classificada de passagem não faz a disciplina "medida"
+        let ks = cc.chaves(&v.a);
+        let soma: f64 = ks.iter().map(|k| k.peso.max(0.0)).sum::<f64>();
+        for k in ks {
+            if soma <= 0.0 || k.peso.max(0.0) / soma >= NO_MINIMO {
+                nos[v.d].insert(k.no);
+            }
+        }
+    }
+    let mut por_disciplina = vec![0usize; nd];
+    let mut medidas = 0;
+    for r in resps.iter().filter(|r| r.primeira) {
+        let Some(it) = itens.get(&r.questao) else { continue };
+        // a mesma regra do modelo: anulada e discursiva sem correção não medem
+        if evento_de(r, it, 1.0).is_none() {
+            continue;
+        }
+        let no = it.chave().1;
+        let mut ds: HashSet<usize> = nos.iter().enumerate().filter(|(_, ns)| ns.contains(&no)).map(|(d, _)| d).collect();
+        // questão do próprio concurso conta sempre na disciplina dela
+        if it.concurso.as_deref() == Some(cc.id()) {
+            if let Some(a) = it.assunto.as_ref().and_then(|a| cc.ass.get(a)) {
+                ds.insert(a.disc);
+            }
+        }
+        for &d in &ds {
+            if d < nd {
+                por_disciplina[d] += 1;
+            }
+        }
+        medidas += !ds.is_empty() as usize;
+    }
+    let total: f64 = peso.iter().sum::<f64>().max(1e-9);
+    let sem_medida: Vec<(String, f64)> = (0..nd)
+        .filter(|&d| peso[d] > 0.0 && por_disciplina[d] == 0)
+        .map(|d| (cc.disc[d].nome.clone(), peso[d] / total))
+        .collect();
+    let fracao_sem_medida = sem_medida.iter().map(|(_, f)| f).sum::<f64>();
+    MedidaDoConcurso {
+        medidas,
+        por_disciplina,
+        firme: medidas >= MEDIDAS_FIRME && fracao_sem_medida <= SEM_MEDIDA_MAX,
+        mostrar: medidas >= MEDIDAS_MOSTRAR,
+        sem_medida,
+        fracao_sem_medida,
+    }
+}
+
+impl MedidaDoConcurso {
+    /// As disciplinas sem medida para a tela: [{nome, fracao}], da que mais pesa para a que menos.
+    pub fn sem_medida_json(&self) -> Value {
+        let mut v = self.sem_medida.clone();
+        v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        json!(v.iter().map(|(n, f)| json!({"nome": n, "fracao": f})).collect::<Vec<_>>())
+    }
+}
+
 /// A chance de acerto que o modelo de conhecimento dava a cada resposta ANTES dela (replay
 /// prequencial: prevê, depois aprende). `None` = a resposta não entra no modelo. É a base das
 /// descobertas sobre a rotina (D-054): resíduo = acerto − esta chance.
@@ -289,6 +390,7 @@ impl Banco {
         let ativo = self.ativo_em_simulado(usuario, concurso)?;
         let rating = liga::rating(&mr, &cc, ativo, t);
         let hz = self.horizonte(usuario, &cc)?;
+        let mc_cc = medida_do_concurso(&cc, &resps, &itens);
 
         // previsão hoje (modelo de conhecimento: é o que você sabe, não só o ranqueado), com as
         // regras do edital que dependem do atleta: redação e certo/errado (D-032)
@@ -345,7 +447,7 @@ impl Banco {
                 })
                 .unwrap_or_default();
             disciplinas.push(json!({"id": d.id, "nome": d.nome, "questoes_prova": d.n, "peso": d.peso, "dominio": dom,
-                "rating": rd.r, "faixa": rd.faixa, "assuntos": assuntos}));
+                "rating": rd.r, "faixa": rd.faixa, "assuntos": assuntos, "medidas": mc_cc.por_disciplina.get(di).copied().unwrap_or(0)}));
         }
 
         // revisão FSRS
@@ -374,8 +476,10 @@ impl Banco {
         let (disponiveis, disponiveis_banca, disponiveis_reserva) = self.ineditas_para(usuario, concurso, &itens, &vistas)?;
         let historico = self.historico_rating(usuario, concurso)?;
         let ritmo = ritmo(&cc, &resps, &pool, t);
-        // Quanto o modelo já MEDIU: só a 1ª resposta a cada questão é medida limpa.
-        let medidas = resps.iter().filter(|r| r.primeira).count();
+        // Quanto o modelo já MEDIU: só a 1ª resposta a cada questão é medida limpa; e, para a
+        // chance DESTE concurso, só as que caem nos assuntos do edital dele (D-062).
+        let medidas_todas = resps.iter().filter(|r| r.primeira).count();
+        let medidas = mc_cc.medidas;
         // D-048: o ensaio geral da semana da prova já foi feito? (simulado completo nos 5 dias antes da prova)
         let ensaio_feito = hz.fase == "semana-da-prova" && self.simulado_completo_desde(usuario, concurso, hz.prova - 5 * DIA_MS as i64)?;
         let mut plano = plano_do_dia(&hz, fila.len(), importantes, disponiveis, &valor, feitas_hoje, medidas, ensaio_feito);
@@ -423,7 +527,9 @@ impl Banco {
             "tutor": tutor,
             "disciplinas": disciplinas,
             "revisao": {"hoje": fila.len(), "importantes": importantes, "total": agenda.len()},
-            "numeros": {"respondidas": resps.len(), "medidas": medidas, "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
+            "numeros": {"respondidas": resps.len(), "medidas": medidas, "medidas_todas": medidas_todas,
+                        "previsao_mostrar": mc_cc.mostrar, "previsao_firme": mc_cc.firme,
+                        "sem_medida": mc_cc.sem_medida_json(), "fracao_sem_medida": mc_cc.fracao_sem_medida, "hoje": feitas_hoje, "acerto": acerto, "dias_ativos_30": dias_ativos_30,
                         "disponiveis_ineditas": disponiveis, "disponiveis_mesma_banca": disponiveis_banca, "disponiveis_reserva": disponiveis_reserva, "pool_banca": com_banca,
                         "auditoria": auditoria(&mk), "auditoria_dificuldade": auditoria_dificuldade(&resps, &itens)},
             "metacognicao": mc,
@@ -485,7 +591,9 @@ impl Banco {
             let vagas = cc.vagas();
             let wt: f64 = vagas.iter().map(|v| v.w).sum::<f64>().max(1e-9);
             let dominio: f64 = vagas.iter().map(|v| v.w * mk.dominio(&cc, &v.a, t).p).sum::<f64>() / wt;
-            let previsao = if medidas >= 10 {
+            // D-062: o número só aparece com respostas nos assuntos DESTE edital
+            let mc_cc = medida_do_concurso(&cc, &resps, &itens);
+            let previsao = if mc_cc.mostrar {
                 let mut o = self.contexto_previsao(usuario, &cc, &resps, &itens, t)?;
                 o.n = 2000;
                 let p = prever(&mk, &cc, &o);
@@ -518,6 +626,7 @@ impl Banco {
                 "redacao": cc.spec.redacao.as_ref().map_or(false, |r| r.pontos > 0.0),
                 "errada_desconta": cc.spec.pontuacao.errada < 0.0,
                 "dominio": dominio, "previsao": previsao,
+                "medidas": mc_cc.medidas, "previsao_firme": mc_cc.firme, "sem_medida": mc_cc.sem_medida_json(), "fracao_sem_medida": mc_cc.fracao_sem_medida,
                 "ineditas": ineditas, "ineditas_da_banca": da_banca, "ineditas_reserva": reserva, "questoes_banco": rc.questoes,
                 "sobreposicao": sobre, "em_comum": comum, "parecidos": parecidos,
             }));
@@ -598,9 +707,18 @@ impl Banco {
             "rating = limite inferior de 84% de confiança; dominio = chance de acertar questão média do banco; valor_estudo = ganho na chance de aprovação se o assunto subir meio logit.".to_string(),
             "Só a 1ª resposta a cada questão é medida limpa (numeros.medidas). Questões não alcançadas no simulado (depois da última tocada) contam na nota da partida, mas não entram no modelo.".to_string(),
         ];
+        leitura.push("numeros.medidas conta só as 1ªs respostas nos assuntos DESTE edital (D-062); numeros.medidas_todas, as de qualquer concurso. O nível geral do modelo é comum a todos os concursos, então disciplina sem nenhuma resposta (numeros.sem_medida) ainda tem domínio e entra na chance de aprovação: ali é o candidato médio puxado pelo nível geral, suposição e não medida.".to_string());
         if medidas < MEDIDAS_DIAGNOSTICO {
             leitura.push(format!(
-                "ATENÇÃO: só {medidas} respostas medidas. Chance de aprovação e valor_estudo ainda são quase só o edital (prior do candidato médio): não chame de ponto fraco o que não foi medido; recomende um simulado completo antes de tudo."
+                "ATENÇÃO: só {medidas} respostas medidas nos assuntos deste edital. Chance de aprovação e valor_estudo ainda são quase só o edital (prior do candidato médio): não chame de ponto fraco o que não foi medido; recomende um simulado completo antes de tudo."
+            ));
+        }
+        if let Some(sm) = p["numeros"]["sem_medida"].as_array().filter(|v| !v.is_empty()) {
+            let nomes: Vec<String> = sm.iter().map(|x| format!("{} ({:.0}% da prova)", x["nome"].as_str().unwrap_or("?"), x["fracao"].as_f64().unwrap_or(0.0) * 100.0)).collect();
+            leitura.push(format!(
+                "Disciplinas sem NENHUMA resposta medida: {}. O domínio delas não é medida; a chance de aprovação é provisória enquanto elas somarem mais de {:.0}% da prova.",
+                nomes.join(", "),
+                SEM_MEDIDA_MAX * 100.0
             ));
         }
         leitura.push("ritmo = mediana do tempo por questão (até confirmar) em cada disciplina, contra o orçamento da prova (duração menos a reserva para a folha de respostas, dividida pelas questões). 'lento' = risco de deixar questões sem resposta no fim: treine essa disciplina com relógio.".to_string());
@@ -845,7 +963,7 @@ fn plano_do_dia(
     let diagnostico = medidas < MEDIDAS_DIAGNOSTICO && !curta;
     if diagnostico {
         tarefas.push(json!({"tipo": "diagnostico", "titulo": "Simulado diagnóstico: uma prova anterior completa, no tempo da prova",
-            "detalhe": format!("O Summa mediu {medidas} respostas inéditas; precisa de pelo menos {MEDIDAS_DIAGNOSTICO} para conhecer você."),
+            "detalhe": format!("O Summa mediu {medidas} respostas inéditas nos assuntos desta prova; precisa de pelo menos {MEDIDAS_DIAGNOSTICO} para conhecer você nela."),
             "porque": "Sem medida, a chance de aprovação parte do candidato médio e os \"pontos fracos\" são só o peso do edital. Uma prova completa mede todas as disciplinas de uma vez, treina o ritmo e destrava o resto do plano. Se parar no meio, as questões que você não alcançou não contam contra você."}));
     }
     // o ensaio geral do dia: vem antes de tudo, porque pede a prova inteira no horário real

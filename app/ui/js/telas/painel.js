@@ -42,12 +42,20 @@ export async function render(el) {
     ["Cadastro de reserva", Math.max(0, hoje.p_aprov - hoje.p_imed), "#5BA7E8"],
     ["Vaga imediata", hoje.p_imed, "#3DBE84"],
   ];
-  // só a 1ª resposta a cada questão mede: repetir questão não deixa a previsão confiável
+  // só a 1ª resposta a cada questão mede: repetir questão não deixa a previsão confiável; e só
+  // contam as respostas nos assuntos DESTA prova (D-062): o que se respondeu para outro concurso
+  // mexe no nível geral, mas não mede as disciplinas que só esta prova cobra
   const medidas = p.numeros.medidas ?? p.numeros.respondidas;
-  const poucos = medidas < 30;
+  const semMedidaDisc = p.numeros.sem_medida || [];
+  const poucos = !(p.numeros.previsao_firme ?? medidas >= 30);
   // com quase nada medido o número seria só o chute inicial do modelo (candidato médio):
   // não se mostra número que não foi medido (princípio 1 da Visão)
-  const semMedida = medidas < 10;
+  const semMedida = !(p.numeros.previsao_mostrar ?? medidas >= 10);
+  const fracSem = semMedidaDisc.reduce((s, d) => s + d.fracao, 0);
+  const avisoProvisoria = [
+    medidas < 30 ? `com ${medidas} respostas inéditas nos assuntos desta prova o modelo ainda parte do candidato médio. Responda pelo menos 30 questões novas (o ideal é um simulado completo) para o número valer.` : null,
+    semMedidaDisc.length ? `${semMedidaDisc.map((d) => d.nome).join(", ")} (${pct(fracSem)} da prova) ainda ${semMedidaDisc.length > 1 ? "estão" : "está"} sem nenhuma resposta sua: ali o Summa supõe o candidato médio, ajustado pelo seu nível geral.` : null,
+  ].filter(Boolean).join(" ");
   const kp = (v, d = 0) => (semMedida ? "—" : pct(v, d));
   const cardChance = h("div.card" + (poucos ? ".provisoria" : ""),
     h("h3", "Chance de aprovação", h("span.dir.mudo", "Monte Carlo · " + num(hoje.n) + " provas simuladas")),
@@ -56,11 +64,11 @@ export async function render(el) {
       h("div", h("div.rotulo", { title: "Projeção pelo seu ritmo de melhora" }, "Dia da prova"), h("div.kpi.m.num", { style: { color: "var(--ouro-claro)" } }, kp(dia.p_aprov))),
       h("div", h("div.rotulo", "1º lugar"), h("div.kpi.p.num", kp(hoje.p1, 1))),
       h("div", h("div.rotulo", "Gabaritar"), h("div.kpi.p.num", kp(hoje.p_max, 1)))),
-    semMedida ? h("div", { style: { marginTop: "12px" } }, h("div.rotulo", `Medindo: ${medidas} de 30 respostas inéditas`),
+    semMedida ? h("div", { style: { marginTop: "12px" } }, h("div.rotulo", `Medindo: ${medidas} de 30 respostas inéditas nos assuntos desta prova`),
       h("div.barra", { style: { marginTop: "6px" } }, h("i", { style: { width: Math.min(100, (medidas / 30) * 100).toFixed(0) + "%", background: "var(--ouro)" } }))) : null,
     semMedida ? null : h("div.desfechos", faixasDesf.map(([n, v, c]) => h("i", { title: `${n}: ${pct(v, 1)}`, style: { width: (v * 100).toFixed(2) + "%", background: c } }))),
     semMedida ? null : h("div.legenda", faixasDesf.map(([n, v, c]) => h("span", { style: { "--c": c } }, `${n} ${pct(v)}`))),
-    poucos ? h("div.aviso", { style: { marginTop: "10px", fontSize: "12.5px" } }, `Previsão provisória: com ${medidas} respostas inéditas o modelo ainda parte do candidato médio. Responda pelo menos 30 questões novas (o ideal é um simulado completo) para o número valer.`) : null,
+    poucos && !semMedida ? h("div.aviso", { style: { marginTop: "10px", fontSize: "12.5px" } }, `Previsão provisória: ${avisoProvisoria}`) : null,
     !semMedida && Object.keys(hoje.elim_por || {}).length ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" } },
       "Maior risco de eliminação: ", Object.entries(hoje.elim_por).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${k} (${pct(v)})`).join(" · ")) : null,
     !semMedida && hoje.p_portao > 0.0005 ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "4px" } },
@@ -154,7 +162,7 @@ export async function render(el) {
             h("button.btn.grande" + (diag ? "" : ".prim"), { on: { click: comecarFluxo } }, icone("jogar"), diag ? "Começar pelo Fluxo" : "Começar o Fluxo", diag ? null : h("span.tecla", "F"))),
           semMedida ? h("ul.primeiros-passos",
             h("li", "Cada questão inédita que você responde mede você por assunto. O que você aprende vale em todo concurso que cobra o mesmo assunto."),
-            h("li", `A chance de aprovação e a nota aparecem com 10 respostas inéditas e ficam firmes com 30 (você tem ${num(medidas)}).`),
+            h("li", `A chance de aprovação e a nota aparecem com 10 respostas inéditas nos assuntos desta prova e ficam firmes com 30 (você tem ${num(medidas)}).`),
             h("li", "Marque a certeza em cada questão: erro com certeza volta primeiro na revisão, e o Summa aprende quando você chuta.")) : null]),
     h("div.proximo-dir",
       h("div.linha.entre", { style: { marginBottom: "6px" } }, h("div.rotulo", "Agora rende mais"), h("span.mudo", { style: { fontSize: "12px" }, title: dicaRende }, "por hora de estudo, estimativa")),
@@ -204,7 +212,7 @@ export async function render(el) {
     h("h3", "Mapa do edital", h("span.dir.mudo", "cada quadrado é um assunto; cor = chance de acertar questão média")),
     h("div.grade.g2", { style: { gap: "4px 28px" } }, p.disciplinas.map((d) => h("div.mapa-disc",
       h("div.cab", h("b", d.nome), h("span.mudo.num", { style: { fontSize: "12px" } }, `${num(d.questoes_prova)} q. · `,
-        semMedida ? "não medido" : [`${pct(d.dominio)} · `, h("span", { style: { color: CORES_FAIXA[d.faixa.nivel] } }, d.faixa.rotulo)])),
+        semMedida || d.medidas === 0 ? "não medido" : [`${pct(d.dominio)} · `, h("span", { style: { color: CORES_FAIXA[d.faixa.nivel] } }, d.faixa.rotulo)])),
       h("div.mapa-celulas", d.assuntos.map((a) => {
         // sem medida no assunto, a cor seria só o ponto de partida do modelo: quadrado neutro
         const medido = a.sd <= POUCO_MEDIDO && !semMedida;

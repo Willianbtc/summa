@@ -75,6 +75,17 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (10/12) **Claude Code sem aula a cada clique**: aula em HTML só oferecida no erro em assunto fraco ou quando pedida (D-060).
 - [x] (10/12) **Dica na ranqueada não conta**: pedir ajuda antes de responder tira a questão do rating, com aviso (D-060).
 
+## 1.6 — Texto certo para todos (11/12/2026) ✅
+- [x] (11/12) **Palavra em destaque de volta**: 100 questões que falavam de "palavra em destaque" sem o negrito, recuperado dos PDFs das provas (D-061).
+- [x] (11/12) **Outros defeitos de extração**: ordinais, "norma-padrão", hífen de quebra de linha, ligaduras, glifos de fonte (− ≤ ≥), 8 questões de matemática reescritas pela imagem, 12 textos de apoio do INSS religados a 31 questões (D-061).
+- [x] (11/12) **Correção chega a quem já usa**: `correcoes.json` na semente; o Summa reescreve só o que ninguém editou; nunca o gabarito (D-061).
+- [x] (11/12) Banco de questões: trecho da lista sem os `**`.
+- [x] (11/12) **Chance de cada concurso só com as respostas dele**: 30 respostas do BB não deixam mais firme a chance do INSS; aviso com as disciplinas nunca medidas e o peso delas (D-062).
+- [ ] `inss-banco-ineditas-q0204` (LOAS e BPC) está com a taxonomia `etica.publica.codigo`: conferir a taxonomia do banco do INSS (uma resposta a ela mede Ética).
+- [ ] ~40 itens do banco do INSS citam um texto que nunca veio no banco de origem (`inss-banco-ineditas`, ~31: q0005, q0009 "texto 2A1-I"…; `inss-banco-provas` q0020, q0038…): achar o texto na prova original ou suspender.
+- [ ] Questões de matemática mostradas como texto transcrito da imagem: conferir sinais e frações que a extração pode ter perdido (a imagem aparece quando `mostrar_imagem`).
+- [ ] Linhas logo abaixo de `[[img:]]` no mesmo bloco são só texto alternativo (não aparecem na tela): conferir se algum enunciado depende delas.
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).

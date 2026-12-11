@@ -407,7 +407,7 @@ ontem / a semana (seg e ter) / o mês (dias 1–3) / o ano (1–7 de jan) uma ve
 ### 4.17 Qual concurso? (`analise.rs::comparar_concursos`, `spec.rs::sobreposicao`, D-056, 1.2)
 A medida é por nó da taxonomia; por isso o mesmo atleta tem acerto previsto, chance e nota
 provável em **todos** os concursos do banco, cada um com as regras do seu edital (Monte Carlo
-de 2.000 provas, só com 10 medidas ou mais). O **peso em comum** de duas provas é
+de 2.000 provas, só com 10 medidas **nos assuntos daquele edital**, D-062). O **peso em comum** de duas provas é
 Σ por nó de min(pa, pb), em que p é a fração dos pontos da prova naquele nó (o peso da
 disciplina repartido entre os nós dela; `pontos_por_no`): 100% = mesmo conteúdo com o mesmo
 peso. Por disciplina, `cobertura_por_disciplina` diz quanto dela cai em nós que o outro
@@ -457,7 +457,7 @@ você. O que protege o perfil de ser "contaminado":
 |---|---|---|
 | Painel | "Próximo passo": Começar o Fluxo, meta de hoje (15/30/45/60), "Agora rende mais" | 4.6, 4.15; a meta fica no aparelho (`fluxo-meta`) |
 | Painel | Rating, faixa, ± | 4.3, modelo ranqueado |
-| Painel | Chance hoje / dia da prova, 1º lugar, gabaritar, desfechos | 4.5 (modelo de conhecimento). Com < 10 inéditas medidas mostra "—" e "medindo X de 30"; com < 30 fica apagado e com aviso (D-030) |
+| Painel | Chance hoje / dia da prova, 1º lugar, gabaritar, desfechos | 4.5 (modelo de conhecimento). Contam só as inéditas nos assuntos do edital (`medida_do_concurso`, D-062). Com < 10 mostra "—" e "medindo X de 30"; com < 30, ou com mais de 10% da prova em disciplinas sem nenhuma resposta, fica apagado e com aviso que nomeia essas disciplinas (D-030, D-062) |
 | Painel | Meta conservadora (vagas + cadastro, imediatas, portão, mínimo da redação) | 4.14 |
 | Painel | Redação: chance de passar no mínimo | 4.14 |
 | Painel | "Responder ou deixar em branco?" (só onde a errada desconta) | 4.14 |
@@ -503,7 +503,11 @@ você. O que protege o perfil de ser "contaminado":
 - **Pacote inicial (D-039)**: o instalador traz `semente/` (banco só de conteúdo, aulas, imagens
   usadas, specs). Pasta nova nasce com ele (`Banco::abrir` → `semente::plantar`); quem já tem
   banco traz o que falta (`mesclar_semente`, só `INSERT OR IGNORE`). Gerado na publicação com
-  `summa gerar-semente`.
+  `summa gerar-semente`, a partir da semente anterior + `importar-orbita` (nunca da pasta do atleta).
+  **Correções (D-061)**: `gerar` grava `correcoes.json` (por questão/texto que mudou desde a semente
+  anterior, o sha256 das versões antigas); `Banco::abrir` chama `aplicar_correcoes`, que reescreve
+  enunciado, alternativas, comentário e texto de apoio só onde o conteúdo local ainda é uma versão
+  antiga (o que alguém editou fica); nunca id nem gabarito; uma vez por versão (`meta.correcoes_semente`).
 - **Pasta do atleta**: `CLAUDE.md` + `FORMATOS.md` + 6 habilidades em `.claude/skills/`
   (treinador, gerar questões, corrigir, aula, novo concurso, dificuldade). O Summa atualiza esses arquivos
   sozinho enquanto o estudante não os editar (manifesto de hashes).
@@ -513,7 +517,7 @@ você. O que protege o perfil de ser "contaminado":
 - **Relatório** `saida/desempenho-<usuario>-<concurso>.json` (`summa desempenho`): `versao`,
   `como_ler` (lista de avisos de leitura), `horizonte`, `rating`, `previsao_hoje`,
   `previsao_dia_da_prova`, `projecao`, `valor_estudo`, `disciplinas` (domínio por assunto),
-  `revisao`, `numeros` (`respondidas`, `medidas` = inéditas, `auditoria`, `auditoria_dificuldade`), `metacognicao`,
+  `revisao`, `numeros` (`respondidas`, `medidas` = inéditas nos assuntos deste edital, `medidas_todas`, `previsao_mostrar`, `previsao_firme`, `sem_medida`, `auditoria`, `auditoria_dificuldade`), `metacognicao`,
   `armadilhas`, `erros_recentes` (com `marcou`, `correta`, `armadilha`, certeza, causa),
   `causas_do_erro`, `plano` (com `diagnostico` e, sem redação medida, a tarefa `redacao`),
   `estrategia_ce`, `historico_rating`. Em `previsao_hoje`: `meta`, `redacao`, `p_portao`.

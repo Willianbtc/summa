@@ -20,13 +20,20 @@
 //! - `plantar`: pasta nova (sem `summa.db`) recebe a semente inteira. Chamada por `Banco::abrir`.
 //! - `Banco::mesclar_semente`: quem já tem banco traz só o que falta (pelo id; nada do que já
 //!   existe é tocado: questão nunca muda de id, e as respostas apontam para ela).
+//! - `Banco::aplicar_correcoes` (D-061): texto que o projeto corrigiu depois (destaque que
+//!   faltava, hífen de quebra de linha, texto de apoio religado) chega a quem já tem o banco.
+//!   `gerar` compara a semente nova com a anterior e grava em `correcoes.json`, para cada questão
+//!   ou texto que mudou, as assinaturas das versões antigas. Na pasta do atleta só é reescrito o
+//!   que ainda está igual a uma delas: o que o atleta ou a IA dele editou fica como está. Muda o
+//!   texto (enunciado, alternativas, comentário, texto de apoio), nunca o id nem o gabarito.
 
 use crate::banco::Banco;
 use crate::esquema;
 use anyhow::{bail, Context, Result};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -35,6 +42,65 @@ pub const CONTEUDO: &[&str] = &["taxon", "textos", "concursos", "questoes", "pro
 
 /// Subpastas de arquivos que a semente leva (só arquivos que faltam são copiados).
 const PASTAS: &[&str] = &["aulas", "midia", "concursos"];
+
+/// Arquivo da semente com as assinaturas das versões antigas do que foi corrigido (D-061).
+const CORRECOES: &str = "correcoes.json";
+/// Chave da tabela `meta` com o hash do `correcoes.json` já aplicado nesta pasta.
+const META_CORRECOES: &str = "correcoes_semente";
+/// O que a correção compara e reescreve. Nunca `id` nem `correta`: as respostas apontam para o
+/// id, e gabarito trocado mudaria o acerto de respostas já dadas.
+const COLS_QUESTAO: &[&str] = &["enunciado", "alternativas", "comentario", "texto_id"];
+const COLS_TEXTO: &[&str] = &["titulo", "conteudo", "fonte"];
+
+/// `"questoes"`/`"textos"` → id → assinaturas das versões antigas.
+type Correcoes = BTreeMap<String, BTreeMap<String, Vec<String>>>;
+
+fn hex(b: &[u8], n: usize) -> String {
+    b.iter().take(n).map(|x| format!("{x:02x}")).collect()
+}
+
+fn assinatura(partes: &[Option<String>]) -> String {
+    let mut h = Sha256::new();
+    for p in partes {
+        h.update(p.as_deref().unwrap_or("").as_bytes());
+        h.update([0x1f]);
+    }
+    hex(&h.finalize(), 12)
+}
+
+/// id → assinatura das colunas `cols` de cada linha de `esq.tabela`.
+fn assinaturas(c: &Connection, esq: &str, tabela: &str, cols: &[&str]) -> Result<BTreeMap<String, String>> {
+    let lista = cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+    let mut st = c.prepare(&format!("SELECT id, {lista} FROM {esq}.\"{tabela}\""))?;
+    let mut linhas = st.query([])?;
+    let mut v = BTreeMap::new();
+    while let Some(r) = linhas.next()? {
+        let id: String = r.get(0)?;
+        let partes = (1..=cols.len()).map(|i| r.get::<_, Option<String>>(i)).collect::<rusqlite::Result<Vec<_>>>()?;
+        v.insert(id, assinatura(&partes));
+    }
+    Ok(v)
+}
+
+fn tabelas_assinadas() -> [(&'static str, &'static [&'static str]); 2] {
+    [("questoes", COLS_QUESTAO), ("textos", COLS_TEXTO)]
+}
+
+/// Assinaturas do conteúdo de uma semente já gerada (vazio se não houver ou não abrir).
+fn assinaturas_da_semente(db: &Path) -> BTreeMap<String, BTreeMap<String, String>> {
+    let mut v = BTreeMap::new();
+    let Ok(c) = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else { return v };
+    for (t, cols) in tabelas_assinadas() {
+        if let Ok(a) = assinaturas(&c, "main", t, cols) {
+            v.insert(t.to_string(), a);
+        }
+    }
+    v
+}
+
+fn ler_correcoes(semente: &Path) -> Correcoes {
+    fs::read_to_string(semente.join(CORRECOES)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
 
 /// Onde está a semente instalada: `SUMMA_SEMENTE`, ou `semente/` ao lado do programa, ou na
 /// pasta de instalação padrão (`%LOCALAPPDATA%\Summa\semente`, para o `summa.exe` copiado na
@@ -142,6 +208,9 @@ pub fn gerar(origem: &Path, destino: &Path) -> Result<Value> {
         bail!("a semente não pode ser gerada na própria pasta do atleta nem numa pasta acima dela");
     }
     fs::create_dir_all(destino)?;
+    // D-061: antes de apagar a semente anterior, guarda o que ela tinha (para as correções)
+    let anteriores = if destino.join("summa.db").exists() { assinaturas_da_semente(&destino.join("summa.db")) } else { BTreeMap::new() };
+    let mut correcoes = ler_correcoes(destino);
     for f in ["summa.db", "summa.db-wal", "summa.db-shm", "semente.json"] {
         let _ = fs::remove_file(destino.join(f));
     }
@@ -168,6 +237,31 @@ pub fn gerar(origem: &Path, destino: &Path) -> Result<Value> {
     }
     c.pragma_update(None, "journal_mode", "DELETE")?;
     c.execute_batch("VACUUM;")?;
+
+    // o que mudou desde a semente anterior: a assinatura antiga entra na lista daquele id (as
+    // listas se acumulam de versão em versão: quem pulou versões também recebe a correção)
+    for (t, cols) in tabelas_assinadas() {
+        let novas = assinaturas(&c, "main", t, cols)?;
+        let lista = correcoes.entry(t.to_string()).or_default();
+        if let Some(velhas) = anteriores.get(t) {
+            for (id, a) in velhas {
+                if novas.get(id).is_some_and(|n| n != a) {
+                    let l = lista.entry(id.clone()).or_default();
+                    if !l.contains(a) {
+                        l.push(a.clone());
+                    }
+                }
+            }
+        }
+        // conteúdo que voltou a uma versão antiga: a atual nunca é "antiga"
+        for (id, l) in lista.iter_mut() {
+            if let Some(n) = novas.get(id) {
+                l.retain(|x| x != n);
+            }
+        }
+        lista.retain(|_, l| !l.is_empty());
+    }
+    fs::write(destino.join(CORRECOES), serde_json::to_string_pretty(&correcoes)?)?;
 
     let imgs = imagens_usadas(&c)?;
     let mut copiadas = 0;
@@ -199,6 +293,10 @@ pub fn gerar(origem: &Path, destino: &Path) -> Result<Value> {
         "specs": specs,
         "imagens": copiadas,
         "imagens_citadas_sem_arquivo": imgs.len() - copiadas,
+        "correcoes": {
+            "questoes": correcoes.get("questoes").map_or(0, |m| m.len()),
+            "textos": correcoes.get("textos").map_or(0, |m| m.len()),
+        },
     });
     drop(c);
     fs::write(destino.join("semente.json"), serde_json::to_string_pretty(&resumo)?)?;
@@ -294,8 +392,69 @@ impl Banco {
         self.c.execute("DETACH DATABASE semente", [])?;
         let mut v = r?;
         v["arquivos"] = copiar_arquivos(semente, &self.pasta)?;
+        v["corrigidas"] = self.aplicar_correcoes(semente)?;
         self.limpar_cache();
         Ok(v)
+    }
+
+    /// Correções de texto da semente (D-061; ver o topo deste arquivo). Reescreve só questão ou
+    /// texto que está igual a uma versão antiga da semente; o que alguém editou aqui fica. Roda
+    /// uma vez por `correcoes.json` (o hash dele fica na tabela `meta`). `Banco::abrir` chama.
+    pub fn aplicar_correcoes(&mut self, semente: &Path) -> Result<Value> {
+        let db = semente.join("summa.db");
+        let Ok(bruto) = fs::read(semente.join(CORRECOES)) else { return Ok(json!({"questoes": 0, "textos": 0})) };
+        if !db.exists() {
+            return Ok(json!({"questoes": 0, "textos": 0}));
+        }
+        let h = hex(&Sha256::digest(&bruto), 12);
+        let feito: Option<String> = self.c.query_row("SELECT valor FROM meta WHERE chave = ?1", [META_CORRECOES], |r| r.get(0)).optional()?;
+        if feito.as_deref() == Some(h.as_str()) {
+            return Ok(json!({"questoes": 0, "textos": 0}));
+        }
+        let corr: Correcoes = serde_json::from_slice(&bruto).context("o correcoes.json do pacote inicial está ilegível")?;
+        self.c.execute("ATTACH DATABASE ?1 AS semente", [db.to_string_lossy().to_string()])?;
+        let r = (|| -> Result<Value> {
+            let tx = self.c.unchecked_transaction()?;
+            let mut v = json!({});
+            for (t, cols) in tabelas_assinadas() {
+                let mut n = 0;
+                let lista = corr.get(t).filter(|m| !m.is_empty());
+                if let Some(lista) = lista {
+                    let locais = assinaturas(&tx, "main", t, cols)?;
+                    let mut set: Vec<&str> = cols.to_vec();
+                    if t == "questoes" {
+                        set.push("hash"); // o hash de duplicata acompanha o texto
+                    }
+                    let set = set.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+                    let sql = format!(
+                        "UPDATE main.\"{t}\" SET ({set}) = (SELECT {set} FROM semente.\"{t}\" s WHERE s.id = ?1)
+                         WHERE id = ?1 AND EXISTS (SELECT 1 FROM semente.\"{t}\" s WHERE s.id = ?1)"
+                    );
+                    for (id, antigas) in lista {
+                        if locais.get(id).is_some_and(|a| antigas.contains(a)) {
+                            n += tx.execute(&sql, [id])?;
+                        }
+                    }
+                }
+                v[t] = json!(n);
+            }
+            // texto de apoio novo que uma questão corrigida passou a citar
+            let cols = self.colunas_comuns("textos")?;
+            if !cols.is_empty() {
+                let lista = cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+                let n = tx.execute(
+                    &format!("INSERT OR IGNORE INTO main.textos ({lista}) SELECT {lista} FROM semente.textos WHERE id IN (SELECT texto_id FROM main.questoes WHERE texto_id IS NOT NULL)"),
+                    [],
+                )?;
+                v["textos_novos"] = json!(n);
+            }
+            tx.execute("INSERT OR REPLACE INTO meta (chave, valor) VALUES (?1, ?2)", [META_CORRECOES, h.as_str()])?;
+            tx.commit()?;
+            Ok(v)
+        })();
+        self.c.execute("DETACH DATABASE semente", [])?;
+        self.limpar_cache();
+        r
     }
 }
 
@@ -411,6 +570,81 @@ mod testes {
         drop(b3);
 
         for d in [origem, destino, nova, velha] {
+            let _ = fs::remove_dir_all(d);
+        }
+    }
+
+    fn campo(b: &Banco, sql: &str) -> Option<String> {
+        b.c.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn correcao_da_semente_chega_a_quem_ja_tem_e_poupa_o_que_foi_editado() {
+        let origem = temp("corr-origem");
+        let destino = temp("corr-destino");
+        let mut b = Banco::abrir(&origem).unwrap();
+        com_conteudo(&mut b, &["q1", "q2", "q3"]);
+        drop(b);
+        let r = gerar(&origem, &destino).unwrap();
+        assert_eq!(r["correcoes"]["questoes"], 0, "a primeira semente não tem o que corrigir");
+
+        // dois atletas com a semente antiga; um deles anota a q2 (edição dele)
+        let (atleta, pulou) = (temp("corr-atleta"), temp("corr-pulou"));
+        assert!(plantar(&destino, &atleta).unwrap());
+        assert!(plantar(&destino, &pulou).unwrap());
+        let a = Banco::abrir(&atleta).unwrap();
+        a.c.execute("UPDATE questoes SET comentario = 'minha anotação' WHERE id = 'q2'", []).unwrap();
+        drop(a);
+
+        // o projeto corrige o destaque da q1 e da q2, liga a q3 a um texto novo e troca o
+        // gabarito da q1 (este nunca vem pela correção)
+        let b = Banco::abrir(&origem).unwrap();
+        b.c.execute("UPDATE questoes SET enunciado = 'Quanto é **10%** de 50?', hash = 'novo' WHERE id IN ('q1', 'q2')", []).unwrap();
+        b.c.execute("INSERT INTO textos (id, titulo, conteudo, fonte) VALUES ('tst-p1:t1', 'Texto', 'Era uma vez.', 'prova')", []).unwrap();
+        b.c.execute("UPDATE questoes SET texto_id = 'tst-p1:t1' WHERE id = 'q3'", []).unwrap();
+        b.c.execute("UPDATE questoes SET correta = 'B' WHERE id = 'q1'", []).unwrap();
+        drop(b);
+        let r = gerar(&origem, &destino).unwrap();
+        assert_eq!(r["correcoes"]["questoes"], 3);
+
+        let mut a = Banco::abrir(&atleta).unwrap(); // nos testes o Banco::abrir não acha semente
+        let v = a.aplicar_correcoes(&destino).unwrap();
+        assert_eq!(v["questoes"], 2, "q1 e q3 corrigidas; a q2 foi editada aqui: {v}");
+        assert_eq!(v["textos_novos"], 1);
+        assert_eq!(campo(&a, "SELECT enunciado FROM questoes WHERE id = 'q1'").unwrap(), "Quanto é **10%** de 50?");
+        assert_eq!(campo(&a, "SELECT hash FROM questoes WHERE id = 'q1'").unwrap(), "novo");
+        assert_eq!(campo(&a, "SELECT correta FROM questoes WHERE id = 'q1'").unwrap(), "A", "gabarito não muda pela correção");
+        assert!(campo(&a, "SELECT enunciado FROM questoes WHERE id = 'q2'").unwrap().starts_with("Quanto é 10%"), "edição do atleta preservada");
+        assert_eq!(campo(&a, "SELECT comentario FROM questoes WHERE id = 'q2'").unwrap(), "minha anotação");
+        assert_eq!(campo(&a, "SELECT texto_id FROM questoes WHERE id = 'q3'").unwrap(), "tst-p1:t1");
+        assert_eq!(campo(&a, "SELECT conteudo FROM textos WHERE id = 'tst-p1:t1'").unwrap(), "Era uma vez.");
+        assert_eq!(a.aplicar_correcoes(&destino).unwrap()["questoes"], 0, "o mesmo correcoes.json não roda duas vezes");
+        drop(a);
+
+        // a semente seguinte corrige o comentário da q1 e guarda as duas versões antigas:
+        // quem pulou a versão anterior recebe as duas correções de uma vez
+        let b = Banco::abrir(&origem).unwrap();
+        b.c.execute("UPDATE questoes SET comentario = 'Comentário revisto.' WHERE id = 'q1'", []).unwrap();
+        b.c.execute("UPDATE textos SET conteudo = 'Era uma vez um texto.' WHERE id = 'tst-p1:t1'", []).unwrap();
+        drop(b);
+        gerar(&origem, &destino).unwrap();
+        let corr = ler_correcoes(&destino);
+        assert_eq!(corr["questoes"]["q1"].len(), 2);
+        assert_eq!(corr["questoes"]["q3"].len(), 1);
+        assert_eq!(corr["textos"]["tst-p1:t1"].len(), 1);
+        for pasta in [&atleta, &pulou] {
+            let mut p = Banco::abrir(pasta).unwrap();
+            p.aplicar_correcoes(&destino).unwrap();
+            assert_eq!(campo(&p, "SELECT enunciado FROM questoes WHERE id = 'q1'").unwrap(), "Quanto é **10%** de 50?");
+            assert_eq!(campo(&p, "SELECT comentario FROM questoes WHERE id = 'q1'").unwrap(), "Comentário revisto.");
+            assert_eq!(campo(&p, "SELECT conteudo FROM textos WHERE id = 'tst-p1:t1'").unwrap(), "Era uma vez um texto.");
+            assert_eq!(campo(&p, "SELECT correta FROM questoes WHERE id = 'q1'").unwrap(), "A");
+        }
+        let p = Banco::abrir(&pulou).unwrap();
+        assert_eq!(campo(&p, "SELECT enunciado FROM questoes WHERE id = 'q2'").unwrap(), "Quanto é **10%** de 50?", "sem edição, a q2 também é corrigida");
+        drop(p);
+
+        for d in [origem, destino, atleta, pulou] {
             let _ = fs::remove_dir_all(d);
         }
     }
