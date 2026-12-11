@@ -61,6 +61,13 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (10/12) **Painel sem número não medido** no começo: "ainda não medido", mapa cinza, tempo da prova no lugar do ritmo, primeiros passos (D-058).
 - [x] (10/12) **Reserva de outras bancas**: o Fluxo usa questões de outra banca no mesmo assunto do edital quando as da banca acabam ali; ranqueada e simulado não mudam (D-057).
 
+## 1.4 — Matéria sem inflar (10/12/2026, a publicar)
+- [x] (10/12) **Ranqueada por matéria**: você escolhe a matéria (ou o assunto), o Summa escolhe a questão; conta no rating da matéria e no geral só pelo peso dela (D-059).
+- [x] (10/12) **Evidência escolhida não infla o geral**: treino por filtro, caderno, aula e por matéria medem só a disciplina e o nó (modelo 9, D-059).
+- [x] (10/12) **Rating por disciplina** com a mesma conta do geral e incerteza honesta; delta da matéria na sessão (D-059).
+- [x] (10/12) **Treino aberto**: treino, caderno e pontos fracos sem quantidade fixa; resultado conta só as feitas (D-059).
+- [ ] Efeito "condição de prova" medido no simulado (resíduo do simulado × fora dele) aplicado à chance de aprovação, quando houver dados.
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).

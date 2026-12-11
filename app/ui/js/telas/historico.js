@@ -6,7 +6,7 @@
 import { api, h, num, pct, sinal, data, dataHora, confirmarOpcao, modal, erro, toast, limpar } from "../lib/base.js";
 import { S, ir, atualizarTopo } from "../app.js";
 
-const MODO = { fluxo: "Fluxo", simulado: "Simulado", "sob-medida": "Sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Aula" };
+const MODO = { fluxo: "Fluxo", simulado: "Simulado", "sob-medida": "Sob medida", avulsa: "Ranqueada", materia: "Por matéria", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Aula" };
 const NAO_LI = "Não li as questões que marquei nesta partida: devolver todas (voltam a ser inéditas e o gabarito delas some)";
 
 // ---------- D-055: trabalho feito a sério não sai das contas sem o atleta ver o que sai ----------
@@ -157,7 +157,7 @@ export async function render(el) {
                 : s.estado === "aberta" ? h("span.chip.info", { style: { marginLeft: "6px" } }, "em andamento")
                 : s.estado === "abandonada" ? h("span.chip", { style: { marginLeft: "6px" } }, "abandonada") : null,
               s.devolvidas ? h("span.chip", { style: { marginLeft: "6px" }, title: "Questões que você disse não ter lido: fora das contas e inéditas de novo" }, s.devolvidas === 1 ? "1 devolvida" : `${s.devolvidas} devolvidas`) : null),
-            h("td.num", `${s.respondidas}/${s.itens}`),
+            h("td.num", ["simulado", "sob-medida"].includes(s.modo) ? `${s.respondidas}/${s.itens}` : num(s.respondidas)),
             h("td.num", s.respondidas ? `${s.acertos} (${Math.round((100 * s.acertos) / Math.max(1, s.respondidas))}%)` : "—"),
             h("td.num", s.nota ? h("span", { style: { color: s.nota.parcial ? "var(--texto)" : s.nota.aprovado ? "var(--certo)" : "var(--errado)" } }, `${num(s.nota.pontos, 1)}/${num(s.nota.max)}`) : "—"),
             h("td.num", s.rating_depois != null ? num(s.rating_depois) : "—", d != null ? h("span.delta.num." + (d >= 0 ? "pos" : "neg"), { style: { marginLeft: "6px", fontSize: "12.5px" } }, sinal(d)) : null),

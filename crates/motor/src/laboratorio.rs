@@ -312,7 +312,7 @@ pub fn rodar_aluno(c: &Cenario, pol: Politica, aluno: u64, cc: &Concurso, min_q:
             let theta = v.theta0[&a] + v.ganho[&a];
             let y = if ry.u() < cq + (1.0 - cq) * sig(theta - b) { 1.0 } else { 0.0 };
             let b_visto = b + 0.35 * ry.n();
-            m.observar(&Evento { t, disc: d.clone(), no: a.clone(), y: Some(y), cz: None, c: cq, b: b_visto, vb: 0.35, w: 1.0 });
+            m.observar(&Evento { t, disc: d.clone(), no: a.clone(), y: Some(y), cz: None, c: cq, b: b_visto, vb: 0.35, w: 1.0, foco: false });
             // aprendizagem verdadeira (com correção: aprende acertando ou errando)
             let horas = v.ultima.get(&a).map_or(1e9, |&u| (t - u) as f64 / 3_600_000.0);
             let esp = 1.0 - c.massado * (-horas / 4.0).exp();

@@ -23,7 +23,7 @@ resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para u
   **onde estudar** (valor do estudo), **quando rever** (FSRS) e, juntando tudo, **o que fazer
   agora**: o **tutor** (1.0) escolhe a próxima questão pela chance de aprovação ganha por minuto,
   e o modo **Fluxo** serve uma questão de cada vez escolhida por ele.
-- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (97 testes) · `summa ajuda` ·
+- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (103 testes) · `summa ajuda` ·
   `summa versao` · `summa tutor --usuario 1` · `summa laboratorio` ·
   `summa servir --porta 8790 --ui app/ui --pasta <pasta de TESTE>`.
 
@@ -45,7 +45,7 @@ atleta clica  →  api.rs "responder"  →  tabela respostas (y, certeza, ms, pr
 ```
 Tudo é **recalculado do zero** a cada painel (replay de todas as respostas válidas). Não há
 estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso existe
-`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **8**).
+`VERSAO_MODELO` (`crates/motor/src/lib.rs`, hoje **9**).
 
 ## 2. Mapa do código (o essencial; detalhes em [`ARQUITETURA.md`](ARQUITETURA.md))
 | Arquivo | Faz |
@@ -138,6 +138,17 @@ P(acerto) = c + (1 − c) · σ(θ_geral + δ_disciplina + δ_nó − b)
 - **Detector de mudança de nível** (D-027): média móvel (α 0,08) da surpresa padronizada das
   respostas inéditas; acima de 2 desvios, a camada geral ganha variância 0,01 × excesso² (teto
   0,5). Quem melhora de verdade é acompanhado em dias.
+- **Evidência escolhida (D-059, modelo 9)**: resposta a assunto que o próprio atleta escolheu
+  (`analise.rs::escolhida`: modos `materia`, `treino`, `caderno`, `aula`) chega com `foco`. Cada
+  camada de baixo guarda uma **carga** `b` no geral (componente = m + b·θ_g + resíduo). Evento com
+  foco não mexe no geral: atualiza disciplina e nó com `S = dp²·(v_d + v_a + vb) + r` e leva a
+  carga na direção de −1 (a matéria passa a ser medida por si, sem herdar o geral). Evento normal
+  atualiza o geral pela covariância `carga·v_g`, com `carga = 1 + b_d + b_a`. A carga decai com a
+  meia-vida da média; o detector de surpresa ignora eventos com foco. Leituras somam a carga:
+  `v = (1 + b_d + b_a)²·v_g + v_d + v_a`; no Monte Carlo, `θ_d = m_d + b_d·desvio_g + ruído`. Sem
+  foco os números são os do modelo 8 (teste `sem_foco_os_numeros_nao_mudam`). Testes:
+  `foco_nao_sobe_as_outras_materias`, `foco_mede_a_materia_com_precisao`,
+  `foco_pesa_na_prova_so_pelo_peso_da_materia`, `geral_depois_do_foco`.
 - **Probabilidade integrada na incerteza**: aproximação probit de MacKay
   `σ((m − b)/√(1 + π(v + vb)/8))`.
 - **Auditoria prequencial**: antes de aprender com cada resposta **inédita** binária, registra o
@@ -151,7 +162,7 @@ P(acerto) = c + (1 − c) · σ(θ_geral + δ_disciplina + δ_nó − b)
 ### 4.2 Dois modelos por usuário (`analise.rs`)
 | | Conhecimento | Ranqueado |
 |---|---|---|
-| Entra | todas as respostas válidas (repetida pesa 0,35) | só a 1ª resposta a cada questão, em sessão ranqueada (avulsa, simulado, sob medida) |
+| Entra | todas as respostas válidas (repetida pesa 0,35); treino por filtro, caderno e aula como evidência escolhida | só a 1ª resposta a cada questão, em sessão ranqueada (avulsa, por matéria, simulado, sob medida); por matéria como evidência escolhida |
 | Serve | painel, chance de aprovação, pontos fracos, dificuldade-alvo | rating e faixa |
 
 ### 4.3 Rating e liga (`liga.rs`, [`RANQUEADO.md`](RANQUEADO.md))
@@ -164,6 +175,9 @@ P(acerto) = c + (1 − c) · σ(θ_geral + δ_disciplina + δ_nó − b)
 - Provisório enquanto σ > 0,42 ou < 30 respostas ranqueadas. Mestre+ exige simulado completo
   nos últimos 21 dias (senão trava em 1799).
 - Rating de desempenho da partida: máxima verossimilhança só com as respostas dela.
+- **Rating por disciplina** (`medida.rs::theta_disciplina`, `analise.rs::rating_da_disciplina`,
+  D-059): a mesma conta, só com as vagas da disciplina; aparece no painel, no Ranqueado e, a cada
+  resposta ranqueada, como delta da matéria (`responder` → `rating.disciplina`).
 - Sem mecânica de vício (série de promoção, bônus de sequência, MMR escondido): é princípio.
 
 ### 4.4 Composição da prova e incidência (`spec.rs::composicao`)
@@ -257,6 +271,12 @@ Fluxo as usa: quando um assunto fica sem inédita do concurso e da banca, vem um
 mesmo assunto antes de descer para um assunto que rende menos. Não entram na ranqueada, no sob
 medida, no simulado nem nos pontos fracos (o estilo da banca e o rating ficam como estão). Na
 sessão: chip "outra banca · <concurso>"; no painel: "+N de outras bancas" (fora do total).
+
+**Ranqueada por matéria (D-059, 1.4).** `proxima_ranqueada(usuario, concurso, excluir, foco)` é a
+mesma seleção com o sorteio restrito ao `Foco {disciplina, assunto}` (o peso de cada assunto
+dentro da matéria). Modo `materia`, sem fim (`avancar_avulsa`), ranqueado; o foco fica em
+`extra.foco`. Tela Jogar → "Ranqueada por matéria" (lembra a última escolha) e Ranqueado → "Jogar
+só esta" em cada disciplina.
 
 ### 4.8 Data da prova e projeção (`estudo.rs`)
 - Sem data oficial: **data fictícia conservadora** = 90 dias depois de escolher o concurso, nunca
@@ -462,7 +482,9 @@ você. O que protege o perfil de ser "contaminado":
 | Estatísticas | "O que funciona para você": p.p. acima do esperado com intervalo de 90% e veredito; horas × rating | 4.16 (`descobertas`) |
 | Painel / Estatísticas | Retrospectiva e "Como foi" | 4.16 |
 | Todas | Paleta de comandos (Ctrl+K) e atalhos (?) | `app.js`, D-051 |
-| Sessão | +12/−9 | rating antes/depois (só avulsa ranqueada) |
+| Sessão | +12/−9 | rating antes/depois (avulsa e por matéria); antes dele, o delta da matéria da questão (D-059) |
+| Sessão (treino, caderno, pontos fracos) | "N respondidas", sem barra | lista aberta: pare quando quiser (D-059) |
+| Resultado (lista aberta) | só as feitas; "N da lista ficaram para depois" | D-059 |
 | Resultado | nota, desempenho da partida, não alcançadas | 4.13 |
 
 ## 6. A IA do estudante

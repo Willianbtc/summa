@@ -232,6 +232,7 @@ function comandos() {
     add("Estudar", "Começar o Fluxo — o tutor escolhe cada questão", () => estudar({ modo: "fluxo", concurso: c, quantidade: Number(local.ler("fluxo-meta", 0)) || 30 }), "jogar", "F");
     add("Estudar", "Revisão do dia (FSRS)", () => estudar({ modo: "revisao", concurso: c }), "revisao");
     add("Estudar", "Questão ranqueada (conta no rating)", () => estudar({ modo: "avulsa", concurso: c }), "raio");
+    add("Estudar", "Ranqueada por matéria (você escolhe a matéria, o Summa a questão)", () => ir("jogar", { aba: "materia" }), "alvo");
     add("Estudar", "Simulados deste concurso", () => ir("jogar", { aba: "simulados" }), "prova");
     add("Estudar", "Pontos fracos (lista com filtro de origem)", () => ir("jogar", { aba: "fracos" }), "alvo");
   }

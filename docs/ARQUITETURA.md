@@ -52,7 +52,7 @@ pasta do atleta, e duas portas para o mesmo núcleo — as telas (app Tauri) e a
 | `pasta.rs` | pasta do atleta, modelos embutidos (CLAUDE.md, habilidades), config em `%APPDATA%\Summa\config.json`, backup diário |
 | `banco.rs` | usuários, concursos (com mapa para a taxonomia montado das próprias questões), itens para o motor, questão para a tela (gabarito só com `revelar`), busca, cadernos, marcações |
 | `importar.rs` | pacotes Summa, cadernos do Órbita, specs, correções, importação completa do Órbita, pasta `entrada/` |
-| `sessao.rs` | sessões: simulado, sob medida, avulsa (adaptativa), treino, pontos fracos, revisão, caderno; responder; finalizar (nota pela banca, rating antes/depois, desempenho) |
+| `sessao.rs` | sessões: simulado, sob medida, avulsa (adaptativa), por matéria (avulsa com foco, D-059), treino, pontos fracos, revisão, caderno; responder; finalizar (nota pela banca, rating antes/depois, desempenho) |
 | `analise.rs` | modelo de conhecimento × modelo ranqueado, rating, agenda FSRS, painel, armadilhas, plano do dia, série semanal de θ, relatório para a IA |
 | `prompts.rs` | engenharia reversa da questão (avisa se já há aula), continuar aula, correção de discursiva/redação, leitura do bloco `<<<SUMMA … SUMMA>>>` |
 | `aulas.rs` | biblioteca de `aulas/*.html`: lê o bloco `<script id="summa-aula">`, cache na tabela `aulas`, deduz concurso/assunto/taxon pelas questões, filtros |

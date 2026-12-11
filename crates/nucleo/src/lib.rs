@@ -327,6 +327,50 @@ mod testes {
         assert_eq!(fb2["correta"], "C");
     }
 
+    /// D-059: ranqueada por matéria, aqui num assunto: o algoritmo escolhe cada questão só dentro do
+    /// foco, conta no rating (geral e da disciplina) e não mexe no nível geral do modelo.
+    #[test]
+    fn ranqueada_por_materia() {
+        use crate::sessao::Foco;
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("A", None).unwrap();
+        let foco = |a: &str| Some(Foco { disciplina: None, assunto: Some(a.into()) });
+        assert!(b.iniciar_sessao(u, &OpcoesSessao { modo: "materia".into(), concurso: Some("tc".into()), ..Default::default() }).is_err(), "sem foco");
+        assert!(b.iniciar_sessao(u, &OpcoesSessao { modo: "materia".into(), concurso: Some("tc".into()), foco: foco("nao-tem"), ..Default::default() }).is_err());
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "materia".into(), concurso: Some("tc".into()), foco: foco("lp-a"), ..Default::default() }).unwrap();
+        assert_eq!(s["ranqueada"], true);
+        let sid = s["id"].as_i64().unwrap();
+        let mut vistas = Vec::new();
+        let mut q = s["itens"][0]["id"].as_str().unwrap().to_string();
+        for k in 0..6 {
+            let n: usize = q[4..].parse().unwrap();
+            assert_eq!(n % 2, 0, "{q} não é de Crase");
+            assert!(!vistas.contains(&q));
+            vistas.push(q.clone());
+            let fb = b.responder(sid, &q, Some("C"), Some(2), Some(30_000)).unwrap();
+            assert_eq!(fb["contou_no_rating"], true);
+            assert_eq!(fb["rating"]["disciplina"]["nome"], "Português");
+            assert!(fb["rating"]["disciplina"]["delta"].as_f64().unwrap() > 0.0, "{fb}");
+            if k < 5 {
+                let s2 = b.avancar_avulsa(sid).unwrap();
+                q = s2["itens"].as_array().unwrap().last().unwrap()["id"].as_str().unwrap().to_string();
+            }
+        }
+        // as 6 de Crase acabaram; o foco não serve Regência no lugar
+        assert!(b.avancar_avulsa(sid).is_err());
+        // entram no modelo ranqueado como evidência escolhida: o geral não se mexe
+        let resps = b.respostas_usuario(u).unwrap();
+        assert!(resps.iter().all(|r| r.modo.as_deref() == Some("materia") && r.ranqueada));
+        let mr = crate::analise::modelo_ranqueado(&resps, &b.itens().unwrap(), None);
+        assert_eq!(mr.n, 6);
+        assert_eq!(mr.g.m, 0.0);
+        // a prova deste teste é só Português: o geral e o da disciplina andam juntos
+        let geral = b.rating(u, "tc", None).unwrap();
+        let disc = b.rating_disciplina(u, "tc", 0).unwrap();
+        assert!(geral.theta > 0.0 && disc.theta > 0.0);
+        assert!(geral.r <= disc.r + 1.0, "{} x {}", geral.r, disc.r);
+    }
+
     #[test]
     fn sessao_de_aula_so_leva_as_questoes_pedidas() {
         let mut b = banco_com_concurso();

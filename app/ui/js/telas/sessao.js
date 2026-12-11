@@ -6,7 +6,7 @@ import { copiarParaIa, botaoTrocarIa } from "../lib/ia.js";
 import { S, ir, atualizarTopo } from "../app.js";
 import { descartarPartida } from "./historico.js";
 
-const NOMES_MODO = { fluxo: "Fluxo", simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Questões da aula" };
+const NOMES_MODO = { fluxo: "Fluxo", simulado: "Simulado", "sob-medida": "Simulado sob medida", avulsa: "Ranqueada", materia: "Ranqueada por matéria", treino: "Treino", fracos: "Pontos fracos", revisao: "Revisão", caderno: "Caderno", aula: "Questões da aula" };
 const CAUSAS = [["nao-sabia", "Não sabia o conteúdo"], ["li-errado", "Li errado / pulei palavra"], ["conta", "Erro de conta"], ["pegadinha", "Caí na pegadinha"], ["tempo", "Pressa / tempo"], ["troquei", "Troquei a certa no fim"], ["chute", "Chutei"]];
 const ORIGEM = { oficial: ["Oficial", "ouro"], professor: ["Professor", "info"], ia: ["IA", ""], adaptada: ["Adaptada", ""] };
 
@@ -14,7 +14,10 @@ export async function render(el, params) {
   let s = params.sessao || (await api("sessao", { sessao: params.id }));
   const imediato = s.feedback_imediato;
   // sem fim: a próxima questão é escolhida depois de cada resposta (ranqueada e Fluxo, D-049)
-  const semFim = s.modo === "avulsa" || s.modo === "fluxo";
+  const semFim = s.modo === "avulsa" || s.modo === "fluxo" || s.modo === "materia";
+  // lista aberta: o treino, o caderno e os pontos fracos vêm na ordem do algoritmo, e você para
+  // quando quiser (até depois de 1 questão); nada de "1 / 20" cobrando o resto
+  const aberta = !semFim && imediato && ["treino", "caderno", "fracos"].includes(s.modo);
   const meta = s.modo === "fluxo" ? s.extra?.meta || null : null;
   let metaAvisada = false;
   let idx = Math.max(0, s.itens.findIndex((q) => !q.resposta?.id));
@@ -73,9 +76,17 @@ export async function render(el, params) {
         ir("painel");
       } } }, icone("voltar")),
       h("button.btn.fantasma.peq", { title: "Sair sem contar: a partida é descartada e não entra no rating nem nas estatísticas", on: { click: async () => { if (await descartarPartida(s.id)) { clearInterval(tique); ir("painel"); } } } }, "Sair sem contar"),
-      h("div", h("div", { style: { fontWeight: 600 } }, NOMES_MODO[s.modo] || s.modo), h("div.mudo", { style: { fontSize: "12px" } }, s.ranqueada ? "ranqueada · só a 1ª resposta a cada questão conta" : s.modo === "fluxo" ? "o tutor escolhe cada questão · não altera o rating" : "não altera o rating")),
+      h("div", h("div", { style: { fontWeight: 600 } }, NOMES_MODO[s.modo] || s.modo), h("div.mudo", { style: { fontSize: "12px" } }, subtitulo())),
       progresso, contador, h("div", { style: { flex: 1 } }), chipRitmo, relogio, btnFim),
     h("div.sessao-meio", aviso, corpo, rodapeAtalhos())));
+
+  function subtitulo() {
+    if (s.modo === "materia") return `${s.extra?.nome || "matéria escolhida"} · conta no rating da matéria; no geral, só pelo peso dela na prova`;
+    if (s.ranqueada) return "ranqueada · só a 1ª resposta a cada questão conta";
+    if (s.modo === "fluxo") return "o tutor escolhe cada questão · não altera o rating";
+    if (aberta) return "na ordem do algoritmo · pare quando quiser · não altera o rating";
+    return "não altera o rating";
+  }
 
   function rodapeAtalhos() {
     const t = (k) => h("span.tecla", k);
@@ -171,7 +182,8 @@ export async function render(el, params) {
     const alvo = meta || s.itens.length;
     progresso.querySelector("i").style.width = (Math.min(1, (meta ? respondidas : feitas) / Math.max(1, alvo)) * 100).toFixed(1) + "%";
     progresso.classList.toggle("cumprida", !!meta && respondidas >= meta);
-    contador.textContent = meta ? `${respondidas} / ${meta}` : semFim ? `${feitas} respondidas` : `${idx + 1} / ${s.itens.length}`;
+    progresso.style.display = aberta ? "none" : "";
+    contador.textContent = meta ? `${respondidas} / ${meta}` : semFim || aberta ? `${feitas} ${feitas === 1 ? "respondida" : "respondidas"}` : `${idx + 1} / ${s.itens.length}`;
     if (meta && respondidas >= meta && !metaAvisada) {
       metaAvisada = true;
       if (respondidas === meta) toast(`Meta cumprida: ${meta} ${meta === 1 ? "questão" : "questões"}. Continue enquanto render, ou encerre para ver o resumo.`);
@@ -228,7 +240,8 @@ export async function render(el, params) {
     const wrap = h("div.questao-wrap" + (comTexto ? ".com-texto" : ""));
     if (comTexto) wrap.append(h("div.texto-base", q.texto.titulo ? h("h4", q.texto.titulo) : null, texto(q.texto.conteudo, { numerar: true }), q.texto.fonte ? h("div.mudo", { style: { fontSize: "12px" } }, q.texto.fonte) : null));
     wrap.append(colQ);
-    colQ.append(metaQuestao(q), q.porque ? porqueQuestao(q) : null, h("div.enunciado", texto(q.enunciado)));
+    // (append(null) escreveria "null" na tela: só os que existem)
+    colQ.append(...[metaQuestao(q), q.porque ? porqueQuestao(q) : null, h("div.enunciado", texto(q.enunciado))].filter(Boolean));
 
     if (q.tipo === "me" || q.tipo === "ce") {
       const letras = q.tipo === "ce" ? [["C", "Certo"], ["E", "Errado"]] : Object.entries(q.alternativas || {});
@@ -364,7 +377,8 @@ export async function render(el, params) {
         h("div.veredito", { style: { color: acertou ? "var(--certo)" : "var(--errado)" } }, acertou ? "Certa" : branco ? "Em branco" : "Errada", h("span.mudo", { style: { fontSize: "14px", fontWeight: 500, marginLeft: "10px" } }, "gabarito: " + (q.correta || "—"))),
         h("div.linha",
           fb.previsto != null ? h("span.chip", { title: "Chance que o modelo dava de você acertar, antes de responder" }, "previsto " + pct(fb.previsto)) : null,
-          fb.rating ? h("span.linha", emblema(fb.rating.faixa.nivel, 26, fb.rating.provisorio), h("span.delta.num." + (fb.rating.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.delta)), h("span.num.mudo", num(fb.rating.depois))) : null,
+          fb.rating?.disciplina ? h("span.linha", { title: "Rating desta matéria (a que você escolheu)" }, h("span.mudo", fb.rating.disciplina.nome), h("span.delta.num." + (fb.rating.disciplina.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.disciplina.delta)), h("span.num.mudo", num(fb.rating.disciplina.depois))) : null,
+          fb.rating ? h("span.linha", { title: fb.rating.disciplina ? "Rating geral: a matéria escolhida entra só pelo peso dela na prova" : "Rating" }, emblema(fb.rating.faixa.nivel, 26, fb.rating.provisorio), h("span.delta.num." + (fb.rating.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.delta)), h("span.num.mudo", num(fb.rating.depois))) : null,
           fb.contou_no_rating === false && s.ranqueada ? h("span.chip", { title: "Você já tinha visto esta questão" }, "não contou (repetida)") : null)),
       acertou ? null : caixaArmadilha(fb.armadilha || rotuloArmadilha(fb.distratores || q.extra?.distratores, q.resposta?.marcada)),
       q.comentario ? h("div.comentario", texto(q.comentario)) : null,

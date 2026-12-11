@@ -16,7 +16,7 @@ use crate::banco::{Banco, Filtro, ItemInfo};
 use crate::importar::agora;
 use anyhow::{anyhow, bail, Result};
 use rusqlite::{params, OptionalExtension};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use summa_motor::estudo::dificuldade_alvo;
@@ -38,6 +38,30 @@ pub struct OpcoesSessao {
     pub ids: Option<Vec<String>>,
     /// modo "revisao": servir questão irmã inédita no lugar da vencida (D-044; padrão sim)
     pub irma: Option<bool>,
+    /// modo "materia": a disciplina ou o assunto do edital (D-059)
+    pub foco: Option<Foco>,
+}
+
+/// Ranqueada por matéria (D-059): o atleta escolhe a disciplina (ou um assunto) do edital; o
+/// algoritmo continua escolhendo cada questão (inédita, na dificuldade que mais mede, assunto
+/// sorteado pela composição da disciplina). Conta no rating da disciplina; no geral, só pelo
+/// peso dela na prova (a resposta não mexe no nível geral: ver `analise::escolhida`).
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Foco {
+    pub disciplina: Option<String>,
+    pub assunto: Option<String>,
+}
+
+impl Foco {
+    fn vazio(&self) -> bool {
+        self.disciplina.is_none() && self.assunto.is_none()
+    }
+    fn aceita(&self, disc: &str, assunto: &str) -> bool {
+        match &self.assunto {
+            Some(a) => a == assunto,
+            None => self.disciplina.as_deref() == Some(disc),
+        }
+    }
 }
 
 const MODOS_PROVA: [&str; 2] = ["simulado", "sob-medida"];
@@ -123,6 +147,19 @@ impl Banco {
                 }
                 let dur = cc.spec.duracao_min.map(|d| d * ids.len() as f64 / total.max(1.0));
                 (ids, true, o.duracao_min.or(dur), None)
+            }
+            // D-059: a ranqueada numa disciplina ou assunto escolhido, uma questão por vez
+            "materia" => {
+                let cid = concurso.clone().ok_or_else(|| anyhow!("escolha o concurso"))?;
+                let foco = o.foco.clone().filter(|f| !f.vazio()).ok_or_else(|| anyhow!("escolha a matéria (ou o assunto)"))?;
+                let id = self.proxima_ranqueada(usuario, &cid, &HashSet::new(), Some(&foco))?.ok_or_else(|| anyhow!("Você já respondeu todas as questões inéditas desta matéria. Questão repetida não conta para o rating: escolha outra matéria ou importe questões novas."))?;
+                let cc = self.concurso(&cid)?;
+                let nome = cc.spec.disciplinas.iter().find_map(|d| match &foco.assunto {
+                    Some(a) => d.assuntos.iter().find(|x| &x.id == a).map(|x| x.nome.clone()),
+                    None => (foco.disciplina.as_deref() == Some(d.id.as_str())).then(|| d.nome.clone()),
+                });
+                extra = Some(json!({ "foco": foco, "nome": nome }));
+                (vec![id], true, None, None)
             }
             "avulsa" => {
                 let cid = concurso.clone().ok_or_else(|| anyhow!("escolha o concurso"))?;
@@ -302,6 +339,12 @@ impl Banco {
     /// Próxima questão ranqueada: assunto sorteado pela composição do edital, questão inédita
     /// na dificuldade que mais informa (acerto previsto ~65%: máxima informação com chute).
     pub fn proxima_avulsa(&self, usuario: i64, concurso: &str, excluir: &HashSet<String>) -> Result<Option<String>> {
+        self.proxima_ranqueada(usuario, concurso, excluir, None)
+    }
+
+    /// A próxima questão ranqueada: assunto sorteado pela composição do edital (com foco, só
+    /// entre os assuntos do foco, D-059), dificuldade onde a medida rende mais (~65%).
+    pub fn proxima_ranqueada(&self, usuario: i64, concurso: &str, excluir: &HashSet<String>, foco: Option<&Foco>) -> Result<Option<String>> {
         let cc = self.concurso(concurso)?;
         let itens = self.itens()?;
         let vistas = self.vistas(usuario)?;
@@ -318,10 +361,17 @@ impl Banco {
         let mut rng = Rng::new(t as u64 ^ 0xA5A5);
         let mut probs: Vec<(String, f64)> = Vec::new();
         for x in &cc.comp {
+            let disc_id = &cc.disc[x.d].id;
             for (a, p) in &x.assuntos {
-                probs.push((a.clone(), p * x.n as f64));
+                if foco.map_or(true, |f| f.aceita(disc_id, a)) {
+                    probs.push((a.clone(), p * x.n as f64));
+                }
             }
         }
+        if foco.is_some() && probs.is_empty() {
+            bail!("essa matéria (ou assunto) não está no edital deste concurso");
+        }
+        let do_foco: HashSet<&str> = probs.iter().map(|x| x.0.as_str()).collect();
         let tot: f64 = probs.iter().map(|x| x.1).sum::<f64>().max(1e-9);
         for _tentativa in 0..12 {
             let u = rng.u() * tot;
@@ -362,26 +412,33 @@ impl Banco {
         }
         // qualquer inédita do concurso (ou da mesma banca, nos assuntos do edital)
         let resto = itens.values().find(|it| {
-            pool.serve(&it.id, com_banca).is_some() && !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !vistas.contains(&it.id) && !excluir.contains(&it.id)
+            pool.serve(&it.id, com_banca).map_or(false, |a| foco.is_none() || do_foco.contains(a)) && !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !vistas.contains(&it.id) && !excluir.contains(&it.id)
         });
         Ok(resto.map(|it| it.id.clone()))
     }
 
     /// Acrescenta a próxima questão a uma sessão aberta de questão avulsa ou de fluxo.
     pub fn avancar_avulsa(&mut self, sessao: i64) -> Result<Value> {
-        let (usuario, concurso, modo, estado): (i64, Option<String>, String, String) =
-            self.c.query_row("SELECT usuario, concurso, modo, estado FROM sessoes WHERE id = ?1", [sessao], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        let (usuario, concurso, modo, estado, extra): (i64, Option<String>, String, String, Option<String>) =
+            self.c.query_row("SELECT usuario, concurso, modo, estado, extra FROM sessoes WHERE id = ?1", [sessao], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
         if estado != "aberta" {
             bail!("esta sessão já foi encerrada");
         }
         if modo == "fluxo" {
             return self.avancar_fluxo(sessao);
         }
+        let foco: Option<Foco> = if modo == "materia" {
+            extra.as_deref().and_then(|e| serde_json::from_str::<Value>(e).ok()).and_then(|v| serde_json::from_value(v["foco"].clone()).ok())
+        } else {
+            None
+        };
         let cid = concurso.ok_or_else(|| anyhow!("sessão sem concurso"))?;
         let mut st = self.c.prepare("SELECT questao FROM sessao_itens WHERE sessao = ?1")?;
         let ja: HashSet<String> = st.query_map([sessao], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
         drop(st);
-        let id = self.proxima_avulsa(usuario, &cid, &ja)?.ok_or_else(|| anyhow!("Acabaram as questões inéditas deste concurso."))?;
+        let id = self
+            .proxima_ranqueada(usuario, &cid, &ja, foco.as_ref())?
+            .ok_or_else(|| anyhow!(if foco.is_some() { "Acabaram as questões inéditas desta matéria." } else { "Acabaram as questões inéditas deste concurso." }))?;
         let n: i64 = self.c.query_row("SELECT COUNT(*) FROM sessao_itens WHERE sessao = ?1", [sessao], |r| r.get(0))?;
         self.c.execute("INSERT INTO sessao_itens (sessao, ordem, questao) VALUES (?1,?2,?3)", params![sessao, n + 1, id])?;
         self.sessao(sessao)
@@ -677,7 +734,12 @@ impl Banco {
             == 0;
         let conta = ranqueada && primeira && !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !self.de_aula(questao, agora())?;
         // rating antes (só na avulsa: o "+12" na hora, como nos problemas do chess.com)
-        let rating_antes = if modo == "avulsa" && conta { concurso.as_deref().and_then(|c| self.rating(usuario, c, None).ok()) } else { None };
+        let rating_antes = if (modo == "avulsa" || modo == "materia") && conta { concurso.as_deref().and_then(|c| self.rating(usuario, c, None).ok()) } else { None };
+        // D-059: na ranqueada por matéria, também o rating da disciplina da questão (a que o atleta está jogando)
+        let disc_antes = match (&rating_antes, modo.as_str(), concurso.as_deref()) {
+            (Some(_), "materia", Some(c)) => self.disciplina_no_edital(c, questao)?.and_then(|di| self.rating_disciplina(usuario, c, di).ok().map(|r| (di, r))),
+            _ => None,
+        };
         let previsto = {
             let resps = self.respostas_usuario(usuario)?;
             let mk = modelo_conhecimento(&resps, &itens);
@@ -708,8 +770,22 @@ impl Banco {
         if let (Some(antes), Some(c)) = (rating_antes, concurso.as_deref()) {
             let depois = self.registrar_rating(usuario, c, Some(sid))?;
             out["rating"] = json!({"antes": antes.r, "depois": depois.r, "delta": depois.r - antes.r, "faixa": depois.faixa, "provisorio": depois.provisorio});
+            if let Some((di, da)) = disc_antes {
+                let dd = self.rating_disciplina(usuario, c, di)?;
+                let nome = self.concurso(c)?.disc.get(di).map(|d| d.nome.clone()).unwrap_or_default();
+                out["rating"]["disciplina"] = json!({"nome": nome, "antes": da.r, "depois": dd.r, "delta": dd.r - da.r, "faixa": dd.faixa});
+            }
         }
         Ok(out)
+    }
+
+    /// Índice (em `cc.disc`) da disciplina do edital a que a questão leva: a dela, se é do
+    /// concurso; a do assunto do edital, se vem do pool ou da reserva (D-043, D-057).
+    fn disciplina_no_edital(&self, concurso: &str, questao: &str) -> Result<Option<usize>> {
+        let cc = self.concurso(concurso)?;
+        let pool = self.pool(concurso)?;
+        let a = pool.assunto(questao).or_else(|| pool.reserva.get(questao).map(|s| s.as_str()));
+        Ok(a.and_then(|a| cc.ass.get(a)).map(|x| x.disc))
     }
 
     pub fn marcar_causa(&self, resposta: i64, causa: &str) -> Result<()> {

@@ -47,7 +47,7 @@ export async function render(el) {
   const acoes = h("div.linha",
     total, h("div", { style: { flex: 1 } }),
     h("button.btn", { on: { click: salvarCaderno } }, icone("caderno"), "Salvar como caderno"),
-    h("button.btn.prim", { on: { click: () => iniciarSessao({ modo: "treino", concurso: f.concurso, quantidade: 20, filtro: limpo() }) } }, icone("jogar"), "Treinar as 20 melhores"));
+    h("button.btn.prim", { title: "Na ordem de prioridade do algoritmo (a mesma da lista abaixo). Pare quando quiser, até depois de 1 questão.", on: { click: () => iniciarSessao({ modo: "treino", concurso: f.concurso, quantidade: 100, filtro: limpo() }) } }, icone("jogar"), "Treinar, uma por vez"));
   const cadernos = h("div.card", { style: { marginTop: "16px" } });
 
   el.append(filtros, h("div.card", { style: { marginTop: "16px" } }, acoes, h("div.sep"), lista, pag), cadernos);

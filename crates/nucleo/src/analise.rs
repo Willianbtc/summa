@@ -77,7 +77,23 @@ fn evento_de(r: &Resp, it: &ItemInfo, w: f64) -> Option<Evento> {
         return None;
     }
     let (disc, no) = it.chave();
-    Some(Evento { t: r.t, disc, no, y: r.y, cz: r.certeza, c: it.c, b: it.b, vb: it.vb, w })
+    Some(Evento { t: r.t, disc, no, y: r.y, cz: r.certeza, c: it.c, b: it.b, vb: it.vb, w, foco: escolhida(r.modo.as_deref()) })
+}
+
+/// Rating de uma disciplina: θ equivalente nas vagas dela, com a incerteza honesta (a camada
+/// da disciplina é uma só para os assuntos dela; o geral entra pela carga). D-059.
+pub fn rating_da_disciplina(m: &Modelo, cc: &Concurso, di: usize, ativo: bool, t: i64) -> Rating {
+    let tp = m.theta_disciplina(cc, di, t);
+    liga::rating_de(tp.theta, tp.sd, tp.esperado, 0, ativo)
+}
+
+/// D-059: o assunto desta resposta foi escolhido pelo próprio atleta (ranqueada por matéria,
+/// treino por filtro, caderno, aula)? Então ela mede a disciplina e o nó, nunca o nível geral:
+/// quem treina só a matéria em que é forte não sobe nas outras por tabela. Ranqueada geral,
+/// simulado, Fluxo, revisão e pontos fracos têm o assunto escolhido pelo edital ou pelo
+/// algoritmo e continuam medindo tudo.
+pub fn escolhida(modo: Option<&str>) -> bool {
+    matches!(modo, Some("materia" | "treino" | "caderno" | "aula"))
 }
 
 /// Modelo de CONHECIMENTO: todas as respostas (repetidas pesam menos).
@@ -205,6 +221,15 @@ impl Banco {
         Ok(liga::rating(&m, &cc, self.ativo_em_simulado(usuario, concurso)?, agora()))
     }
 
+    /// Rating de uma disciplina do edital (índice em `cc.disc`), o mesmo do painel (D-059).
+    pub fn rating_disciplina(&self, usuario: i64, concurso: &str, di: usize) -> Result<Rating> {
+        let cc = self.concurso(concurso)?;
+        let itens = self.itens()?;
+        let resps = self.respostas_usuario(usuario)?;
+        let m = modelo_ranqueado(&resps, &itens, None);
+        Ok(rating_da_disciplina(&m, &cc, di, self.ativo_em_simulado(usuario, concurso)?, agora()))
+    }
+
     pub fn registrar_rating(&self, usuario: i64, concurso: &str, sessao: Option<i64>) -> Result<Rating> {
         let r = self.rating(usuario, concurso, None)?;
         self.c.execute(
@@ -297,14 +322,12 @@ impl Banco {
         for (di, d) in cc.disc.iter().enumerate() {
             let vs: Vec<_> = vagas.iter().filter(|v| v.d == di).collect();
             let wt: f64 = vs.iter().map(|v| v.w).sum::<f64>().max(1e-9);
-            let (mut th, mut var, mut dom) = (0.0, 0.0, 0.0);
+            let mut dom = 0.0;
             for v in &vs {
-                let h = mr.habilidade(&cc, &v.a, t);
-                th += v.w / wt * h.m;
-                var += (v.w / wt).powi(2) * h.v;
                 dom += v.w / wt * mk.dominio(&cc, &v.a, t).p;
             }
-            let rd = liga::rating_de(th, var.sqrt(), dom, 0, ativo);
+            // D-059: a mesma conta do rating geral, só com as vagas da disciplina
+            let rd = rating_da_disciplina(&mr, &cc, di, ativo, t);
             let assuntos: Vec<Value> = cc
                 .spec
                 .disciplinas

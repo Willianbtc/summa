@@ -9,7 +9,11 @@ import { descartarPartida } from "./historico.js";
 
 export async function render(el, params) {
   const s = params.dados || (await api("sessao", { sessao: params.sessao }));
-  const itens = s.itens || [];
+  // Fora da prova (treino, caderno, ranqueada, Fluxo), a lista é aberta: a que você não abriu
+  // não está "em branco", só ficou para depois (e continua inédita). Contam só as feitas.
+  const todos = s.itens || [];
+  const itens = s.feedback_imediato ? todos.filter((q) => q.resposta?.id) : todos;
+  const naoFeitas = todos.length - itens.length;
   const obj = itens.filter((q) => q.tipo === "me" || q.tipo === "ce");
   const certas = obj.filter((q) => q.resposta?.y === 1).length;
   const erradas = obj.filter((q) => q.resposta?.marcada && q.resposta?.y === 0).length;
@@ -36,9 +40,11 @@ export async function render(el, params) {
         (n.motivos || []).map((m) => h("div.mudo", { style: { fontSize: "12.5px" } }, "· " + m)))
         : h("div.kpi.num", `${certas}/${obj.length}`),
       h("div.linha", { style: { marginTop: "12px", gap: "6px 14px", flexWrap: "wrap", whiteSpace: "nowrap" } },
-        h("span.certo.num", `✓ ${certas}`), h("span.errado.num", `✗ ${erradas}`), h("span.mudo.num", `○ ${brancas} em branco`),
+        h("span.certo.num", `✓ ${certas}`), h("span.errado.num", `✗ ${erradas}`), brancas || !s.feedback_imediato ? h("span.mudo.num", `○ ${brancas} em branco`) : null,
         devolvidas ? h("span.mudo.num", { title: "Questões que você disse não ter lido: fora das contas e inéditas de novo" }, `↩ ${devolvidas} devolvida${devolvidas > 1 ? "s" : ""}`) : null,
         h("span.mudo.num", `⏱ ${duracao(tempo)}`)),
+      naoFeitas > 0 ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" } },
+        `${naoFeitas} da lista ficaram para depois: não contam em nada e continuam inéditas.`) : null,
       s.nao_alcancadas ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "8px" }, title: "Na psicometria, questão não alcançada não mede o que você sabe" },
         `${s.nao_alcancadas} em branco depois da última que você tocou: contam na nota, como na prova real, mas não no rating nem no domínio (você não chegou nelas). Voltam como inéditas.`) : null),
     h("div.card",

@@ -119,19 +119,20 @@ pub fn prever(m: &Modelo, cc: &Concurso, o: &OpcoesPrevisao) -> Previsao {
     let a_i: HashMap<&str, usize> = asss.iter().enumerate().map(|(i, a)| (a.as_str(), i)).collect();
     let hab: Vec<_> = asss.iter().map(|a| m.habilidade(cc, a, o.t)).collect();
     let g = hab.first().map_or((m.g.m, m.g.v), |h| h.g);
-    // disciplina: média das camadas de disciplina dos assuntos dela
-    let dm: Vec<(f64, f64)> = comp
+    // disciplina: média das camadas de disciplina dos assuntos dela (e da carga no geral, D-059)
+    let (dm, bdm): (Vec<(f64, f64)>, Vec<f64>) = comp
         .iter()
         .map(|x| {
             let k = x.assuntos.len().max(1) as f64;
-            let (s, v) = x.assuntos.iter().fold((0.0, 0.0), |(s, v), (a, _)| {
+            let (s, v, b) = x.assuntos.iter().fold((0.0, 0.0, 0.0), |(s, v, b), (a, _)| {
                 let h = &hab[a_i[a.as_str()]];
-                (s + h.d.0, v + h.d.1)
+                (s + h.d.0, v + h.d.1, b + h.bd)
             });
-            (s / k, v / k)
+            ((s / k, v / k), b / k)
         })
-        .collect();
+        .unzip();
     let am: Vec<(f64, f64)> = hab.iter().map(|h| h.a).collect();
+    let bam: Vec<f64> = hab.iter().map(|h| h.ba).collect();
     let aj: Vec<f64> = asss.iter().map(|a| o.ajuste.get(a).copied().unwrap_or(0.0)).collect();
     let pt = &cc.spec.pontuacao;
     let cls = &cc.spec.classificacao;
@@ -207,12 +208,16 @@ pub fn prever(m: &Modelo, cc: &Concurso, o: &OpcoesPrevisao) -> Previsao {
                 ac.push((s, ai));
             }
         }
-        let tg = g.0 + o.ajuste_global + (g.1 + o.sd_extra * o.sd_extra).sqrt() * r.n();
+        let zg = r.n();
+        let tg = g.0 + o.ajuste_global + (g.1 + o.sd_extra * o.sd_extra).sqrt() * zg;
+        // D-059: o desvio sorteado do geral entra em cada camada pela carga dela (a matéria
+        // medida pelo foco não herda a incerteza do geral)
+        let dev = g.1.sqrt() * zg;
         for i in 0..discs.len() {
-            t_d[i] = dm[i].0 + dm[i].1.sqrt() * r.n();
+            t_d[i] = dm[i].0 + bdm[i] * dev + dm[i].1.sqrt() * r.n();
         }
         for i in 0..asss.len() {
-            t_a[i] = am[i].0 + aj[i] + am[i].1.sqrt() * r.n();
+            t_a[i] = am[i].0 + aj[i] + bam[i] * dev + am[i].1.sqrt() * r.n();
         }
         let delta = cc.spec.ajuste_dificuldade + 0.25 * r.n();
         // sorteios da classificação e da redação: sempre os mesmos 6, antes das questões

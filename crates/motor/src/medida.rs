@@ -17,6 +17,15 @@
 //! quando as respostas recentes caem sempre do mesmo lado da previsão: quem melhorou rápido
 //! não fica preso ao passado ruim (nem quem piorou, ao passado bom).
 //!
+//! **Evidência escolhida (D-059).** A questão cujo assunto o PRÓPRIO atleta escolheu (por matéria,
+//! treino por filtro, caderno, aula) não diz nada sobre o nível geral: quem estuda só
+//! Matemática Financeira fica bom em Matemática Financeira, não em Português. Essa resposta
+//! entra com "corte" (cut feedback): mexe só na disciplina e no nó dela, nunca na camada geral.
+//! Para a nota da disciplina não herdar a incerteza do geral, cada camada guarda a sua carga
+//! `b` no geral (componente = m + b·θ_geral + resíduo): a evidência escolhida empurra a carga
+//! para −1, e a disciplina passa a ser medida por si mesma (o geral se cancela na soma). Sem
+//! evidência escolhida, b = 0 e o modelo é exatamente o de antes.
+//!
 //! Diferença do site Órbita: as camadas não são os assuntos de UM concurso, e sim os nós
 //! da taxonomia canônica (ou chaves locais quando a questão não tem taxonomia). Assim, o
 //! que você aprende de crase no simulado do BB já vale para a crase do INSS.
@@ -95,10 +104,14 @@ pub struct Comp {
     pub m: f64,
     pub v: f64,
     pub t: Option<i64>,
+    /// Carga na camada geral (D-059): o componente vale `m + b·θ_geral + resíduo`, e `v` é a
+    /// variância do resíduo. 0 = independente do geral (todo o modelo antes da evidência escolhida).
+    #[serde(default)]
+    pub b: f64,
 }
 impl Comp {
     fn novo(m: f64, v: f64) -> Self {
-        Comp { m, v, t: None }
+        Comp { m, v, t: None, b: 0.0 }
     }
     /// Leva o componente até o instante t: variância cresce; desvio volta devagar à média.
     fn avancar(&mut self, t: i64, q: f64, vmax: f64, meia_vida: f64) {
@@ -107,7 +120,9 @@ impl Comp {
                 let dias = (t - t0) as f64 / DIA_MS;
                 self.v = (self.v + q * dias).min(vmax);
                 if meia_vida > 0.0 {
-                    self.m *= 0.5f64.powf(dias / meia_vida);
+                    let f = 0.5f64.powf(dias / meia_vida);
+                    self.m *= f;
+                    self.b *= f;
                 }
             }
         }
@@ -120,6 +135,14 @@ impl Comp {
         let dias = self.t.map_or(0.0, |t0| ((t - t0) as f64 / DIA_MS).max(0.0));
         let m = if meia_vida > 0.0 { self.m * 0.5f64.powf(dias / meia_vida) } else { self.m };
         (m, (self.v + q * dias).min(vmax))
+    }
+    /// Carga no geral no instante t (volta a 0 com a mesma meia-vida da média).
+    fn carga_em(&self, t: i64, meia_vida: f64) -> f64 {
+        if self.b == 0.0 || meia_vida <= 0.0 {
+            return self.b;
+        }
+        let dias = self.t.map_or(0.0, |t0| ((t - t0) as f64 / DIA_MS).max(0.0));
+        self.b * 0.5f64.powf(dias / meia_vida)
     }
 }
 
@@ -144,6 +167,10 @@ pub struct Evento {
     /// Multiplicador do peso da observação (questão repetida pesa menos: a pessoa pode
     /// lembrar do gabarito em vez de saber o conteúdo).
     pub w: f64,
+    /// Assunto escolhido pelo próprio atleta (ranqueada por matéria, treino por filtro, caderno, aula): a
+    /// resposta mede a disciplina e o nó, nunca a camada geral (D-059).
+    #[serde(default)]
+    pub foco: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -155,7 +182,9 @@ pub struct Prequencial {
     pub faixas: [[f64; 2]; 10],
 }
 
-/// Habilidade num nó/assunto: média e variância totais, e as três camadas.
+/// Habilidade num nó/assunto: média e variância totais, e as três camadas. `d` e `a` trazem a
+/// média (já com a carga no geral) e a variância do RESÍDUO; `bd` e `ba` são as cargas no
+/// geral (D-059). Total = (1 + bd + ba)²·g.v + d.v + a.v.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Hab {
     pub m: f64,
@@ -163,6 +192,8 @@ pub struct Hab {
     pub g: (f64, f64),
     pub d: (f64, f64),
     pub a: (f64, f64),
+    pub bd: f64,
+    pub ba: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,7 +258,11 @@ impl Modelo {
 
         let branco = ev.y.is_none();
         let c = if branco { 0.0 } else { ev.c };
-        let prev = p_int(g.m + d.m + a.m, g.v + d.v + a.v, ev.b, ev.vb, ev.c);
+        // D-059: cada camada vale m + b·θ_geral; a soma carrega (1 + bd + ba) do geral
+        let carga = 1.0 + d.b + a.b;
+        let hm = g.m * carga + d.m + a.m;
+        let hv = carga * carga * g.v + d.v + a.v;
+        let prev = p_int(hm, hv, ev.b, ev.vb, ev.c);
         // Avaliação prequencial (prevê, depois aprende): só respostas dadas, binárias e
         // INÉDITAS (D-028). A repetida mede memória do gabarito e deixava a auditoria bonita
         // demais: o modelo "acertava" que a pessoa ia acertar a questão que já tinha visto.
@@ -245,7 +280,8 @@ impl Modelo {
         // Mudança de nível (D-027): se as respostas inéditas vêm caindo sempre do mesmo lado da
         // previsão (melhorou ou piorou de verdade), a habilidade geral ganha incerteza e o
         // modelo passa a ouvir mais o que é recente. Estável, nada muda (o limiar segura o ruído).
-        if let Some(y) = ev.y {
+        // A evidência escolhida não mexe no geral, nem na incerteza dele (D-059).
+        if let (Some(y), false) = (ev.y, ev.foco) {
             if (y == 0.0 || y == 1.0) && ev.w >= 0.999 {
                 let e = (y - prev) / (prev * (1.0 - prev)).max(1e-4).sqrt();
                 let al = param::ALFA_SURPRESA;
@@ -257,7 +293,7 @@ impl Modelo {
                 }
             }
         }
-        let z = g.m + d.m + a.m - ev.b;
+        let z = hm - ev.b;
         let s = sig(z);
         let y = ev.y.unwrap_or(0.0);
         let w_base = if branco {
@@ -272,11 +308,30 @@ impl Modelo {
         let pp = c + (1.0 - c) * s;
         let dp = (1.0 - c) * s * (1.0 - s);
         let r = (pp * (1.0 - pp)).max(1e-4) / w;
-        let ss = dp * dp * (g.v + d.v + a.v + ev.vb) + r;
-        for k in [&mut g, &mut d, &mut a] {
-            let kk = k.v * dp / ss;
-            k.m += kk * (y - pp);
-            k.v = (k.v - k.v * k.v * dp * dp / ss).max(param::VMIN);
+        if ev.foco {
+            // D-059, corte: dado o geral, a resposta informa só o resíduo da disciplina e do nó.
+            // A média e a variância do geral ficam; a carga no geral anda para −carga (a
+            // disciplina passa a ser medida por si mesma).
+            let ss = dp * dp * (d.v + a.v + ev.vb) + r;
+            for k in [&mut d, &mut a] {
+                let kk = k.v * dp / ss;
+                k.b -= kk * dp * carga;
+                k.m += kk * (y - pp) + kk * dp * carga * g.m;
+                k.v = (k.v - k.v * k.v * dp * dp / ss).max(param::VMIN);
+            }
+        } else {
+            // (a variância do geral pode ter crescido no detector acima)
+            let hv = carga * carga * g.v + d.v + a.v;
+            let ss = dp * dp * (hv + ev.vb) + r;
+            // geral: covariância com a soma = carga·g.v
+            let cg = carga * g.v;
+            g.m += cg * dp / ss * (y - pp);
+            g.v = (g.v - cg * cg * dp * dp / ss).max(param::VMIN);
+            for k in [&mut d, &mut a] {
+                let kk = k.v * dp / ss;
+                k.m += kk * (y - pp);
+                k.v = (k.v - k.v * k.v * dp * dp / ss).max(param::VMIN);
+            }
         }
         self.g = g;
         self.d.insert(ev.disc.clone(), d);
@@ -299,9 +354,18 @@ impl Modelo {
     /// Habilidade num nó agora (sem alterar o modelo).
     pub fn habilidade_no(&self, disc: &str, no: &str, t: i64) -> Hab {
         let g = self.g.em(t, param::QG, param::V0, 0.0);
-        let d = self.d.get(disc).map_or((0.0, param::VD), |c| c.em(t, param::QD, param::VD, param::MEIA_VIDA));
-        let a = self.a.get(no).map_or((0.0, param::VA), |c| c.em(t, param::QA, param::VA, param::MEIA_VIDA));
-        Hab { m: g.0 + d.0 + a.0, v: g.1 + d.1 + a.1, g, d, a }
+        let (d, bd) = self.d.get(disc).map_or(((0.0, param::VD), 0.0), |c| {
+            let (m, v) = c.em(t, param::QD, param::VD, param::MEIA_VIDA);
+            let b = c.carga_em(t, param::MEIA_VIDA);
+            ((m + b * g.0, v), b)
+        });
+        let (a, ba) = self.a.get(no).map_or(((0.0, param::VA), 0.0), |c| {
+            let (m, v) = c.em(t, param::QA, param::VA, param::MEIA_VIDA);
+            let b = c.carga_em(t, param::MEIA_VIDA);
+            ((m + b * g.0, v), b)
+        });
+        let carga = 1.0 + bd + ba;
+        Hab { m: g.0 + d.0 + a.0, v: carga * carga * g.1 + d.1 + a.1, g, d, a, bd, ba }
     }
 
     /// Habilidade num assunto de uma spec (combina os nós mapeados, com peso).
@@ -310,7 +374,7 @@ impl Modelo {
         let chaves = cc.chaves(assunto);
         let tot: f64 = chaves.iter().map(|k| k.peso).sum::<f64>().max(1e-12);
         let g = self.g.em(t, param::QG, param::V0, 0.0);
-        let (mut dm, mut dv, mut am, mut av) = (0.0, 0.0, 0.0, 0.0);
+        let (mut dm, mut dv, mut am, mut av, mut bd, mut ba) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         for k in &chaves {
             let w = k.peso / tot;
             let h = self.habilidade_no(&k.disc, &k.no, t);
@@ -318,8 +382,11 @@ impl Modelo {
             dv += w * h.d.1;
             am += w * h.a.0;
             av += w * h.a.1;
+            bd += w * h.bd;
+            ba += w * h.ba;
         }
-        Hab { m: g.0 + dm + am, v: g.1 + dv + av, g, d: (dm, dv), a: (am, av) }
+        let carga = 1.0 + bd + ba;
+        Hab { m: g.0 + dm + am, v: carga * carga * g.1 + dv + av, g, d: (dm, dv), a: (am, av), bd, ba }
     }
 
     /// Chance de acertar um item médio do banco deste assunto (integrada na incerteza).
@@ -338,7 +405,19 @@ impl Modelo {
     /// θ equivalente na prova: a habilidade uniforme que daria a mesma nota esperada no
     /// edital inteiro, com o peso de cada assunto.
     pub fn theta_prova(&self, cc: &Concurso, t: i64) -> ThetaProva {
-        let vagas = cc.vagas();
+        self.theta_de(cc, t, None)
+    }
+
+    /// θ equivalente numa disciplina do edital (índice em `cc.disc`): a mesma conta da prova,
+    /// só com as vagas dela. É a base do rating da disciplina (D-059): a incerteza do geral
+    /// entra pela carga, a da disciplina inteira (não dividida entre os assuntos, que dividem a
+    /// mesma camada de disciplina).
+    pub fn theta_disciplina(&self, cc: &Concurso, di: usize, t: i64) -> ThetaProva {
+        self.theta_de(cc, t, Some(di))
+    }
+
+    fn theta_de(&self, cc: &Concurso, t: i64, so: Option<usize>) -> ThetaProva {
+        let vagas: Vec<_> = cc.vagas().into_iter().filter(|x| so.map_or(true, |d| x.d == d)).collect();
         if vagas.is_empty() {
             return ThetaProva { theta: self.g.m, sd: self.g.v.sqrt(), esperado: 0.0 };
         }
@@ -346,7 +425,7 @@ impl Modelo {
         let mut e = 0.0;
         let mut w_d: HashMap<String, f64> = HashMap::new();
         let mut w_a: HashMap<String, f64> = HashMap::new();
-        let mut v = self.g.em(t, param::QG, param::V0, 0.0).1;
+        let gv = self.g.em(t, param::QG, param::V0, 0.0).1;
         for x in &vagas {
             let h = self.habilidade(cc, &x.a, t);
             let mu = cc.banco_de(&x.a).0;
@@ -371,7 +450,16 @@ impl Modelo {
                 hi = th;
             }
         }
-        // Variância da média ponderada de componentes independentes.
+        // Variância da média ponderada: o geral com a carga somada (D-059) e os resíduos
+        // independentes.
+        let mut carga = 1.0;
+        for (dk, w) in &w_d {
+            carga += w * self.d.get(dk).map_or(0.0, |c| c.carga_em(t, param::MEIA_VIDA));
+        }
+        for (ak, w) in &w_a {
+            carga += w * self.a.get(ak).map_or(0.0, |c| c.carga_em(t, param::MEIA_VIDA));
+        }
+        let mut v = carga * carga * gv;
         for (dk, w) in &w_d {
             let dv = self.d.get(dk).map_or(param::VD, |c| c.em(t, param::QD, param::VD, param::MEIA_VIDA).1);
             v += w * w * dv;
@@ -408,7 +496,7 @@ mod testes {
     use crate::num::Rng;
 
     fn ev(t: i64, no: &str, y: Option<f64>, b: f64) -> Evento {
-        Evento { t, disc: "lp".into(), no: no.into(), y, cz: None, c: 0.2, b, vb: param::VB, w: 1.0 }
+        Evento { t, disc: "lp".into(), no: no.into(), y, cz: None, c: 0.2, b, vb: param::VB, w: 1.0, foco: false }
     }
 
     #[test]
@@ -461,7 +549,7 @@ mod testes {
                 let y = if r.u() < p { 1.0 } else { 0.0 };
                 let no = format!("n{}", i % 6);
                 let t = (i as f64 * DIA_MS / 6.0) as i64;
-                m.observar(&Evento { t, disc: "d".into(), no, y: Some(y), cz: None, c: 0.2, b, vb: 0.0, w: 1.0 });
+                m.observar(&Evento { t, disc: "d".into(), no, y: Some(y), cz: None, c: 0.2, b, vb: 0.0, w: 1.0, foco: false });
             }
             let tfim = (360.0 * DIA_MS / 6.0) as i64;
             // média dos nós
@@ -501,7 +589,7 @@ mod testes {
                     let b = r.n() * 0.8;
                     let y = if r.u() < 0.2 + 0.8 * sig(theta - b) { 1.0 } else { 0.0 };
                     let t = ((dia as f64 + j as f64 / 30.0) * DIA_MS) as i64;
-                    m.observar(&Evento { t, disc: "d".into(), no: format!("n{}", j % 6), y: Some(y), cz: None, c: 0.2, b, vb: 0.0, w: 1.0 });
+                    m.observar(&Evento { t, disc: "d".into(), no: format!("n{}", j % 6), y: Some(y), cz: None, c: 0.2, b, vb: 0.0, w: 1.0, foco: false });
                 }
             }
             let tf = (35.0 * DIA_MS) as i64;
@@ -532,7 +620,7 @@ mod testes {
                     let p = 0.2 + 0.8 * sig(theta - b);
                     let y = if r.u() < p { 1.0 } else { 0.0 };
                     let t = ((dia as f64 + j as f64 / por_dia as f64) * DIA_MS) as i64;
-                    m.observar(&Evento { t, disc: "d".into(), no: format!("n{}", j % 6), y: Some(y), cz: None, c: 0.2, b, vb: 0.0, w: 1.0 });
+                    m.observar(&Evento { t, disc: "d".into(), no: format!("n{}", j % 6), y: Some(y), cz: None, c: 0.2, b, vb: 0.0, w: 1.0, foco: false });
                 }
                 let tf = ((dia + 1) as f64 * DIA_MS) as i64;
                 let est: f64 = (0..6).map(|k| m.habilidade_no("d", &format!("n{k}"), tf).m).sum::<f64>() / 6.0;
@@ -559,6 +647,174 @@ mod testes {
             }
         }
         println!("estável θ 0.5: erro quadrático médio {:.3}", (ss / n).sqrt());
+    }
+
+
+    /// Cenário fixo para conferir números (base da regressão "sem foco, nada muda").
+    pub(crate) fn cenario_fixo() -> (crate::spec::Concurso, Vec<Evento>) {
+        use crate::spec::{Chave, Spec};
+        let s: Spec = serde_json::from_str(
+            r#"{"id":"t","disciplinas":[
+                {"id":"lp","questoes":10,"assuntos":[{"id":"crase","questoes":5},{"id":"regencia","questoes":5}]},
+                {"id":"mat","questoes":10,"assuntos":[{"id":"juros","questoes":9},{"id":"raro","questoes":1}]}],
+              "classificacao":{"corte":0.6}}"#,
+        )
+        .unwrap();
+        let mut cc = crate::spec::Concurso::novo(s);
+        for (a, d) in [("crase", "lp"), ("regencia", "lp"), ("juros", "mat"), ("raro", "mat")] {
+            cc.mapa.insert(a.into(), vec![Chave { disc: d.into(), no: a.into(), peso: 1.0 }]);
+            cc.banco.insert(a.into(), (0.0, 0.5));
+        }
+        let mut r = Rng::new(77);
+        let nos = [("lp", "crase"), ("lp", "regencia"), ("mat", "juros"), ("mat", "raro")];
+        let mut evs = Vec::new();
+        for i in 0..240 {
+            let (d, n) = nos[(r.u() * 4.0) as usize % 4];
+            let b = 0.8 * r.n();
+            let verdade = if d == "mat" { 1.2 } else { -0.3 } + if i > 150 { 0.6 } else { 0.0 };
+            let p = 0.2 + 0.8 * sig(verdade - b);
+            let u = r.u();
+            let y = if u < 0.05 { None } else if r.u() < p { Some(1.0) } else { Some(0.0) };
+            let cz = if r.u() < 0.5 { Some(((r.u() * 3.0) as u8).min(2)) } else { None };
+            let w = if r.u() < 0.2 { 0.5 } else { 1.0 };
+            evs.push(Evento { t: i as i64 * 3_600_000 * 7, disc: d.into(), no: n.into(), y, cz, c: 0.2, b, vb: param::VB, w, foco: false });
+        }
+        (cc, evs)
+    }
+
+    /// D-059: sem evidência escolhida o modelo é EXATAMENTE o de antes (números tirados da
+    /// versão 8, antes do corte, no mesmo cenário).
+    #[test]
+    fn sem_foco_os_numeros_nao_mudam() {
+        let (cc, evs) = cenario_fixo();
+        let m = Modelo::replay(&evs);
+        let t = evs.last().unwrap().t + 86_400_000 * 20;
+        let perto = |x: f64, y: f64| assert!((x - y).abs() < 1e-9, "{x} x {y}");
+        let nos = [
+            ("lp", "crase", -0.743423496389, 0.450924239680),
+            ("lp", "regencia", -0.399383261167, 0.441513723027),
+            ("mat", "juros", 1.452982942479, 0.467765151452),
+            ("mat", "raro", 1.251004406552, 0.454352857800),
+            ("x", "y", 0.207862886519, 0.816240613011),
+        ];
+        for (d, n, mm, vv) in nos {
+            let h = m.habilidade_no(d, n, t);
+            perto(h.m, mm);
+            perto(h.v, vv);
+        }
+        for (a, p, sd) in [("crase", 0.472893360621, 0.671508927476), ("regencia", 0.529895645573, 0.664464990069),
+                           ("juros", 0.826413229019, 0.683933587019), ("raro", 0.801287506228, 0.674057013761)] {
+            let dm = m.dominio(&cc, a, t);
+            perto(dm.p, p);
+            perto(dm.sd, sd);
+        }
+        let tp = m.theta_prova(&cc, t);
+        perto(tp.theta, 0.320485137012);
+        perto(tp.sd, 0.458406347933);
+        perto(tp.esperado, 0.663553983363);
+        let mut o = crate::previsao::OpcoesPrevisao::em(t);
+        o.n = 3000;
+        o.ajuste_global = 0.1;
+        o.sd_extra = 0.2;
+        let p = crate::previsao::prever(&m, &cc, &o);
+        perto(p.esperado, 13.499);
+        perto(p.p_aprov, 0.716);
+        perto(p.p_imed, 0.233333333333);
+        assert_eq!(m.preq.n, 179);
+        perto(m.preq.brier, 34.187960727791);
+        perto(m.surpresa, 0.092880850982);
+    }
+
+    /// Responde `n` questões de um nó com habilidade verdadeira `verdade`.
+    fn treinar(m: &mut Modelo, r: &mut Rng, t0: i64, n: usize, disc: &str, no: &str, verdade: f64, foco: bool) -> i64 {
+        let mut t = t0;
+        for _ in 0..n {
+            let b = verdade + 0.6 * r.n();
+            let y = if r.u() < 0.2 + 0.8 * sig(verdade - b) { 1.0 } else { 0.0 };
+            m.observar(&Evento { t, disc: disc.into(), no: no.into(), y: Some(y), cz: None, c: 0.2, b, vb: 0.1, w: 1.0, foco });
+            t += 20 * 60_000;
+        }
+        t
+    }
+
+    /// D-059: 300 questões escolhidas só de Matemática (onde a pessoa é forte) não mexem no
+    /// geral nem em Português; do jeito antigo, Português subia junto sem ninguém estudar.
+    #[test]
+    fn foco_nao_sobe_as_outras_materias() {
+        let mut r = Rng::new(11);
+        let mut com = Modelo::novo();
+        let t = treinar(&mut com, &mut r, 0, 300, "mat", "juros", 2.0, true);
+        let lp = com.habilidade_no("lp", "crase", t);
+        let nada = Modelo::novo().habilidade_no("lp", "crase", t);
+        assert!((lp.m - nada.m).abs() < 1e-12 && (lp.v - nada.v).abs() < 1e-9, "Português mudou: {lp:?}");
+        assert_eq!(com.g.m, 0.0);
+
+        let mut r = Rng::new(11);
+        let mut antigo = Modelo::novo();
+        let t = treinar(&mut antigo, &mut r, 0, 300, "mat", "juros", 2.0, false);
+        let lp_antigo = antigo.habilidade_no("lp", "crase", t);
+        assert!(lp_antigo.m > 0.8, "o vazamento que o corte evita: {lp_antigo:?}");
+        println!("Português depois de 300 de Matemática: antigo {:.2} ± {:.2}, com corte {:.2} ± {:.2}",
+                 lp_antigo.m, lp_antigo.v.sqrt(), lp.m, lp.v.sqrt());
+    }
+
+    /// D-059: a matéria treinada por foco fica medida com precisão, mesmo sem nada sobre o
+    /// geral (a carga no geral vai a −1 e a incerteza dele sai da soma).
+    #[test]
+    fn foco_mede_a_materia_com_precisao() {
+        let mut errs = Vec::new();
+        for s in 0..20 {
+            let mut r = Rng::new(100 + s);
+            let mut m = Modelo::novo();
+            let t = treinar(&mut m, &mut r, 0, 300, "mat", "juros", 2.0, true);
+            let h = m.habilidade_no("mat", "juros", t);
+            assert!(h.v.sqrt() < 0.3, "sd {}", h.v.sqrt());
+            assert!((1.0 + h.bd + h.ba).abs() < 0.15, "carga {}", 1.0 + h.bd + h.ba);
+            errs.push(h.m - 2.0);
+        }
+        let media = errs.iter().sum::<f64>() / errs.len() as f64;
+        assert!(media.abs() < 0.3, "viés {media}");
+    }
+
+    /// D-059: na prova, a matéria treinada por foco pesa só o que pesa no edital, e a nota
+    /// esperada nas outras continua a de quem não foi medido.
+    #[test]
+    fn foco_pesa_na_prova_so_pelo_peso_da_materia() {
+        let (cc, _) = cenario_fixo();
+        let mut r = Rng::new(5);
+        let mut m = Modelo::novo();
+        let t = treinar(&mut m, &mut r, 0, 300, "mat", "juros", 2.0, true);
+        let nada = Modelo::novo();
+        let d0 = nada.dominio(&cc, "crase", t);
+        let d1 = m.dominio(&cc, "crase", t);
+        assert!((d0.p - d1.p).abs() < 1e-9, "crase {} x {}", d0.p, d1.p);
+        let juros = m.dominio(&cc, "juros", t);
+        assert!(juros.p > 0.8 && juros.sd < 0.35, "{juros:?}");
+        // a nota esperada sobe pela metade de matemática, não pela prova inteira
+        let e0 = nada.theta_prova(&cc, t).esperado;
+        let tp = m.theta_prova(&cc, t);
+        assert!(tp.esperado > e0 + 0.08 && tp.esperado < e0 + 0.25, "{e0} -> {}", tp.esperado);
+        // e o resto da prova, sem medida, segura a incerteza (o rating não fica firme)
+        assert!(tp.sd > 0.5, "sd {}", tp.sd);
+        println!("prova: nada {:.3}, foco em mat {:.3} (sd {:.2}); juros p {:.2} sd {:.2}", e0, tp.esperado, tp.sd, juros.p, juros.sd);
+    }
+
+    /// D-059: depois do foco, a ranqueada geral e o simulado acertam o geral sem desfazer o
+    /// que o foco mediu.
+    #[test]
+    fn geral_depois_do_foco() {
+        let mut r = Rng::new(9);
+        let mut m = Modelo::novo();
+        let mut t = treinar(&mut m, &mut r, 0, 200, "mat", "juros", 2.0, true);
+        for _ in 0..40 {
+            t = treinar(&mut m, &mut r, t, 2, "lp", "crase", -0.5, false);
+            t = treinar(&mut m, &mut r, t, 2, "lp", "regencia", -0.5, false);
+            t = treinar(&mut m, &mut r, t, 1, "mat", "juros", 2.0, false);
+        }
+        let mat = m.habilidade_no("mat", "juros", t);
+        let lp = m.habilidade(&cenario_fixo().0, "crase", t);
+        assert!((mat.m - 2.0).abs() < 0.45, "mat {mat:?}");
+        assert!((lp.m + 0.5).abs() < 0.5, "lp {lp:?}");
     }
 
     #[test]

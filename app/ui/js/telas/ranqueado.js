@@ -1,7 +1,7 @@
 // RANQUEADO — visual de liga, régua fixa e justa como a do xadrez.
 import { api, h, num, pct } from "../lib/base.js";
 import { emblema, linha, CORES_FAIXA } from "../lib/graficos.js";
-import { S } from "../app.js";
+import { S, ir } from "../app.js";
 
 export async function render(el) {
   const [r, hist, p] = await Promise.all([
@@ -42,11 +42,13 @@ export async function render(el) {
       h("li", h("b", "Conservador. "), "O número exibido é o limite inferior de 84% de confiança (θ − 1 desvio), como no TrueSkill. Pouca medida = rating baixo, mesmo acertando tudo."),
       h("li", h("b", "Só a primeira resposta conta. "), "Como nos problemas do chess.com: rever uma questão mede memória do gabarito, não habilidade. Treino e revisão não mexem no rating."),
       h("li", h("b", "Dificuldade descontada. "), "Teoria de Resposta ao Item: acertar a difícil vale mais que acertar a fácil; acertar no chute quase não prova nada; a chance de acerto ao acaso (1/5, 1/2) é descontada."),
+      h("li", h("b", "Matéria sem inflar. "), "Na Ranqueada por matéria você escolhe a matéria: conta inteiro no rating dela e, no geral, só pelo peso dela na prova. Ficar forte em uma matéria não sobe as outras por tabela."),
       h("li", h("b", "Honesto com o tempo. "), "Parado, a incerteza cresce e o rating conservador cai devagar. Mestre ou acima exige um simulado completo nos últimos 21 dias.")));
 
   const discs = h("div.card",
     h("h3", "Por disciplina"),
-    h("table.tabela", p.disciplinas.map((d) => h("tr", h("td", { style: { width: "36px" } }, emblema(d.faixa.nivel, 30)), h("td", d.nome), h("td.num", num(d.rating)), h("td", { style: { color: CORES_FAIXA[d.faixa.nivel] } }, d.faixa.rotulo)))));
+    h("table.tabela", p.disciplinas.map((d) => h("tr", h("td", { style: { width: "36px" } }, emblema(d.faixa.nivel, 30)), h("td", d.nome), h("td.num", num(d.rating)), h("td", { style: { color: CORES_FAIXA[d.faixa.nivel] } }, d.faixa.rotulo),
+      h("td", { style: { textAlign: "right" } }, h("button.btn.peq.fantasma", { title: "Ranqueada só desta matéria: o Summa escolhe cada questão, você para quando quiser", on: { click: () => ir("jogar", { aba: "materia", disciplina: d.id }) } }, "Jogar só esta"))))));
 
   el.append(heroi,
     h("div.grade.g2", { style: { marginTop: "16px" } }, h("div.card", h("h3", "Histórico"), linha(hist.map((x) => ({ x: x.t, y: x.r })), { altura: 220, faixas: faixas.map((x) => ({ y: x.min, rotulo: x.nome })) })), discs),
