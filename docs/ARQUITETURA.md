@@ -54,6 +54,8 @@ pasta do atleta, e duas portas para o mesmo núcleo — as telas (app Tauri) e a
 | `importar.rs` | pacotes Summa, cadernos do Órbita, specs, correções, importação completa do Órbita, pasta `entrada/` |
 | `sessao.rs` | sessões: simulado, sob medida, avulsa (adaptativa), por matéria (avulsa com foco, D-059), treino, pontos fracos, revisão, caderno; responder; finalizar (nota pela banca, rating antes/depois, desempenho) |
 | `analise.rs` | modelo de conhecimento × modelo ranqueado, rating, agenda FSRS, painel, armadilhas, plano do dia, série semanal de θ, relatório para a IA |
+| `fluxo.rs` | Fluxo: próxima questão na hora, blocos com fim, sinais de pressa e cansaço, meta do dia, próximo passo (D-050, D-063) |
+| `pendencias.rs` | pendências (erro, branco, chute, ajuda) e quando são quitadas; lista da tela Revisão (D-063) |
 | `prompts.rs` | engenharia reversa da questão (avisa se já há aula), continuar aula, correção de discursiva/redação, leitura do bloco `<<<SUMMA … SUMMA>>>` |
 | `aulas.rs` | biblioteca de `aulas/*.html`: lê o bloco `<script id="summa-aula">`, cache na tabela `aulas`, deduz concurso/assunto/taxon pelas questões, filtros |
 | `api.rs` | **a API única das telas**: `despachar(estado, ação, args)` |

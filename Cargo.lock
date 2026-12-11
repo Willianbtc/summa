@@ -3827,7 +3827,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "summa-app"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "serde_json",
  "summa-nucleo",
@@ -3839,7 +3839,7 @@ dependencies = [
 
 [[package]]
 name = "summa-cli"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -3849,7 +3849,7 @@ dependencies = [
 
 [[package]]
 name = "summa-ferramenta-marca"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "ico",
@@ -3858,7 +3858,7 @@ dependencies = [
 
 [[package]]
 name = "summa-motor"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3866,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "summa-nucleo"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "chrono",

@@ -15,6 +15,7 @@ pub mod fluxo;
 pub mod foco;
 pub mod importar;
 pub mod pasta;
+pub mod pendencias;
 pub mod prompts;
 pub mod semente;
 pub mod sessao;
@@ -1098,7 +1099,7 @@ mod testes {
         // o Fluxo, sim, com o porquê
         let cc = b.concurso("ta").unwrap();
         let na_sessao: Vec<String> = do_pool.iter().cloned().collect();
-        let e = b.escolher_fluxo(u, &cc, &std::collections::HashMap::new(), &na_sessao, &HashSet::new()).unwrap();
+        let e = b.escolher_fluxo(u, &cc, &std::collections::HashMap::new(), &na_sessao, &HashSet::new(), 10).unwrap();
         assert!(["tb-ce", "tb-fcc", "tc-c1"].contains(&e.id.as_str()), "{}", e.id);
         assert!(e.porque.contains("outra banca"), "{}", e.porque);
         // na tela, ela aparece no assunto deste edital, marcada como de outra banca
@@ -1231,21 +1232,21 @@ mod testes {
     #[test]
     fn revisao_serve_questao_irma_e_conta_para_a_original() {
         // D-044: o FSRS decide quando; a questão servida é uma inédita do mesmo nó, e a resposta
-        // a ela é uma revisão do cartão da original. Erro com certeza volta na própria questão.
+        // a ela é uma revisão do cartão da original. Erro (pendência, D-063) volta na própria questão.
         let mut b = banco_mesma_banca();
         let u = b.criar_usuario("A", None).unwrap();
         b.definir_concurso_ativo(u, "ta").unwrap();
         let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "treino".into(), concurso: Some("ta".into()), quantidade: Some(30),
             filtro: Some(Filtro { taxon: Some("lp.sintaxe".into()), ..Default::default() }), ..Default::default() }).unwrap();
         let sid = s["id"].as_i64().unwrap();
-        // ta-c0 errada com dúvida; ta-r0 errada com certeza
+        // ta-c0 acertada com dúvida (não é pendência); ta-r0 errada com certeza
         b.c.execute("UPDATE sessao_itens SET questao = CASE ordem WHEN 1 THEN 'ta-c0' WHEN 2 THEN 'ta-r0' ELSE questao END WHERE sessao = ?1", [sid]).unwrap();
-        b.responder(sid, "ta-c0", Some("A"), Some(1), Some(30_000)).unwrap();
+        b.responder(sid, "ta-c0", Some("C"), Some(1), Some(30_000)).unwrap();
         b.responder(sid, "ta-r0", Some("A"), Some(2), Some(30_000)).unwrap();
         b.finalizar(sid, None).unwrap();
-        // três dias depois: as duas venceram
+        // vinte dias depois: as duas venceram
         let dia = 86_400_000i64;
-        b.c.execute("UPDATE respostas SET t = t - 3 * ?1", [dia]).unwrap();
+        b.c.execute("UPDATE respostas SET t = t - 20 * ?1", [dia]).unwrap();
         let r = b.iniciar_sessao(u, &OpcoesSessao { modo: "revisao".into(), concurso: Some("ta".into()), ..Default::default() }).unwrap();
         let ids: Vec<&str> = r["itens"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap()).collect();
         assert_eq!(ids.len(), 2, "{ids:?}");
@@ -1330,7 +1331,8 @@ mod testes {
         // errada fixada é confrontada nela mesma)
         let q1 = &s["itens"][0];
         assert_eq!(q1["revisao"], true, "{q1}");
-        assert!(q1["porque"].as_str().unwrap().starts_with("Revisão"), "{}", q1["porque"]);
+        // D-063: e, como todo erro, é pendência: o porquê diz isso
+        assert!(q1["porque"].as_str().unwrap().starts_with("Pendência"), "{}", q1["porque"]);
         assert_eq!(q1["id"], "tc-q00");
         assert!(q1["correta"].is_null(), "gabarito só depois de responder");
 
@@ -1363,6 +1365,127 @@ mod testes {
         assert_eq!(fim["estado"], "finalizada");
         // outra sessão encerrada não avança
         assert!(b.avancar_avulsa(sid).is_err());
+    }
+
+    #[test]
+    fn pendencia_de_erro_e_chute_volta_na_propria_questao_ate_acertar_com_certeza() {
+        // D-063
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("Atleta", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let s0 = b.iniciar_sessao(u, &OpcoesSessao { modo: "aula".into(), ids: Some(vec!["tc-q04".into(), "tc-q06".into(), "tc-q08".into()]), ..Default::default() }).unwrap();
+        let s0 = s0["id"].as_i64().unwrap();
+        // errou com dúvida, acertou no chute, acertou com certeza
+        let f1 = b.responder(s0, "tc-q04", Some("A"), Some(1), Some(40_000)).unwrap();
+        let f2 = b.responder(s0, "tc-q06", Some("C"), Some(0), Some(40_000)).unwrap();
+        let f3 = b.responder(s0, "tc-q08", Some("C"), Some(2), Some(40_000)).unwrap();
+        assert_eq!(f1["pendencia"]["efeito"], "abriu");
+        assert_eq!(f1["pendencia"]["motivo"], "erro");
+        assert_eq!(f2["pendencia"]["efeito"], "abriu");
+        assert_eq!(f2["pendencia"]["motivo"], "chute");
+        assert!(f3.get("pendencia").is_none(), "{f3}");
+        b.finalizar(s0, None).unwrap();
+        let pend = b.pendencias(u).unwrap();
+        assert_eq!(pend.len(), 2);
+        let lista = b.lista_pendencias(u, Some("tc")).unwrap();
+        assert_eq!(lista["total"], 2);
+        assert_eq!(lista["por_motivo"]["chute"], 1);
+        // 40 dias depois: as duas vencem e voltam como ELAS MESMAS (a outra, como irmã)
+        b.c.execute("UPDATE respostas SET t = t - 40 * 86400000", []).unwrap();
+        b.c.execute("UPDATE sessoes SET inicio = inicio - 40 * 86400000", []).unwrap();
+        let lista = b.lista_pendencias(u, Some("tc")).unwrap();
+        assert_eq!(lista["hoje"], 2, "{lista}");
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "revisao".into(), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        let ids: Vec<&str> = s["itens"].as_array().unwrap().iter().filter_map(|x| x["id"].as_str()).collect();
+        assert_eq!(&ids[..2], &["tc-q04", "tc-q06"], "pendências primeiro, na própria questão: {ids:?}");
+        assert!(!ids.contains(&"tc-q08"), "a que não é pendência volta como irmã: {ids:?}");
+        // acertou com certeza num outro dia: quitou; com dúvida: continua
+        let g1 = b.responder(sid, "tc-q04", Some("C"), Some(2), Some(30_000)).unwrap();
+        let g2 = b.responder(sid, "tc-q06", Some("C"), Some(1), Some(30_000)).unwrap();
+        assert_eq!(g1["pendencia"]["efeito"], "quitou");
+        assert_eq!(g2["pendencia"]["efeito"], "continua");
+        b.finalizar(sid, None).unwrap();
+        let pend = b.pendencias(u).unwrap();
+        assert_eq!(pend.keys().collect::<Vec<_>>(), vec!["tc-q06"]);
+        // no mesmo dia da falha, nem o acerto com certeza quita (pode ser memória do gabarito)
+        let a = b.iniciar_sessao(u, &OpcoesSessao { modo: "aula".into(), ids: Some(vec!["tc-q10".into()]), ..Default::default() }).unwrap();
+        b.responder(a["id"].as_i64().unwrap(), "tc-q10", Some("B"), Some(2), Some(30_000)).unwrap();
+        b.finalizar(a["id"].as_i64().unwrap(), None).unwrap();
+        let a = b.iniciar_sessao(u, &OpcoesSessao { modo: "aula".into(), ids: Some(vec!["tc-q10".into()]), ..Default::default() }).unwrap();
+        let h = b.responder(a["id"].as_i64().unwrap(), "tc-q10", Some("C"), Some(2), Some(30_000)).unwrap();
+        assert_eq!(h["pendencia"]["efeito"], "continua", "{h}");
+        assert!(b.pendencias(u).unwrap().contains_key("tc-q10"));
+        // dica da IA antes de responder não quita; pedida DEPOIS da resposta não muda nada
+        let a = b.iniciar_sessao(u, &OpcoesSessao { modo: "aula".into(), ids: Some(vec!["tc-q06".into(), "tc-q08".into()]), ..Default::default() }).unwrap();
+        let aid = a["id"].as_i64().unwrap();
+        b.marcar_ajuda(aid, "tc-q06").unwrap();
+        let k = b.responder(aid, "tc-q06", Some("C"), Some(2), Some(30_000)).unwrap();
+        assert_eq!(k["pendencia"]["motivo"], "ajuda", "{k}");
+        b.responder(aid, "tc-q08", Some("C"), Some(2), Some(30_000)).unwrap();
+        b.marcar_ajuda(aid, "tc-q08").unwrap();
+        assert!(!b.pendencias(u).unwrap().contains_key("tc-q08"));
+    }
+
+    #[test]
+    fn fluxo_em_blocos_termina_sozinho_e_diz_o_proximo_passo() {
+        // D-063
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("Atleta", None).unwrap();
+        b.definir_concurso_ativo(u, "tc").unwrap();
+        let mut cfg = b.usuario(u).unwrap().config;
+        cfg["meta_dia"] = json!(4);
+        b.salvar_config(u, &cfg).unwrap();
+        let p = b.proximo_passo(u, "tc").unwrap();
+        assert_eq!(p["acao"], "fluxo", "{p}");
+        assert_eq!(p["dia"]["meta"], 4);
+        assert_eq!(p["dia"]["escolhida"], true);
+        let n = fluxo::tamanho_bloco(4, p["dia"]["min_q"].as_f64().unwrap());
+        assert_eq!(p["bloco"], n);
+        // o Fluxo sem quantidade: o treinador decide o bloco; joga blocos até a meta
+        let mut feitas = 0;
+        let mut blocos = 0;
+        while b.proximo_passo(u, "tc").unwrap()["acao"] == "fluxo" {
+            let n = b.proximo_passo(u, "tc").unwrap()["bloco"].as_u64().unwrap() as usize;
+            let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "fluxo".into(), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+            let sid = s["id"].as_i64().unwrap();
+            assert_eq!(s["extra"]["meta"], n);
+            assert_eq!(s["extra"]["bloco"]["extra"], false);
+            let mut atual = s;
+            for k in 0..n {
+                let q = atual["itens"].as_array().unwrap().last().unwrap()["id"].as_str().unwrap().to_string();
+                let fb = b.responder(sid, &q, Some("C"), Some(2), Some(30_000)).unwrap();
+                assert_eq!(fb["bloco"]["fim"], k + 1 == n, "{fb}");
+                assert_eq!(fb["bloco"]["feitas"], k + 1);
+                if k + 1 < n {
+                    atual = b.avancar_avulsa(sid).unwrap();
+                }
+            }
+            b.finalizar(sid, None).unwrap();
+            feitas += n;
+            blocos += 1;
+            assert!(blocos <= 4, "a meta tem fim");
+        }
+        assert_eq!(feitas, 4);
+        let p = b.proximo_passo(u, "tc").unwrap();
+        assert_eq!(p["dia"]["feitas"], 4);
+        // meta feita, nada vence hoje, diagnóstico ainda não feito: dia feito, com extra opcional
+        assert_eq!(p["acao"], "fim", "{p}");
+        assert!(p["extra"].as_u64().unwrap() >= 5);
+        let painel = b.painel(u, "tc").unwrap();
+        assert_eq!(painel["proximo"]["acao"], "fim");
+        let tf = painel["plano"]["tarefas"].as_array().unwrap().iter().find(|t| t["tipo"] == "fluxo").unwrap().clone();
+        assert_eq!(tf["feito"], true, "{tf}");
+        assert_eq!(tf["progresso"], 4);
+        // depois da meta, o Fluxo é um bloco extra curto
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "fluxo".into(), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+        assert_eq!(s["extra"]["bloco"]["extra"], true);
+        b.finalizar(s["id"].as_i64().unwrap(), None).unwrap();
+        // quantidade explícita (a IA do atleta pediu) continua valendo
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "fluxo".into(), concurso: Some("tc".into()), quantidade: Some(3), ..Default::default() });
+        if let Ok(s) = s {
+            assert_eq!(s["extra"]["meta"], 3);
+        }
     }
 
     #[test]

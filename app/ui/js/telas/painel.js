@@ -117,20 +117,46 @@ export async function render(el) {
     compacta ? null : x.a === p.id_redacao
       ? h("button.btn.peq", { title: "Como treinar a redação", on: { click: () => toast("Escreva uma redação no tempo da prova e peça a correção à sua IA (habilidade summa-corrigir). Cada redação corrigida entra no seu nível de redação.") } }, "Como")
       : h("button.btn.peq", { title: "Treinar só este assunto", on: { click: () => iniciarSessao({ modo: "treino", concurso: S.concurso, quantidade: 15, filtro: { assunto: x.a, estado: null } }) } }, "Treinar"));
-  let meta = Number(local.ler("fluxo-meta", 0)) || tarefaFluxo?.quantidade || 30;
+  // ---------- D-063: o próximo passo é do treinador (o mesmo no fim de cada bloco) ----------
+  let px = p.proximo || { acao: "fluxo", dia: { meta: tarefaFluxo?.quantidade || 30, feitas: p.numeros.hoje }, pendencias: {} };
+  // a meta que até a 1.6 ficava só neste computador passa para o perfil, uma vez
+  const metaAntiga = Number(local.ler("fluxo-meta", 0));
+  if (metaAntiga && !px.dia.escolhida) {
+    try {
+      await api("definir_meta", { usuario: S.usuario.id, meta: metaAntiga });
+      px = await api("proximo_passo", { usuario: S.usuario.id, concurso: S.concurso });
+    } catch { /* fica a da fase */ }
+  }
+  if (metaAntiga) local.gravar("fluxo-meta", 0);
+  const dd = px.dia;
+  const meta = dd.meta;
   const metas = [15, 30, 45, 60];
-  if (!metas.includes(meta)) metas.push(meta), metas.sort((a, b) => a - b);
-  const feitasHoje = p.numeros.hoje;
-  const chipsMeta = h("div.linha", { style: { gap: "6px", flexWrap: "wrap" } });
-  const desenharMetas = () => chipsMeta.replaceChildren(h("span.rotulo", { style: { marginRight: "4px" } }, "Meta de hoje"),
-    ...metas.map((m) => h("span.chip.clicavel.num" + (m === meta ? ".sel" : ""), { on: { click: () => { meta = m; local.gravar("fluxo-meta", m); desenharMetas(); desenharHoje(); } } }, String(m))));
-  const hojeBox = h("div.hoje-meta");
-  const desenharHoje = () => hojeBox.replaceChildren(
-    h("div.linha.entre", h("span.mudo", "Hoje"), h("span.num", h("b", num(feitasHoje)), h("span.mudo", feitasHoje >= meta ? ` de ${num(meta)} · meta cumprida` : ` de ${num(meta)} questões`))),
-    h("div.barra", h("i", { style: { width: Math.min(100, (feitasHoje / meta) * 100).toFixed(1) + "%", background: feitasHoje >= meta ? "var(--certo)" : "" } })));
-  desenharMetas(); desenharHoje();
-  // a sessão mira o que falta para a meta do dia; meta já cumprida → mais uma rodada inteira
-  const comecarFluxo = () => iniciarSessao({ modo: "fluxo", concurso: S.concurso, quantidade: meta - feitasHoje > 0 ? meta - feitasHoje : meta });
+  if (dd.escolhida && !metas.includes(meta)) metas.push(meta), metas.sort((a, b) => a - b);
+  const definirMeta = async (m) => {
+    try { await api("definir_meta", { usuario: S.usuario.id, meta: m }); S.painel = null; ir("painel"); } catch (e) { erro(e); }
+  };
+  const chipsMeta = h("div.linha", { style: { gap: "6px", flexWrap: "wrap" } },
+    h("span.rotulo", { style: { marginRight: "4px" } }, "Meta de hoje"),
+    h("span.chip.clicavel" + (!dd.escolhida ? ".sel" : ""), { title: `A da fase do seu plano (${FASES[hz.fase] || hz.fase}): ${dd.padrao} questões de estudo por dia`, on: { click: () => definirMeta(null) } }, `Automática · ${dd.padrao}`),
+    ...metas.map((m) => h("span.chip.clicavel.num" + (dd.escolhida && m === meta ? ".sel" : ""), { on: { click: () => definirMeta(m) } }, String(m))));
+  const feitasHoje = dd.feitas;
+  const hojeBox = h("div.hoje-meta",
+    h("div.linha.entre", h("span.mudo", { title: "Questões de estudo de hoje (Fluxo, revisão, treino). Ranqueada e simulado têm a tarefa deles no plano." }, "Hoje"),
+      h("span.num", h("b", num(feitasHoje)), h("span.mudo", feitasHoje >= meta ? ` de ${num(meta)} · meta cumprida` : ` de ${num(meta)} questões`))),
+    h("div.barra", h("i", { style: { width: Math.min(100, (feitasHoje / Math.max(1, meta)) * 100).toFixed(1) + "%", background: feitasHoje >= meta ? "var(--certo)" : "" } })));
+  const pend = px.pendencias || {};
+  const linhaPend = pend.total ? h("div.mudo", { style: { fontSize: "12.5px" } },
+    h("b", { style: { color: "var(--texto)" } }, `${num(pend.total)} ${pend.total === 1 ? "pendência" : "pendências"}`),
+    ` (erros e chutes que ainda voltam na própria questão)${pend.hoje ? ` · ${num(pend.hoje)} ${pend.hoje === 1 ? "vence" : "vencem"} hoje` : ""} · `,
+    h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("revisao"); } } }, "ver")) : null;
+  // a ação principal do próximo passo (tecla F)
+  const comecarFluxo = () => iniciarSessao({ modo: "fluxo", concurso: S.concurso });
+  const acaoProxima = {
+    fluxo: comecarFluxo,
+    revisao: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }),
+    avulsa: () => iniciarSessao({ modo: "avulsa", concurso: S.concurso }),
+    fim: comecarFluxo,
+  }[px.acao] || comecarFluxo;
   const vespera = hz.fase === "vespera";
   const diag = p.plano.diagnostico;
   // D-055: trabalho a sério fora das contas — um aviso, com os números, e depois respeita a escolha
@@ -152,14 +178,19 @@ export async function render(el) {
       vespera
         ? [h("h2", "Véspera: descanse"), h("p", p.plano.tarefas[0]?.porque || "Sono consolida a memória. Revisão leve, no máximo 20 minutos."),
           h("div.linha", h("button.btn.prim.grande", { on: { click: () => ir("foco", { aba: "respiracao" }) } }, icone("respirar"), "Respirar e desligar"))]
-        : [h("h2", diag ? "Primeiro, deixe o Summa conhecer você" : "Estudar agora"),
+        : [h("h2", diag ? "Primeiro, deixe o Summa conhecer você" : px.titulo || "Estudar agora"),
           h("p", diag
             ? "Uma prova anterior completa, no tempo da prova, mede todas as disciplinas de uma vez e destrava o resto. Prefere começar leve? O Fluxo também aprende com você, questão a questão."
-            : `Um botão. O tutor escolhe cada questão na hora: o assunto que mais rende por minuto agora, na dificuldade certa para você${p.revisao.hoje ? `, com as ${num(p.revisao.hoje)} revisões vencidas intercaladas` : ""}. Pare quando quiser.`),
-          chipsMeta, hojeBox,
+            : px.texto || ""),
+          chipsMeta, hojeBox, linhaPend,
           h("div.linha", { style: { gap: "10px", marginTop: "4px", flexWrap: "wrap" } },
             diag ? h("button.btn.prim.grande", { on: { click: () => ir("jogar", { aba: "simulados" }) } }, icone("prova"), "Simulado diagnóstico") : null,
-            h("button.btn.grande" + (diag ? "" : ".prim"), { on: { click: comecarFluxo } }, icone("jogar"), diag ? "Começar pelo Fluxo" : "Começar o Fluxo", diag ? null : h("span.tecla", "F"))),
+            diag
+              ? h("button.btn.grande", { on: { click: comecarFluxo } }, icone("jogar"), px.bloco ? `Começar pelo Fluxo (${px.bloco})` : "Começar pelo Fluxo")
+              : px.acao === "fim"
+                ? h("button.btn.grande", { title: "Opcional: um bloco curto, uns 20 minutos", on: { click: comecarFluxo } }, icone("jogar"), px.botao || "Mais um bloco curto", h("span.tecla", "F"))
+                : h("button.btn.prim.grande", { on: { click: acaoProxima } }, icone(px.acao === "revisao" ? "revisao" : px.acao === "avulsa" ? "raio" : "jogar"), px.botao || "Começar o Fluxo", h("span.tecla", "F")),
+            !diag && px.acao !== "fluxo" && px.acao !== "fim" ? h("button.btn.fantasma", { on: { click: comecarFluxo } }, "Fluxo") : null),
           semMedida ? h("ul.primeiros-passos",
             h("li", "Cada questão inédita que você responde mede você por assunto. O que você aprende vale em todo concurso que cobra o mesmo assunto."),
             h("li", `A chance de aprovação e a nota aparecem com 10 respostas inéditas nos assuntos desta prova e ficam firmes com 30 (você tem ${num(medidas)}).`),
@@ -173,7 +204,7 @@ export async function render(el) {
     if (!document.body.contains(cardProximo)) return document.removeEventListener("keydown", teclaF);
     if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".modal-fundo, .paleta-fundo")) return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
-    if (e.key.toLowerCase() === "f" && !vespera) { e.preventDefault(); comecarFluxo(); }
+    if (e.key.toLowerCase() === "f" && !vespera) { e.preventDefault(); diag ? comecarFluxo() : acaoProxima(); }
   };
   document.addEventListener("keydown", teclaF);
 
@@ -184,7 +215,7 @@ export async function render(el) {
     redacao: () => toast("Peça à sua IA um tema no estilo da banca, escreva à mão no tempo da prova e peça a correção (habilidade summa-corrigir): a nota entra sozinha pela pasta entrada/."),
     revisao: () => iniciarSessao({ modo: "revisao", concurso: S.concurso }),
     fracos: (t) => iniciarSessao(opcoesFracos(S.concurso, t.quantidade || 20)),
-    fluxo: (t) => iniciarSessao({ modo: "fluxo", concurso: S.concurso, quantidade: t.quantidade || 30 }),
+    fluxo: () => iniciarSessao({ modo: "fluxo", concurso: S.concurso }),
     avulsa: () => iniciarSessao({ modo: "avulsa", concurso: S.concurso }),
     simulado: () => ir("jogar", { aba: "simulados" }),
   };
@@ -193,12 +224,15 @@ export async function render(el) {
     hz.passou ? h("div.aviso", { style: { marginBottom: "10px", fontSize: "13px" } },
       `A prova de ${data(hz.passou)} já passou; o plano segue com uma data fictícia. `,
       h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("concursos"); } } }, "Escolher o próximo concurso →")) : null,
-    p.plano.tarefas.map((t) => h("div.tarefa",
+    p.plano.tarefas.map((t) => h("div.tarefa" + (t.feito ? ".feita" : ""),
       h("div.ic", icone(iconeTarefa[t.tipo] || "alvo")),
-      h("div", h("div.t", t.titulo), t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque),
+      h("div", h("div.t", t.titulo,
+          t.feito ? h("span.chip.certo", { style: { marginLeft: "8px" } }, "✓ feito")
+            : t.progresso && t.quantidade ? h("span.chip.num", { style: { marginLeft: "8px" } }, `${num(t.progresso)} de ${num(t.quantidade)}`) : null),
+        t.detalhe ? h("div.d", t.detalhe) : null, h("div.d", { style: { fontStyle: "italic" } }, t.porque),
         t.tipo === "fracos" ? h("div.d", "Questões: " + (ORIGENS_FRACOS.find(([v]) => v === origemFracos())?.[1] || "Todas as origens").toLowerCase() + " · ",
           h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("jogar", { aba: "fracos" }); } } }, "mudar")) : null),
-      acaoTarefa[t.tipo] ? h("button.btn.peq" + (t.tipo === "diagnostico" || t.tipo === "revisao" || ((t.tipo === "fracos" || t.tipo === "fluxo") && !p.plano.diagnostico) ? ".prim" : ""), { on: { click: () => acaoTarefa[t.tipo](t) } }, "Começar") : null)),
+      acaoTarefa[t.tipo] && !t.feito ? h("button.btn.peq" + (t.tipo === "diagnostico" || t.tipo === "revisao" || ((t.tipo === "fracos" || t.tipo === "fluxo") && !p.plano.diagnostico) ? ".prim" : ""), { on: { click: () => acaoTarefa[t.tipo](t) } }, "Começar") : null)),
     h("div.mudo", { style: { fontSize: "12px", marginTop: "8px" } }, `Hoje: ${p.numeros.hoje} questões · ${p.numeros.dias_ativos_30} dias de estudo nos últimos 30`));
 
   // ---------- onde o estudo rende mais: o ranking inteiro do tutor ----------

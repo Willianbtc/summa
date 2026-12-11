@@ -64,6 +64,8 @@ estado do modelo salvo: mudar a matemática muda o passado inteiro, por isso exi
 | `crates/nucleo/src/banco.rs` | questões, concursos, busca, `questao_tela` (gabarito só com `revelar`) |
 | `crates/nucleo/src/sessao.rs` | sessões, `responder`, `finalizar`, seleção adaptativa, `ordenar_por_valor`, descartar, devolver, excluir |
 | `crates/nucleo/src/analise.rs` | modelos do usuário, painel, armadilhas, plano do dia, relatório da IA, `previsoes` (p̂ antes de cada resposta) |
+| `crates/nucleo/src/fluxo.rs` | o Fluxo: escolha da próxima questão, blocos, sinais de pressa e cansaço, meta do dia, `proximo_passo` (D-050, D-063) |
+| `crates/nucleo/src/pendencias.rs` | pendências: erro, branco, chute e ajuda voltam na própria questão até o acerto com certeza noutro dia (D-063) |
 | `crates/nucleo/src/foco.rs` | blocos de foco: começar, pausar com motivo, retomar, distração, +min, pulso, terminar, avaliar (D-053) |
 | `crates/nucleo/src/estatisticas.rs` | janelas (dia … tudo) no fuso local, relatório do período, resumo do Foco, bosque, descobertas (D-054) |
 | `crates/nucleo/src/importar.rs` | pacotes JSON, specs, correções, Órbita, pasta `entrada/` |
@@ -298,6 +300,14 @@ mesma armadilha do erro). Erro com certeza (ou sem irmã disponível) volta na p
 vínculo fica em `sessoes.extra` (`{"irmas": {irmã: original}}`) e a resposta à irmã revisa o
 **cartão da original** (`analise.rs::irmas_da_revisao`); a irmã não vira cartão.
 
+**Pendências (D-063, 1.7).** Errou, deixou em branco, chutou (mesmo acertando) ou pediu ajuda à
+IA antes de responder: a questão vira **pendência** (`pendencias.rs`, derivada das respostas, sem
+tabela). Ela volta **ela mesma** (não a irmã), no dia que o FSRS marcar, e só sai com acerto com
+**certeza**, num **dia de calendário depois** da última falha e **sem ajuda**. Acerto com dúvida
+conta como "quase" (continua pendente); falhar de novo reabre. Ordem da fila de revisão:
+importante → pendência → menor R. A correção na sessão diz o efeito ("virou pendência",
+"continua", "quitada"); a tela Revisão lista todas, com Estudar (prompt da IA).
+
 ### 4.9b Ritmo: o passo da prova (`estrategia.rs::orcamento_de_tempo`, D-045, 0.6.0)
 Passo = (duração − reserva) ÷ questões; reserva = mín(5% da duração, 10 min) para o
 cartão-resposta. Transpetro: (240 − 10) ÷ 60 = 3:50 por questão.
@@ -348,14 +358,30 @@ haja simulado completo nos 5 dias antes da prova; com menos de 3 dias, nada de s
 diagnóstico ou ranqueadas: revisão dos erros (até 40), treino curto de 10 e a tarefa
 `logistica` (local, documento, caneta, regras do edital, acordar no horário da prova). A tarefa
 de treino traz `quantidade`, que o botão usa.
+**Baixa (D-063, 1.7)**: o painel marca as tarefas com `progresso`/`feito`: Fluxo (respostas de
+estudo de hoje × meta do dia), ranqueadas (avulsa e por matéria de hoje) e simulado (completo nos
+últimos 7 dias; 3 na reta final). A tarefa de revisão diz quantas pendências há.
 
-### 4.15 Fluxo: uma questão de cada vez, escolhida na hora (`fluxo.rs`, D-050, 1.0)
-Modo `fluxo` da sessão: não ranqueado, gabarito na hora, sem fim (a meta do dia é referência;
-`extra.meta`). Começa com 1 item; cada `avancar` escolhe o próximo **na hora**, com tudo o que
-acabou de acontecer:
-1. Revisão, se for a vez (alterna com questões novas; abre com revisão só se a 1ª vencida for
-   **importante**: errada com certeza). Importante volta como a original; as outras, como irmã
-   inédita (D-044). Tira da fila do FSRS do mesmo jeito que o modo `revisao`.
+### 4.15 Fluxo: uma questão de cada vez, escolhida na hora, em blocos (`fluxo.rs`, D-050, D-063)
+Modo `fluxo` da sessão: não ranqueado, gabarito na hora, **em blocos com fim** (D-063, 1.7).
+**Meta do dia**: a do atleta (`config.meta_dia`, chips do painel) ou a da fase
+(`analise.rs::cotas_do_dia`: base/construção 30, reta final 20, véspera 0, menos de 3 dias 10).
+**Bloco** (`tamanho_bloco`): o que falta da meta, em blocos iguais de até 40 min no ritmo dele
+(`minutos_por_questao`: mediana com 20+ respostas + 0,5 min de correção; antes, o passo da prova;
+sem ele, o padrão). Meta cumprida: bloco extra opcional de ~20 min (`tamanho_extra`, 5 a 15).
+O tamanho vai em `extra.meta`; `extra.bloco` guarda meta, feitas antes, ritmo e tempo típico.
+A cada resposta (`depois_da_resposta_fluxo`) volta `{feitas, n, fim, sinal}`: no fim do bloco a
+tela oferece "Fim do bloco: ver o resumo" (e "mais uma"); **sinal** `pressa` (mediana das últimas
+5 < 35% do tempo típico, teto 15 s; sem típico, 8 s) oferece encerrar e devolver as corridas;
+`cansaco` (bloco com 12+ e as últimas 8 com 2,5 ou mais acertos abaixo do previsto) oferece
+encerrar. **Próximo passo** (`proximo_passo`, no painel e no resultado): véspera → descanso;
+falta meta → bloco do Fluxo; revisão vencida → revisão; ranqueadas do dia → avulsa; senão fim
+(com bloco extra opcional). Começa com 1 item; cada `avancar` escolhe o próximo **na hora**, com
+tudo o que acabou de acontecer:
+1. Revisão, se for a vez (`vez_da_revisao`: 1/2 do bloco, 2/3 com a fila vencida ≥ bloco; abre
+   com revisão só se a 1ª vencida for **importante** ou **pendência**). Importante e pendência
+   voltam como a original; as outras, como irmã inédita (D-044). Tira da fila do FSRS do mesmo
+   jeito que o modo `revisao`.
 2. Senão, o assunto do topo do tutor recalculado (o espaçamento já conta a questão de agora há
    pouco) e, nele, uma inédita perto de 75% de acerto previsto (sorteio entre as 3 mais perto).
    Sem inédita do concurso e da banca no assunto, uma da **reserva** do mesmo assunto (outra
@@ -455,7 +481,7 @@ você. O que protege o perfil de ser "contaminado":
 ## 5. As telas e o que cada número quer dizer
 | Tela | Número | De onde vem |
 |---|---|---|
-| Painel | "Próximo passo": Começar o Fluxo, meta de hoje (15/30/45/60), "Agora rende mais" | 4.6, 4.15; a meta fica no aparelho (`fluxo-meta`) |
+| Painel | "Próximo passo" (bloco, revisão, ranqueada ou fim), meta de hoje (Automática/15/30/45/60), "Hoje: x de N", pendências, "Agora rende mais" | 4.6, 4.15 (`proximo`); a meta fica no perfil (`config.meta_dia`, D-063) |
 | Painel | Rating, faixa, ± | 4.3, modelo ranqueado |
 | Painel | Chance hoje / dia da prova, 1º lugar, gabaritar, desfechos | 4.5 (modelo de conhecimento). Contam só as inéditas nos assuntos do edital (`medida_do_concurso`, D-062). Com < 10 mostra "—" e "medindo X de 30"; com < 30, ou com mais de 10% da prova em disciplinas sem nenhuma resposta, fica apagado e com aviso que nomeia essas disciplinas (D-030, D-062) |
 | Painel | Meta conservadora (vagas + cadastro, imediatas, portão, mínimo da redação) | 4.14 |
@@ -475,7 +501,10 @@ você. O que protege o perfil de ser "contaminado":
 | Concursos (perfil novo) | "Para qual concurso você vai estudar?", questões para treinar, "+N de outras bancas", "O mesmo estudo serve também para" | 4.17, D-058 (`parecidos`) |
 | Sessão (Fluxo) | chip "outra banca · <concurso>" | D-057 (`de_outra_banca`) |
 | Sessão | "previsto 53%" | chance do modelo antes de responder |
-| Sessão (Fluxo) | "Por que esta questão", contador "12 / 30" | 4.15 (`extra.porque`, `extra.meta`) |
+| Sessão (Fluxo) | "Por que esta questão", contador "5 / 8", "bloco de 8", "Fim do bloco", avisos de pressa e cansaço | 4.15 (`extra.porque`, `extra.meta`, `bloco` na resposta) |
+| Sessão | chip e caixa "pendência" (virou, continua, quitada) | 4.9 (`pendencia` na resposta, D-063) |
+| Revisão | Pendências: total, motivos, quando volta, Estudar | 4.9 (`pendencias`, D-063) |
+| Resultado (Fluxo) | Próximo passo; "N ficaram pendentes" | 4.15 (`proximo_passo`) |
 | Foco | Estudo (Pomodoro ou livre, pausas com motivo, distrações, +5 min, nota), Bosque, Respiração contada (1→N inspirando, N→1 soltando, pontos segurando), Meditação; "Hoje" com meta e 7 dias; "O que a ciência diz" com fontes | `foco.js`, `lib/relogio.js`; tabela `foco_blocos`, API `foco_*`, `resumo_foco`, `bosque` (D-052, D-053) |
 | Todas | Chip do relógio no topo (foco, pausa, intervalo) | `relogio.chip` (D-053) |
 | Estatísticas | Rating do período, resumo, cifras, série, hora do dia, rotina, calendário, foco, pausas, questões, disciplinas, calma sem placar, bosque | 4.16 (`relatorio`) |

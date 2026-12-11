@@ -18,7 +18,11 @@ export async function render(el, params) {
   // lista aberta: o treino, o caderno e os pontos fracos vêm na ordem do algoritmo, e você para
   // quando quiser (até depois de 1 questão); nada de "1 / 20" cobrando o resto
   const aberta = !semFim && imediato && ["treino", "caderno", "fracos"].includes(s.modo);
+  // D-063: o Fluxo vem em blocos; o tamanho é do treinador (s.extra.meta)
   const meta = s.modo === "fluxo" ? s.extra?.meta || null : null;
+  const bloco = s.modo === "fluxo" ? s.extra?.bloco || null : null;
+  const blocoCumprido = () => !!meta && s.itens.filter((q) => q.resposta?.id).length >= meta;
+  const sinaisVistos = new Set();
   let metaAvisada = false;
   let idx = Math.max(0, s.itens.findIndex((q) => !q.resposta?.id));
   if (idx < 0 || (imediato && idx === -1)) idx = 0;
@@ -83,7 +87,7 @@ export async function render(el, params) {
   function subtitulo() {
     if (s.modo === "materia") return `${s.extra?.nome || "matéria escolhida"} · conta no rating da matéria; no geral, só pelo peso dela na prova`;
     if (s.ranqueada) return "ranqueada · só a 1ª resposta a cada questão conta";
-    if (s.modo === "fluxo") return "o tutor escolhe cada questão · não altera o rating";
+    if (s.modo === "fluxo") return `${bloco?.extra ? "bloco extra" : meta ? "bloco de " + meta : "Fluxo"} · o tutor escolhe cada questão · não altera o rating`;
     if (aberta) return "na ordem do algoritmo · pare quando quiser · não altera o rating";
     return "não altera o rating";
   }
@@ -186,7 +190,7 @@ export async function render(el, params) {
     contador.textContent = meta ? `${respondidas} / ${meta}` : semFim || aberta ? `${feitas} ${feitas === 1 ? "respondida" : "respondidas"}` : `${idx + 1} / ${s.itens.length}`;
     if (meta && respondidas >= meta && !metaAvisada) {
       metaAvisada = true;
-      if (respondidas === meta) toast(`Meta cumprida: ${meta} ${meta === 1 ? "questão" : "questões"}. Continue enquanto render, ou encerre para ver o resumo.`);
+      if (respondidas === meta) toast(`Fim do bloco: ${meta} ${meta === 1 ? "questão" : "questões"}. Leia a correção e veja o resumo e o próximo passo.`);
     }
   }
 
@@ -197,7 +201,8 @@ export async function render(el, params) {
       q.banca ? h("span.chip", q.banca) : null,
       q.ano ? h("span.chip.num", String(q.ano)) : null,
       q.origem === "oficial" && q.cargo ? h("span.chip", { title: q.cargo }, q.cargo.length > 60 ? q.cargo.slice(0, 58) + "…" : q.cargo) : null,
-      q.revisao && !q.revisa ? h("span.chip.info", { title: "Revisão espaçada (FSRS): a hora certa de rever esta questão" }, "revisão") : null,
+      q.pendencia ? h("span.chip.ouro", { title: "Você errou, deixou em branco ou chutou esta questão. Ela volta, ela mesma, até você acertar com certeza num outro dia, sem dicas: é a prova de que agora sabe." }, "pendência") : null,
+      q.revisao && !q.revisa && !q.pendencia ? h("span.chip.info", { title: "Revisão espaçada (FSRS): a hora certa de rever esta questão" }, "revisão") : null,
       q.revisa ? h("span.chip.info", { title: "Você errou uma questão deste assunto e chegou a hora de revisar. Em vez de repetir a mesma (que você já viu e pode lembrar a letra), vem esta irmã: mesmo assunto, nível parecido. Assim a revisão testa a ideia, não a memória da resposta. Ela conta para o cartão da original." }, "revisão: questão irmã") : null,
       q.de_outra_banca ? h("span.chip.info", { title: "Questão de outra banca (ou de outro formato) sobre o mesmo assunto do seu edital. Veio porque as da sua banca neste assunto acabaram: o conteúdo é o mesmo e conta para o seu domínio do assunto. Não entra na ranqueada nem no simulado." }, "outra banca · " + q.de_outro_concurso)
         : q.de_outro_concurso ? h("span.chip", { title: "Questão de outro concurso da mesma banca, no mesmo assunto do seu edital. Conta para o rating e para o domínio como as do seu concurso (desligue em Ajustes, se preferir)." }, "de " + q.de_outro_concurso) : null,
@@ -211,7 +216,7 @@ export async function render(el, params) {
 
   /** Por que o tutor escolheu esta questão (Fluxo, D-049): uma linha discreta, abre ao clicar. */
   function porqueQuestao(q) {
-    const det = h("details.porque", h("summary", icone("alvo"), q.revisao ? "Por que esta revisão" : "Por que esta questão"), h("div", q.porque));
+    const det = h("details.porque", h("summary", icone("alvo"), q.pendencia ? "Por que esta pendência" : q.revisao ? "Por que esta revisão" : "Por que esta questão"), h("div", q.porque));
     if (local.ler("porque-aberto", false)) det.open = true;
     det.addEventListener("toggle", () => local.gravar("porque-aberto", det.open));
     return det;
@@ -338,10 +343,51 @@ export async function render(el, params) {
       q._fb = r;
       if (r.rating) atualizarTopo();
       desenhar();
+      if (r.bloco?.sinal) mostrarSinal(r.bloco.sinal);
     } catch (e) { erro(e); }
   }
 
   const seg = (ms) => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+
+  /** D-063: o treinador avisa uma vez por partida quando vê pressa ou cansaço. */
+  function mostrarSinal(sg) {
+    if (sinaisVistos.has(sg.tipo)) return;
+    sinaisVistos.add(sg.tipo);
+    const botoes = (...b) => h("div.linha", { style: { justifyContent: "flex-end", marginTop: "16px", gap: "8px", flexWrap: "wrap" } }, ...b);
+    if (sg.tipo === "pressa") {
+      const n = (sg.corridas || []).length;
+      const m = modal([
+        h("h2", "Rápido demais para resolver"),
+        h("p.mudo", `As últimas ${sg.n} levaram ${seg(sg.mediana_s * 1000)} cada (mediana)${sg.tipico_s ? `; o seu normal é ${seg(sg.tipico_s * 1000)}` : ""}.`),
+        h("p.mudo", "Marcar sem resolver não treina: gasta questão inédita, entra na sua medida e enche a revisão de erros que não são seus. Cansou? Encerrar agora vale mais do que seguir assim."),
+        botoes(
+          n ? h("button.btn", { title: "Encerra o bloco e tira estas respostas de todas as contas: as questões voltam a ser inéditas", on: { click: () => { m.fechar(); encerrarDevolvendo(sg.corridas); } } }, `Encerrar e devolver as ${n} corridas`) : null,
+          h("button.btn", { on: { click: () => { m.fechar(); finalizar(); } } }, "Encerrar o bloco"),
+          h("button.btn.prim", { on: { click: () => m.fechar() } }, "Continuar com calma")),
+      ], { fechar: false });
+    } else if (sg.tipo === "cansaco") {
+      const m = modal([
+        h("h2", "O acerto caiu"),
+        h("p.mudo", `Nas últimas ${sg.n}, ${num(sg.acertos)} ${sg.acertos === 1 ? "acerto" : "acertos"}, quando o esperado para você era uns ${num(sg.esperado)}.`),
+        h("p.mudo", "Queda assim, depois de várias questões, costuma ser cansaço, não falta de conteúdo. Uma pausa de 5 a 10 minutos (levantar, beber água, olhar longe) recupera; ou encerre e volte depois."),
+        botoes(
+          h("button.btn", { on: { click: () => { m.fechar(); finalizar(); } } }, "Encerrar o bloco"),
+          h("button.btn.prim", { on: { click: () => m.fechar() } }, "Pausa e continuo")),
+      ], { fechar: false });
+    }
+  }
+
+  async function encerrarDevolvendo(ids) {
+    clearInterval(tique);
+    try {
+      await api("finalizar", { sessao: s.id });
+      await api("devolver", { respostas: ids });
+      S.painel = null;
+      atualizarTopo();
+      toast(`${ids.length} ${ids.length === 1 ? "resposta devolvida" : "respostas devolvidas"}: fora de todas as contas, inéditas de novo`);
+      ir("resultado", { sessao: s.id });
+    } catch (e) { erro(e); }
+  }
 
   function perguntarSeLeu(q, ms) {
     return new Promise((res) => {
@@ -380,6 +426,7 @@ export async function render(el, params) {
           fb.rating?.disciplina ? h("span.linha", { title: "Rating desta matéria (a que você escolheu)" }, h("span.mudo", fb.rating.disciplina.nome), h("span.delta.num." + (fb.rating.disciplina.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.disciplina.delta)), h("span.num.mudo", num(fb.rating.disciplina.depois))) : null,
           fb.rating ? h("span.linha", { title: fb.rating.disciplina ? "Rating geral: a matéria escolhida entra só pelo peso dela na prova" : "Rating" }, emblema(fb.rating.faixa.nivel, 26, fb.rating.provisorio), h("span.delta.num." + (fb.rating.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.delta)), h("span.num.mudo", num(fb.rating.depois))) : null,
           fb.contou_no_rating === false && s.ranqueada ? (fb.com_ajuda || q._ajudada ? h("span.chip", { title: "Você pediu dicas à IA antes de responder" }, "não contou (com ajuda)") : h("span.chip", { title: "Você já tinha visto esta questão" }, "não contou (repetida)")) : null)),
+      fb.pendencia ? h("div.pendencia-fb" + (fb.pendencia.efeito === "quitou" ? ".quitou" : ""), fb.pendencia.texto) : null,
       acertou ? null : caixaArmadilha(fb.armadilha || rotuloArmadilha(fb.distratores || q.extra?.distratores, q.resposta?.marcada)),
       q.comentario ? h("div.comentario", texto(q.comentario)) : null,
       q.base ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px" } }, "Base: " + q.base) : null);
@@ -391,8 +438,12 @@ export async function render(el, params) {
     // aulas desta questão: só aqui, depois de responder (ou de finalizar o simulado),
     // porque a aula contém o gabarito
     box.append(caixaAulasDaQuestao(q.id, (q._aulasCache ||= {})));
+    const fimBloco = blocoCumprido();
     box.append(h("div.acoes-q",
-      h("button.btn.prim", { on: { click: () => proxima() } }, semFim ? "Próxima questão" : idx < s.itens.length - 1 ? "Próxima" : "Concluir", h("span.tecla", "→")),
+      fimBloco
+        ? h("button.btn.prim", { on: { click: () => finalizar() } }, "Fim do bloco: ver o resumo", h("span.tecla", "→"))
+        : h("button.btn.prim", { on: { click: () => proxima() } }, semFim ? "Próxima questão" : idx < s.itens.length - 1 ? "Próxima" : "Concluir", h("span.tecla", "→")),
+      fimBloco ? h("button.btn.fantasma.peq", { title: "O bloco acabou; mais uma, se ainda render", on: { click: () => proxima(true) } }, "Mais uma") : null,
       h("button.btn", { on: { click: () => estudar(q) } }, icone("ia"), "Engenharia reversa com a IA"),
       botaoTrocarIa("prompt_estudo", { questao: q.id, usuario: S.usuario.id }),
       h("button.btn.fantasma.peq", { on: { click: () => adicionarCaderno(q) } }, icone("caderno"), "Caderno"),
@@ -439,10 +490,15 @@ export async function render(el, params) {
 
   async function estudar(q) {
     // D-060: ajuda da IA antes de responder numa ranqueada tira a questão do rating (a resposta
-    // já não mede o que você sabe sozinho); continua no domínio, como treino
-    if (s.ranqueada && !q.resposta?.id && !q._ajudada) {
+    // já não mede o que você sabe sozinho); continua no domínio, como treino.
+    // D-063: em qualquer modo, acerto com dicas não prova que você sabe: vira pendência.
+    if (imediato && !q.resposta?.id && !q._ajudada) {
       const ok = await confirmar("Pedir dicas antes de responder?",
-        "A IA vai dar dicas em escada, sem a resposta. Mesmo assim, esta questão deixa de contar no rating: com ajuda, a resposta não mede o que você sabe sozinho. Ela continua contando no seu domínio do assunto, como treino.",
+        s.ranqueada
+          ? "A IA vai dar dicas em escada, sem a resposta. Mesmo assim, esta questão deixa de contar no rating: com ajuda, a resposta não mede o que você sabe sozinho. Ela continua contando no seu domínio do assunto, como treino, e volta outro dia para você acertar sozinho."
+          : q.pendencia
+            ? "Esta questão é uma pendência: ela só sai da lista quando você acerta sozinho, com certeza, num outro dia. Com dicas, este acerto não quita; ela volta outro dia."
+            : "A IA vai dar dicas em escada, sem a resposta. Se você acertar com as dicas, a questão vira pendência: volta outro dia para você acertar sozinho, com certeza.",
         "Copiar o prompt");
       if (!ok) return;
       try { await api("marcar_ajuda", { sessao: s.id, questao: q.id }); q._ajudada = true; } catch (e) { erro(e); return; }
@@ -475,7 +531,9 @@ export async function render(el, params) {
         } } }, "Reportar"))]);
   }
 
-  async function proxima() {
+  async function proxima(forcar = false) {
+    // D-063: o bloco do Fluxo acabou: a próxima é o resumo (com o próximo passo)
+    if (!forcar && blocoCumprido()) return finalizar();
     if (semFim) {
       try {
         s = await api("avancar", { sessao: s.id });

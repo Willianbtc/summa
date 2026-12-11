@@ -86,6 +86,12 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [ ] Questões de matemática mostradas como texto transcrito da imagem: conferir sinais e frações que a extração pode ter perdido (a imagem aparece quando `mostrar_imagem`).
 - [ ] Linhas logo abaixo de `[[img:]]` no mesmo bloco são só texto alternativo (não aparecem na tela): conferir se algum enunciado depende delas.
 
+## 1.7 — O Fluxo vira treinador (11/12/2026) ✅
+- [x] (11/12) **Pendências**: erro, branco, chute e acerto com ajuda da IA voltam na própria questão até o acerto com certeza, noutro dia e sem ajuda; lista na Revisão com Estudar; correção diz se virou, continua ou foi quitada (D-063).
+- [x] (11/12) **Fluxo em blocos**: meta do dia no perfil (ou a da fase), blocos de até 40 min no seu ritmo, fim do bloco decidido, bloco extra opcional depois da meta (D-063).
+- [x] (11/12) **Próximo passo** no painel e no resultado: bloco, revisão, ranqueada ou fim; o plano do dia dá baixa (D-063).
+- [x] (11/12) **Pressa e cansaço** no meio do bloco: oferece encerrar e devolver as respostas corridas (D-063).
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).

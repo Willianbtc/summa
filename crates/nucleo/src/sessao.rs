@@ -200,12 +200,16 @@ impl Banco {
                     None => None,
                 };
                 let ag = self.agenda_revisao(usuario, prova)?;
-                let fila = fsrs::fila(&ag, fim_do_dia(t));
+                let mut fila = fsrs::fila(&ag, fim_do_dia(t));
+                // D-063: erros com certeza, depois as pendências, depois o resto
+                let pend = self.pendencias(usuario)?;
+                crate::pendencias::priorizar(&mut fila, &pend);
                 // D-044: o FSRS diz QUANDO; a questão servida é uma irmã inédita do mesmo nó
                 let irma = o.irma.unwrap_or(true);
                 let (ids, irmas) = self.servir_revisao(usuario, concurso.as_deref(), &fila, o.quantidade.unwrap_or(60), irma, &vistas, &itens, &mut rng)?;
-                if !irmas.is_empty() {
-                    extra = Some(json!({ "irmas": irmas }));
+                let na_pend: Vec<&String> = ids.iter().filter(|q| pend.contains_key(*q)).collect();
+                if !irmas.is_empty() || !na_pend.is_empty() {
+                    extra = Some(json!({ "irmas": irmas, "pendencias": na_pend }));
                 }
                 (ids, false, None, None)
             }
@@ -283,7 +287,10 @@ impl Banco {
         }
         // última alternativa marcada em cada questão (para achar a irmã com a mesma armadilha)
         let mut marcou: HashMap<String, String> = HashMap::new();
-        for r in self.respostas_usuario(usuario)? {
+        let resps = self.respostas_usuario(usuario)?;
+        // D-063: pendência (errou, deixou em branco ou chutou) volta como ela mesma
+        let pend = crate::pendencias::pendencias_de(&resps, itens, &self.ajudadas(usuario)?);
+        for r in resps {
             if let (Some(m), Some(y)) = (r.resposta, r.y) {
                 if y < 0.5 {
                     marcou.insert(r.questao, m);
@@ -295,7 +302,7 @@ impl Banco {
         let norm = |s: &str| s.trim().to_lowercase();
         for x in fila.iter().take(n) {
             let Some(orig) = itens.get(&x.q) else { continue };
-            if x.importante {
+            if x.importante || pend.contains_key(&x.q) {
                 ids.push(x.q.clone());
                 continue;
             }
@@ -657,6 +664,10 @@ impl Banco {
             if let Some(orig) = s["extra"]["irmas"].get(&q).and_then(|v| v.as_str()) {
                 qv["revisa"] = json!(orig);
             }
+            // D-063: reteste de uma pendência (errou, deixou em branco ou chutou)
+            if s["extra"]["pendencias"].as_array().map_or(false, |v| v.iter().any(|x| x == q.as_str())) {
+                qv["pendencia"] = json!(true);
+            }
             // fluxo (D-049): por que o tutor escolheu esta questão
             if let Some(p) = s["extra"]["porque"].get(&q).and_then(|v| v.as_str()) {
                 qv["porque"] = json!(p);
@@ -778,6 +789,14 @@ impl Banco {
                 out["rating"]["disciplina"] = json!({"nome": nome, "antes": da.r, "depois": dd.r, "delta": dd.r - da.r, "faixa": dd.faixa});
             }
         }
+        // D-063: o que a resposta fez com a pendência da questão (abriu, continua, quitou)
+        if let Some(p) = self.efeito_da_resposta(usuario, rid)? {
+            out["pendencia"] = p;
+        }
+        // D-063: no Fluxo, o fim do bloco e os sinais de pressa e de cansaço
+        if modo == "fluxo" {
+            out["bloco"] = self.depois_da_resposta_fluxo(sid, questao, previsto)?;
+        }
         Ok(out)
     }
 
@@ -794,6 +813,11 @@ impl Banco {
     /// dele já não mede o que ele sabe sozinho: não entra no rating (continua no domínio, como
     /// treino). Guardado em `sessoes.extra.ajudadas`.
     pub fn marcar_ajuda(&self, sid: i64, questao: &str) -> Result<()> {
+        // só vale ANTES de responder: estudar o erro depois da resposta não muda a resposta (D-063)
+        let respondida: i64 = self.c.query_row("SELECT COUNT(*) FROM respostas WHERE sessao = ?1 AND questao = ?2", params![sid, questao], |r| r.get(0))?;
+        if respondida > 0 {
+            return Ok(());
+        }
         let extra: Option<String> = self.c.query_row("SELECT extra FROM sessoes WHERE id = ?1", [sid], |r| r.get(0))?;
         let mut v: Value = extra.and_then(|e| serde_json::from_str(&e).ok()).filter(|v: &Value| v.is_object()).unwrap_or_else(|| json!({}));
         let mut lista: Vec<Value> = v["ajudadas"].as_array().cloned().unwrap_or_default();

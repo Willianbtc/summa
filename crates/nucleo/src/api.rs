@@ -84,6 +84,23 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             Ok(json!({"ia": modo}))
         }
         // D-043: questões da mesma banca de outros concursos entram nas escolhas automáticas?
+        // D-063: a meta de questões de estudo por dia (null ou 0 = a da fase, decidida pelo Summa)
+        "definir_meta" => {
+            let u = i(a, "usuario")?;
+            let n = a.get("meta").and_then(|x| x.as_u64()).filter(|&n| n > 0);
+            if n.map_or(false, |n| n > 300) {
+                bail!("meta grande demais: até 300 questões por dia");
+            }
+            let b = e.b()?;
+            let mut cfg = b.usuario(u)?.config;
+            cfg["meta_dia"] = json!(n);
+            b.salvar_config(u, &cfg)?;
+            Ok(json!({"meta_dia": n}))
+        }
+        // D-063: o próximo passo que o treinador decide (painel e fim de cada bloco)
+        "proximo_passo" => e.b()?.proximo_passo(i(a, "usuario")?, s(a, "concurso")?),
+        // D-063: as pendências (errou, deixou em branco ou chutou) até acertar com certeza
+        "pendencias" => e.b()?.lista_pendencias(i(a, "usuario")?, so(a, "concurso")),
         "definir_pool_banca" => {
             let u = i(a, "usuario")?;
             let ligado = a.get("ligado").and_then(|x| x.as_bool()).unwrap_or(true);

@@ -502,6 +502,50 @@ impl Banco {
             }
         }
 
+        // D-063: o próximo passo que o treinador decide (o mesmo que a tela de resultado mostra)
+        // e a baixa no plano do dia: o que já foi feito hoje aparece feito
+        let proximo = self.proximo_passo(usuario, concurso)?;
+        if let Some(ts) = plano["tarefas"].as_array_mut() {
+            let dia = &proximo["dia"];
+            let feitas = dia["feitas"].as_u64().unwrap_or(0);
+            for tf in ts.iter_mut() {
+                match tf["tipo"].as_str() {
+                    Some("fluxo") => {
+                        let meta = dia["meta"].as_u64().unwrap_or(0);
+                        tf["quantidade"] = json!(meta);
+                        tf["titulo"] = json!(if hz.fase == "semana-da-prova" && hz.dias < 3.0 {
+                            format!("Fluxo curto: {meta} questões")
+                        } else {
+                            format!("Fluxo: {meta} questões hoje, em blocos, cada uma escolhida pelo tutor")
+                        });
+                        tf["progresso"] = json!(feitas);
+                        tf["feito"] = json!(meta > 0 && feitas >= meta);
+                    }
+                    Some("avulsa") => {
+                        let n = dia["ranqueadas_meta"].as_u64().unwrap_or(0);
+                        let r = dia["ranqueadas"].as_u64().unwrap_or(0);
+                        tf["quantidade"] = json!(n);
+                        tf["progresso"] = json!(r);
+                        tf["feito"] = json!(n > 0 && r >= n);
+                    }
+                    Some("revisao") => {
+                        let p = proximo["pendencias"]["hoje"].as_u64().unwrap_or(0);
+                        let mut partes: Vec<String> = tf["detalhe"].as_str().filter(|s| !s.is_empty()).map(|s| vec![s.to_string()]).unwrap_or_default();
+                        if p > 0 {
+                            partes.push(format!("{p} {} (erros e chutes, na própria questão)", if p == 1 { "pendência" } else { "pendências" }));
+                        }
+                        partes.push("o Fluxo já intercala todas".into());
+                        tf["detalhe"] = json!(partes.join(" · "));
+                    }
+                    Some("simulado") => {
+                        let janela = if hz.fase == "reta-final" { 3 } else { 7 };
+                        tf["feito"] = json!(self.simulado_completo_desde(usuario, concurso, t - janela * DIA_MS as i64)?);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
         // D-055: trabalho feito a sério que está fora das contas (partidas descartadas)
         let guardado = {
             let ids = self.descartadas_do_usuario(usuario)?;
@@ -539,6 +583,7 @@ impl Banco {
             "id_redacao": ID_REDACAO,
             "historico_rating": historico,
             "plano": plano,
+            "proximo": proximo,
         }))
     }
 
@@ -927,6 +972,18 @@ fn auditoria(m: &Modelo) -> Value {
            "faixas": m.preq.faixas.iter().map(|f| if f[0] > 0.0 { json!([f[0], f[1] / f[0]]) } else { json!([0, null]) }).collect::<Vec<_>>()})
 }
 
+/// Cotas do dia pela fase (D-063): (questões de estudo, questões ranqueadas). A meta de estudo
+/// é o padrão quando o atleta não escolheu a dele; a 2 dias da prova, nada de ranqueada.
+pub fn cotas_do_dia(fase: &str, dias: f64) -> (usize, usize) {
+    match fase {
+        "base" | "construcao" => (30, 15),
+        "reta-final" => (20, 10),
+        "vespera" => (0, 0),
+        _ if dias < 3.0 => (10, 0),
+        _ => (10, 5),
+    }
+}
+
 /// Abaixo disto o modelo ainda não conhece o atleta: o plano começa por uma prova completa.
 /// (Uma prova de 60 questões basta; o rating sai da classificação com 30 ranqueadas.)
 pub const MEDIDAS_DIAGNOSTICO: usize = 40;
@@ -984,17 +1041,16 @@ fn plano_do_dia(
                 "FSRS (o algoritmo de revisão espaçada): rever no momento em que a chance de lembrar cai para 90% dá o maior ganho de memória por minuto."
             }}));
     }
-    let (n_fracos, n_avulsas, simulado): (usize, usize, Option<String>) = match hz.fase {
-        "base" => (30, 15, Some("1 simulado completo por semana".into())),
-        "construcao" => (30, 15, Some("1 simulado completo por semana, no horário da prova".into())),
-        "reta-final" => (20, 10, Some("2 simulados completos por semana, no horário e duração da prova".into())),
-        _ if curta => (10, 0, None),
-        _ if ensaio_feito => (10, 5, None),
+    let (n_fracos, n_avulsas) = cotas_do_dia(hz.fase, hz.dias);
+    let simulado: Option<String> = match hz.fase {
+        "base" => Some("1 simulado completo por semana".into()),
+        "construcao" => Some("1 simulado completo por semana, no horário da prova".into()),
+        "reta-final" => Some("2 simulados completos por semana, no horário e duração da prova".into()),
         // o ensaio de hoje já entrou no topo do plano
-        _ if ensaio_hoje || diagnostico => (10, 5, None),
+        _ if curta || ensaio_feito || ensaio_hoje || diagnostico => None,
         _ => {
             let em = (hz.dias - 3.0).floor().max(1.0) as i64;
-            (10, 5, Some(format!("Ensaio geral daqui a {em} {}: uma prova completa no horário e na duração da prova, 3 ou 4 dias antes dela. Até lá, treino e revisão.", if em == 1 { "dia" } else { "dias" })))
+            Some(format!("Ensaio geral daqui a {em} {}: uma prova completa no horário e na duração da prova, 3 ou 4 dias antes dela. Até lá, treino e revisão.", if em == 1 { "dia" } else { "dias" }))
         }
     };
     // D-049: o treino do dia é o FLUXO: o tutor escolhe cada questão na hora (o painel troca o

@@ -6,6 +6,7 @@ import { caixaArmadilha, rotuloArmadilha } from "../lib/base.js";
 import { S, ir, atualizarTopo } from "../app.js";
 import { iniciarSessao } from "./jogar.js";
 import { descartarPartida } from "./historico.js";
+import { copiarParaIa } from "../lib/ia.js";
 
 export async function render(el, params) {
   const s = params.dados || (await api("sessao", { sessao: params.sessao }));
@@ -27,6 +28,19 @@ export async function render(el, params) {
   let ratingNovo = null;
   try { if (s.concurso) ratingNovo = await api("rating", { usuario: S.usuario.id, concurso: s.concurso }); } catch {}
   const delta = s.rating_depois != null && s.rating_antes != null ? s.rating_depois - s.rating_antes : null;
+  // D-063: no Fluxo, o próximo passo é o do treinador (o mesmo do painel)
+  const fluxo = s.modo === "fluxo";
+  let px = null;
+  if (fluxo && s.concurso && s.descartada == null) { try { px = await api("proximo_passo", { usuario: S.usuario.id, concurso: s.concurso }); } catch {} }
+  // D-063: o que ficou pendente nesta partida (errou, branco, chute): volta na própria questão
+  const pendentes = s.feedback_imediato && s.descartada == null
+    ? obj.filter((q) => q.resposta?.devolvida == null && (q.resposta?.y !== 1 || q.resposta?.certeza === 0)).length : 0;
+  const acaoPx = px && {
+    fluxo: () => iniciarSessao({ modo: "fluxo", concurso: s.concurso }),
+    revisao: () => iniciarSessao({ modo: "revisao", concurso: s.concurso }),
+    avulsa: () => iniciarSessao({ modo: "avulsa", concurso: s.concurso }),
+    fim: () => iniciarSessao({ modo: "fluxo", concurso: s.concurso }),
+  }[px.acao];
 
   const topo = h("div.grade.g3",
     h("div.card",
@@ -55,13 +69,19 @@ export async function render(el, params) {
       s.desempenho != null ? h("div.mudo", { style: { marginTop: "10px", fontSize: "12.5px" } }, `Rating de desempenho só desta partida: `, h("b.num", { style: { color: "var(--texto)" } }, num(s.desempenho))) : null),
     h("div.card",
       h("h3", "Próximo passo"),
+      px ? h("div", { style: { marginBottom: "10px" } }, h("div", { style: { fontWeight: 600 } }, px.titulo), h("div.mudo", { style: { fontSize: "12.5px", marginTop: "4px" } }, px.texto)) : null,
       h("div.col",
-        erradas + brancas > 0 ? h("button.btn.prim", { on: { click: () => criarRevisao() } }, icone("revisao"), `Treinar as ${erradas + brancas} que não acertou`) : null,
-        h("button.btn", { on: { click: () => ir("painel") } }, icone("painel"), "Voltar ao painel"),
-        h("button.btn.fantasma", { on: { click: () => ir("jogar") } }, icone("jogar"), "Jogar de novo"),
+        px && acaoPx ? h("button.btn" + (px.acao === "fim" ? "" : ".prim"), { on: { click: acaoPx } }, icone(px.acao === "revisao" ? "revisao" : px.acao === "avulsa" ? "raio" : "jogar"), px.botao) : null,
+        !fluxo && erradas + brancas > 0 ? h("button.btn.prim", { title: "Agora, para fixar. A pendência só sai com o acerto com certeza num outro dia", on: { click: () => criarRevisao() } }, icone("revisao"), `Treinar as ${erradas + brancas} que não acertou`) : null,
+        h("button.btn" + (px?.acao === "fim" ? ".prim" : ""), { on: { click: () => ir("painel") } }, icone("painel"), "Voltar ao painel"),
+        fluxo ? null : h("button.btn.fantasma", { on: { click: () => ir("jogar") } }, icone("jogar"), "Jogar de novo"),
         s.descartada == null ? h("button.btn.fantasma", { title: "Não fez a sério? Tira esta partida de todas as contas", on: { click: async () => { if (await descartarPartida(s.id)) ir("historico"); } } }, "Descartar esta partida") : h("div.mudo", "Partida descartada: não conta em nada."),
         devolviveis.length > 1 ? h("button.btn.fantasma", { title: "Marcou sem ler? As questões voltam a ser inéditas", on: { click: () => devolverTodas() } }, "Não li nenhuma: devolver todas") : null),
-      h("div.mudo", { style: { fontSize: "12px", marginTop: "10px" } }, "As erradas já entraram na revisão FSRS: voltam no momento certo.")));
+      h("div.mudo", { style: { fontSize: "12px", marginTop: "10px" } }, pendentes
+        ? [h("b", { style: { color: "var(--texto)" } }, `${pendentes} ${pendentes === 1 ? "ficou pendente" : "ficaram pendentes"}`),
+          " (errou, deixou em branco ou chutou): volta, a própria questão, a partir de amanhã, até você acertar com certeza. Sem tempo de entender agora? Ficam na lista de ",
+          h("a", { href: "#", on: { click: (e) => { e.preventDefault(); ir("revisao"); } } }, "pendências"), "."]
+        : "As erradas já entraram na revisão FSRS: voltam no momento certo.")));
 
   async function devolver(q, desfazer = false) {
     try {
@@ -161,7 +181,8 @@ export async function render(el, params) {
         caixaArmadilha(rotuloArmadilha(q.extra?.distratores, q.resposta?.y === 0 ? q.resposta?.marcada : null)),
         q.comentario ? h("div.feedback", h("div.comentario", texto(q.comentario)), q.base ? h("div.mudo", { style: { fontSize: "12px" } }, "Base: " + q.base) : null) : null,
         // a aula contém o gabarito: só quando ele está à mostra (não em pulada nem em devolvida)
-        q.correta != null ? caixaAulasDaQuestao(q.id) : null]);
+        q.correta != null ? caixaAulasDaQuestao(q.id) : null,
+        q.correta != null ? h("div.acoes-q", h("button.btn", { on: { click: () => copiarParaIa("prompt_estudo", { questao: q.id, usuario: S.usuario.id }) } }, icone("ia"), "Engenharia reversa com a IA")) : null]);
     });
   }
 

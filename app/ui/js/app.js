@@ -229,7 +229,7 @@ function comandos() {
   const add = (grupo, nome, f, ic = null, tecla = null) => lista.push({ grupo, nome, f, ic, tecla });
   const c = S.concurso;
   if (S.usuario && c) {
-    add("Estudar", "Começar o Fluxo — o tutor escolhe cada questão", () => estudar({ modo: "fluxo", concurso: c, quantidade: Number(local.ler("fluxo-meta", 0)) || 30 }), "jogar", "F");
+    add("Estudar", "Começar o Fluxo — o próximo bloco, decidido pelo tutor", () => estudar({ modo: "fluxo", concurso: c }), "jogar", "F");
     add("Estudar", "Revisão do dia (FSRS)", () => estudar({ modo: "revisao", concurso: c }), "revisao");
     add("Estudar", "Questão ranqueada (conta no rating)", () => estudar({ modo: "avulsa", concurso: c }), "raio");
     add("Estudar", "Ranqueada por matéria (você escolhe a matéria, o Summa a questão)", () => ir("jogar", { aba: "materia" }), "alvo");
