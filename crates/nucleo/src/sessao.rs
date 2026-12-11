@@ -732,7 +732,8 @@ impl Banco {
             .c
             .query_row("SELECT COUNT(*) FROM questoes_vistas WHERE usuario = ?1 AND questao = ?2", params![usuario, questao], |r| r.get::<_, i64>(0))?
             == 0;
-        let conta = ranqueada && primeira && !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !self.de_aula(questao, agora())?;
+        let com_ajuda = ranqueada && self.ajudada(sid, questao)?;
+        let conta = ranqueada && primeira && !it.anulada && (it.tipo == "me" || it.tipo == "ce") && !self.de_aula(questao, agora())? && !com_ajuda;
         // rating antes (só na avulsa: o "+12" na hora, como nos problemas do chess.com)
         let rating_antes = if (modo == "avulsa" || modo == "materia") && conta { concurso.as_deref().and_then(|c| self.rating(usuario, c, None).ok()) } else { None };
         // D-059: na ranqueada por matéria, também o rating da disciplina da questão (a que o atleta está jogando)
@@ -750,7 +751,8 @@ impl Banco {
         self.c.execute(
             "INSERT INTO respostas (usuario, sessao, questao, resposta, y, certeza, ms, t, ordem, ranqueada, primeira, modo)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-            params![usuario, sid, questao, resposta, y, certeza, ms, agora(), ordem, conta as i32, primeira as i32, modo],
+            // D-060: resposta com dicas da IA fica gravada como "ajuda" (evidência escolhida: mede o assunto, não o geral)
+            params![usuario, sid, questao, resposta, y, certeza, ms, agora(), ordem, conta as i32, primeira as i32, if com_ajuda { "ajuda" } else { modo.as_str() }],
         )?;
         let rid = self.c.last_insert_rowid();
         if !imediato {
@@ -764,7 +766,7 @@ impl Banco {
         };
         let mut out = json!({
             "ok": true, "resposta": rid, "y": y, "correta": q["correta"], "comentario": q["comentario"], "base": q["base"],
-            "previsto": previsto, "contou_no_rating": conta, "primeira": primeira,
+            "previsto": previsto, "contou_no_rating": conta, "com_ajuda": com_ajuda, "primeira": primeira,
             "armadilha": armadilha, "distratores": q["extra"]["distratores"],
         });
         if let (Some(antes), Some(c)) = (rating_antes, concurso.as_deref()) {
@@ -786,6 +788,28 @@ impl Banco {
         let pool = self.pool(concurso)?;
         let a = pool.assunto(questao).or_else(|| pool.reserva.get(questao).map(|s| s.as_str()));
         Ok(a.and_then(|a| cc.ass.get(a)).map(|x| x.disc))
+    }
+
+    /// D-060: o atleta pediu ajuda à IA ANTES de responder esta questão nesta partida. A resposta
+    /// dele já não mede o que ele sabe sozinho: não entra no rating (continua no domínio, como
+    /// treino). Guardado em `sessoes.extra.ajudadas`.
+    pub fn marcar_ajuda(&self, sid: i64, questao: &str) -> Result<()> {
+        let extra: Option<String> = self.c.query_row("SELECT extra FROM sessoes WHERE id = ?1", [sid], |r| r.get(0))?;
+        let mut v: Value = extra.and_then(|e| serde_json::from_str(&e).ok()).filter(|v: &Value| v.is_object()).unwrap_or_else(|| json!({}));
+        let mut lista: Vec<Value> = v["ajudadas"].as_array().cloned().unwrap_or_default();
+        if !lista.iter().any(|x| x.as_str() == Some(questao)) {
+            lista.push(json!(questao));
+        }
+        v["ajudadas"] = json!(lista);
+        self.c.execute("UPDATE sessoes SET extra = ?1 WHERE id = ?2", params![v.to_string(), sid])?;
+        Ok(())
+    }
+
+    fn ajudada(&self, sid: i64, questao: &str) -> Result<bool> {
+        let extra: Option<String> = self.c.query_row("SELECT extra FROM sessoes WHERE id = ?1", [sid], |r| r.get(0))?;
+        Ok(extra
+            .and_then(|e| serde_json::from_str::<Value>(&e).ok())
+            .map_or(false, |v| v["ajudadas"].as_array().map_or(false, |a| a.iter().any(|x| x.as_str() == Some(questao)))))
     }
 
     pub fn marcar_causa(&self, resposta: i64, causa: &str) -> Result<()> {

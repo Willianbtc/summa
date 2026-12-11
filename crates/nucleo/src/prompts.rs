@@ -10,6 +10,7 @@
 //!   relatório com `summa`, criar a aula HTML em `aulas/` e soltar questões em `entrada/`.
 
 use crate::banco::Banco;
+use crate::importar::agora;
 use anyhow::{anyhow, Result};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
@@ -90,123 +91,303 @@ fn cabecalho(q: &Value) -> String {
     partes.join(" · ")
 }
 
+const MARCA_IMAGEM: &str = "[imagem — veja a figura na tela do Summa; se precisar, cole-a nesta conversa]";
+
 fn sem_imagem(t: &str) -> String {
     t.lines()
-        .map(|l| if l.starts_with("[[img:") { "[imagem — veja a figura na tela do Summa; se precisar, cole-a nesta conversa]" } else { l })
+        .map(|l| if l.starts_with("[[img:") { MARCA_IMAGEM } else { l })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-impl Banco {
-    /// O que o atleta marcou da última vez (só múltipla escolha e certo/errado).
-    fn ultima_marcacao(&self, usuario: i64, questao: &str) -> Result<Option<String>> {
-        Ok(self
-            .c
-            .query_row(
-                "SELECT r.resposta FROM respostas r JOIN questoes q ON q.id = r.questao
-                 WHERE r.usuario = ?1 AND r.questao = ?2 AND r.resposta IS NOT NULL AND q.tipo IN ('me', 'ce')
-                 ORDER BY r.t DESC LIMIT 1",
-                params![usuario, questao],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?)
+/// Nível medido no nó da questão (modelo de conhecimento): calibra a explicação (D-060).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Nivel {
+    #[default]
+    NaoMedido,
+    Fraco(f64),
+    Medio(f64),
+    Forte(f64),
+}
+
+impl Nivel {
+    /// Só o rótulo, sem instrução (acertou com certeza: a explicação é curta de qualquer jeito).
+    fn rotulo(&self) -> String {
+        match self {
+            Nivel::NaoMedido => "ainda não medido".into(),
+            Nivel::Fraco(p) => format!("fraco ({:.0}% de acerto estimado)", p * 100.0),
+            Nivel::Medio(p) => format!("médio ({:.0}% de acerto estimado)", p * 100.0),
+            Nivel::Forte(p) => format!("forte ({:.0}% de acerto estimado)", p * 100.0),
+        }
     }
 
-    /// Engenharia reversa da questão: aula de como pensar na prova, com papel e caneta.
-    /// Sem gabarito se o estudante ainda não respondeu. Modo `Code` (padrão da linha de comando).
+    fn texto(&self) -> String {
+        let pc = |p: &f64| format!("{:.0}%", p * 100.0);
+        match self {
+            Nivel::NaoMedido => "ainda não medido pelo Summa; comece do básico e ajuste pelas minhas respostas".into(),
+            Nivel::Fraco(p) => format!("fraco (o Summa estima {} de acerto numa questão como esta): trate-me como iniciante", pc(p)),
+            Nivel::Medio(p) => format!("médio ({} de acerto estimado): explique o que importa, sem infantilizar", pc(p)),
+            Nivel::Forte(p) => format!("forte ({} de acerto estimado): pule o básico e vá direto ao ponto", pc(p)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Caso {
+    Antes,
+    Errou,
+    Duvida,
+    Certeza,
+    Discursiva,
+}
+
+#[derive(Debug, Default)]
+struct ContextoEstudo {
+    respondeu: bool,
+    vezes: usize,
+    marcou: Option<String>,
+    y: Option<f64>,
+    certeza: Option<u8>,
+    ms: Option<i64>,
+    causa: Option<String>,
+    nivel: Nivel,
+    passo_s: Option<f64>,
+    armadilha: Option<String>,
+}
+
+fn mmss(seg: f64) -> String {
+    let s = seg.round().max(0.0) as i64;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+impl ContextoEstudo {
+    /// Demorou mais de 1,5 passo da prova.
+    fn lento(&self) -> bool {
+        matches!((self.ms, self.passo_s), (Some(ms), Some(p)) if ms as f64 / 1000.0 > 1.5 * p)
+    }
+
+    /// Uma ou duas linhas com o que o atleta fez, para a IA não adivinhar.
+    fn relato(&self, q: &Value) -> String {
+        let correta = q["correta"].as_str().unwrap_or("?");
+        let mut t = match (self.marcou.as_deref(), self.y) {
+            (None, _) => "Deixei em branco".to_string(),
+            (Some(m), Some(y)) if y >= 0.5 => format!("Marquei {m}, a certa"),
+            (Some(m), _) => format!("Marquei {m}, errada (a certa é {correta})"),
+        };
+        if self.marcou.is_some() {
+            if let Some(c) = self.certeza {
+                t.push_str(match c {
+                    0 => ", no chute",
+                    1 => ", com dúvida",
+                    _ => ", com certeza",
+                });
+            }
+        }
+        if let Some(ms) = self.ms.filter(|&m| m > 0) {
+            t.push_str(&format!(", em {}", mmss(ms as f64 / 1000.0)));
+            if let Some(p) = self.passo_s {
+                t.push_str(&format!(" (o passo da prova é {} por questão)", mmss(p)));
+            }
+        }
+        t.push('.');
+        if let Some(c) = self.causa.as_deref() {
+            let txt = match c {
+                "nao-sabia" => "não sabia o conteúdo",
+                "li-errado" => "li errado ou pulei uma palavra",
+                "conta" => "errei a conta",
+                "pegadinha" => "caí na pegadinha",
+                "tempo" => "pressa",
+                "troquei" => "troquei a certa no fim",
+                "chute" => "chutei",
+                outra => outra,
+            };
+            t.push_str(&format!(" Por que eu acho que errei: {txt}."));
+        }
+        if let (Some(a), Some(m)) = (&self.armadilha, &self.marcou) {
+            t.push_str(&format!(" A alternativa {m} é a armadilha \"{a}\"."));
+        }
+        if self.vezes > 1 {
+            t.push_str(&format!(" Já respondi esta questão {} vezes; esta foi a última.", self.vezes));
+        }
+        t.push('\n');
+        t
+    }
+}
+
+/// Comentário que só repete o gabarito ("Gabarito oficial: D") não ensina nada.
+fn comentario_util(c: &str) -> bool {
+    !c.is_empty() && !(c.chars().count() < 40 && c.to_lowercase().starts_with("gabarito"))
+}
+
+/// Questão com figura: se o texto já foi transcrito, a figura é só a foto da prova.
+fn aviso_de_imagem(q: &Value) -> Option<String> {
+    let partes = [q["enunciado"].as_str().unwrap_or(""), q["texto"]["conteudo"].as_str().unwrap_or("")];
+    if !partes.iter().any(|p| p.contains("[[img:")) {
+        return None;
+    }
+    let texto: usize = partes.iter().flat_map(|p| p.lines()).filter(|l| !l.starts_with("[[img:")).map(|l| l.trim().chars().count()).sum();
+    Some(if texto >= 60 {
+        "A questão tem uma figura; o texto acima já foi transcrito. Se a resolução depender da figura (gráfico, tabela), peça que eu a cole.".into()
+    } else {
+        "A questão depende de uma figura: eu a colo aqui. Se eu esquecer, peça.".into()
+    })
+}
+
+impl Banco {
+    /// O que o Summa sabe desta questão para este atleta: a última resposta válida, o nível
+    /// medido no nó e o passo da prova (D-060).
+    fn contexto_estudo(&self, questao: &str, usuario: Option<i64>) -> Result<ContextoEstudo> {
+        let mut cx = ContextoEstudo::default();
+        let Some(u) = usuario else { return Ok(cx) };
+        cx.respondeu = self.c.query_row("SELECT COUNT(*) FROM questoes_vistas WHERE usuario = ?1 AND questao = ?2", params![u, questao], |r| r.get::<_, i64>(0))? > 0;
+        let resps = self.respostas_usuario(u)?;
+        let desta: Vec<_> = resps.iter().filter(|r| r.questao == questao).collect();
+        cx.vezes = desta.len();
+        if let Some(r) = desta.last() {
+            cx.marcou = r.resposta.clone();
+            cx.y = r.y;
+            cx.certeza = r.certeza;
+            cx.ms = r.ms;
+            cx.causa = r.causa.clone();
+        }
+        let itens = self.itens()?;
+        if let Some(it) = itens.get(questao) {
+            let mk = crate::analise::modelo_conhecimento(&resps, &itens);
+            let (d, n) = it.chave();
+            let h = mk.habilidade_no(&d, &n, agora());
+            let p = summa_motor::medida::p_int(h.m, h.v, it.b, it.vb, it.c);
+            // σ > 0,9: o mesmo "ainda não medido" do painel (D-058)
+            cx.nivel = if h.v.sqrt() > 0.9 { Nivel::NaoMedido } else if p < 0.5 { Nivel::Fraco(p) } else if p < 0.75 { Nivel::Medio(p) } else { Nivel::Forte(p) };
+            if let Some(cc) = it.concurso.as_deref().and_then(|c| self.concurso(c).ok()) {
+                let total: usize = cc.disc.iter().map(|d| d.n.round().max(0.0) as usize).sum();
+                cx.passo_s = cc.spec.duracao_min.and_then(|d| summa_motor::estrategia::orcamento_de_tempo(d, total)).map(|(orc, _)| orc);
+            }
+        }
+        if let Some(m) = cx.marcou.as_deref().filter(|_| cx.y.map_or(false, |y| y < 0.5)) {
+            cx.armadilha = self.armadilha(questao, m);
+        }
+        Ok(cx)
+    }
+
+    /// Engenharia reversa da questão (D-060). O caminho depende do que aconteceu: antes de
+    /// responder, dicas em escada sem a resposta; errou ou chutou, a IA pergunta o raciocínio,
+    /// ensina o mínimo, resolve como na prova e dá uma variação para o atleta fazer; acertou com
+    /// dúvida, confirma e mostra o atalho; acertou com certeza, poucas linhas. A explicação se
+    /// calibra pelo nível medido no assunto (reversão da expertise: o passo a passo que ajuda o
+    /// iniciante atrapalha quem já sabe). Modo `Code` (padrão da linha de comando).
     pub fn prompt_estudo(&self, questao: &str, usuario: Option<i64>) -> Result<String> {
         self.prompt_estudo_modo(questao, usuario, ModoIa::Code)
     }
 
     pub fn prompt_estudo_modo(&self, questao: &str, usuario: Option<i64>, modo: ModoIa) -> Result<String> {
-        let respondeu = match usuario {
-            Some(u) => self.c.query_row("SELECT COUNT(*) FROM questoes_vistas WHERE usuario = ?1 AND questao = ?2", params![u, questao], |r| r.get::<_, i64>(0))? > 0,
-            None => false,
-        };
-        let q = self.questao_tela(questao, respondeu)?;
-        let marcou = match (usuario, respondeu) {
-            (Some(u), true) => self.ultima_marcacao(u, questao)?,
-            _ => None,
+        let cx = self.contexto_estudo(questao, usuario)?;
+        let q = self.questao_tela(questao, cx.respondeu)?;
+        let objetiva = matches!(q["tipo"].as_str(), Some("me" | "ce"));
+        let caso = match (cx.respondeu, objetiva, cx.y, cx.certeza) {
+            (false, _, _, _) => Caso::Antes,
+            (true, false, _, _) => Caso::Discursiva,
+            (true, true, Some(y), Some(c)) if y >= 0.5 && c >= 2 => Caso::Certeza,
+            (true, true, Some(y), c) if y >= 0.5 && c != Some(0) => Caso::Duvida,
+            _ => Caso::Errou, // errou, deixou em branco ou acertou no chute
         };
         let mut s = String::new();
+        s.push_str("Seja meu professor nesta questão de concurso. O objetivo é eu conseguir resolver sozinho na prova, com papel e caneta e no tempo da prova.\n");
+
+        s.push_str("\nCOMO EXPLICAR\n");
+        s.push_str("- Palavras simples; um exemplo do dia a dia antes da regra. Todo termo técnico e toda sigla com o significado entre parênteses, de novo quando voltarem mais adiante.\n");
+        if caso == Caso::Certeza {
+            s.push_str(&format!("- Meu nível neste assunto: {}. Nesta questão eu acertei com certeza: não explique o básico.\n", cx.nivel.rotulo()));
+        } else {
+            s.push_str(&format!("- Meu nível neste assunto: {}.\n", cx.nivel.texto()));
+            s.push_str("- Um passo por vez, sem pular conta nem etapa do raciocínio.\n");
+        }
         match modo {
-            ModoIa::Chat => {
-                s.push_str("Você vai ser meu professor particular nesta questão de concurso público. Quero a MAIOR NOTA da prova, ");
-                s.push_str("mas preciso entender de verdade, do zero. Seja o melhor professor do mundo: claro como Feynman, rigoroso como a banca.\n");
-                s.push_str(DIDATICA);
-                s.push_str("\nCOMO CONDUZIR (aqui mesmo na conversa):\n");
-                s.push_str("- Divida a aula nas partes abaixo e mande UMA parte por mensagem. No fim de cada parte, pergunte se pode seguir ou se ficou alguma dúvida, e espere a minha resposta.\n");
-                s.push_str("1. Traduza a questão: o que ela pergunta, em palavras simples, e o significado de cada sigla e de cada termo técnico do enunciado.\n");
-                s.push_str("2. A teoria mínima, do zero: os conceitos que a questão usa, com exemplo do dia a dia (e a lei ou a fórmula, se houver, explicada pedaço por pedaço).\n");
-                if respondeu {
-                    s.push_str("3. Engenharia reversa: o que a banca quis medir, qual item do edital, e a armadilha montada em cada alternativa errada.\n");
-                } else {
-                    s.push_str("3. Engenharia reversa: o que a banca quis medir e qual item do edital. Analise as alternativas SEM dizer qual é a certa e, antes da parte 4, peça a minha resposta.\n");
-                }
-                s.push_str("4. Resolução como na prova (papel e caneta, sem consulta): o que olhar primeiro, o que anotar, cada passo da conta ou do raciocínio e como eliminar alternativas.\n");
-                s.push_str("5. Um atalho de prova, o erro mais comum e um resumo final para eu revisar (relembrando as siglas e as fórmulas).\n");
-                s.push_str("6. Três questões inéditas no MESMO estilo e nível da banca (ou acima), UMA DE CADA VEZ, sem gabarito. Espere a minha resposta, corrija explicando o porquê e só então mande a próxima.\n");
-                s.push_str("7. No fim, peça que eu explique a resolução com as minhas palavras e corrija a minha explicação.\n");
-                s.push_str(FORMA_CHAT);
-                if q["enunciado"].as_str().map_or(false, |e| e.contains("[[img:")) || q["texto"]["conteudo"].as_str().map_or(false, |e| e.contains("[[img:")) {
-                    s.push_str("\nA questão tem imagem: eu colo a figura aqui na conversa. Se eu esquecer, peça.\n");
-                }
+            ModoIa::Chat => s.push_str("- Mensagens curtas (até umas 15 linhas), uma ideia por parágrafo. Toda conta em linha própria, em LaTeX entre $$ e $$; conta longa, um passo por linha.\n"),
+            ModoIa::Code => s.push_str("- Mensagens curtas, uma ideia por parágrafo. Toda conta na sua própria linha; conta longa, um passo por linha.\n"),
+        }
+        s.push_str("- Quando eu puder dar o próximo passo sozinho, peça que eu dê. Exemplos, analogias e a ordem dos detalhes ficam a seu critério.\n");
+
+        if cx.respondeu {
+            s.push_str("\nO QUE ACONTECEU\n");
+            s.push_str(&cx.relato(&q));
+        }
+
+        s.push_str("\nO QUE FAZER\n");
+        match caso {
+            Caso::Antes => {
+                s.push_str("Eu ainda NÃO respondi esta questão. Não diga a resposta, nem qual alternativa está certa ou errada, mesmo que eu peça. ");
+                s.push_str("Ajude em escada, um degrau por mensagem, esperando eu tentar:\n");
+                s.push_str("1. O que a questão pergunta, com os termos traduzidos.\n");
+                s.push_str("2. Que conceito ou regra resolve (sem aplicar).\n");
+                s.push_str("3. O primeiro passo da resolução. Daí em diante, sou eu.\n");
+                s.push_str("Quando eu disser que terminei, mande-me responder no Summa. A correção vem depois, com outro prompt.\n");
             }
-            ModoIa::Code => {
-                s.push_str("Você é a comissão técnica de um atleta de concurso público que quer a MAIOR NOTA da prova. ");
-                s.push_str("Seja o melhor professor do mundo para esta questão: claro como Feynman, rigoroso como a banca.\n");
-                s.push_str(DIDATICA);
-                s.push_str("\nFAÇA, NESTA ORDEM:\n");
-                s.push_str("1. Traduza a questão para iniciante: o que ela pergunta, em palavras simples, cada sigla e cada termo técnico explicados.\n");
-                s.push_str("2. Engenharia reversa: o que a banca quis medir, qual item do edital, e a armadilha montada em cada distrator.\n");
-                s.push_str("3. A regra/teoria mínima que resolve esta questão e as parecidas, ensinada do zero (com a base legal ou a fórmula, se houver, explicada pedaço por pedaço).\n");
-                s.push_str("4. Resolução como na prova (papel e caneta, sem consulta): o que olhar primeiro, o que anotar, o passo a passo e como eliminar alternativas.\n");
-                s.push_str("5. Um atalho de prova, o erro mais comum e um resumo final que relembra as siglas e as fórmulas.\n");
-                s.push_str("6. Três questões inéditas no MESMO estilo e nível (ou acima), sem gabarito; corrija quando eu responder.\n");
-                s.push_str(FORMA);
-                let aulas = self.aulas_da_questao(questao, usuario)?;
-                if aulas.is_empty() {
-                    s.push_str("Crie a aula em HTML interativo (animação, simulação ou esquema visual) em `aulas/` na pasta do Summa e me diga o caminho. ");
-                    s.push_str("Use a habilidade summa-aula e parta do modelo `.claude/skills/summa-aula/modelo.html`: ele já traz a tipografia de leitura e desenha as fórmulas escritas como \\( … \\) e \\[ … \\].\n");
-                    s.push_str(&format!(
-                        "No <head> da aula, grave o bloco de metadados do Summa (formato em FORMATOS.md): <script type=\"application/json\" id=\"summa-aula\">{{\"versao\":1,\"questoes\":[\"{questao}\"],\"titulo\":\"...\",\"resumo\":\"...\",\"estado\":\"concluida|em-andamento\",\"criada\":\"AAAA-MM-DD\",\"continuacao\":\"o que falta\"}}</script>\n"
-                    ));
-                } else {
-                    s.push_str("\nESTA QUESTÃO JÁ TEM AULA na pasta do Summa:\n");
-                    for a in &aulas {
-                        let estado = a["estado"].as_str().unwrap_or("estado não registrado");
-                        let onde = a["continuacao"].as_str().map(|c| format!("; onde parou: {c}")).unwrap_or_default();
-                        s.push_str(&format!("- {} — \"{}\" ({estado}{onde})\n", a["relativo"].as_str().unwrap_or(""), a["titulo"].as_str().unwrap_or("")));
-                    }
-                    s.push_str("Leia-a e continue/complete em vez de refazer do zero. Ao terminar, atualize o bloco de metadados <script id=\"summa-aula\"> dela (estado, continuacao, atualizada).\n");
-                    s.push_str(MODELO_VISUAL);
-                    if !respondeu {
-                        s.push_str("A aula contém o gabarito: não a mostre nem a cite antes de eu responder.\n");
-                    }
+            Caso::Errou => {
+                s.push_str("1. Antes de explicar, pergunte como eu pensei e espere a minha resposta. Ache o ponto exato em que eu errei.\n");
+                s.push_str("2. Ensine só o que falta para esta questão e resolva-a como na prova: o que olhar primeiro, cada passo, como eliminar alternativas e a armadilha da que eu marquei.\n");
+                s.push_str("3. Uma variação (outros números ou outra situação, mesmo raciocínio) para eu fazer sozinho. Resolva-a antes e confira por outro caminho; corrija só depois da minha resposta.\n");
+                s.push_str("4. Peça que eu explique a resolução em 2 ou 3 frases e corrija.\n");
+                s.push_str("5. Feche com 3 linhas: a regra, o atalho e a armadilha.\n");
+            }
+            Caso::Duvida => {
+                s.push_str("1. Pergunte em uma frase como eu cheguei na resposta e diga se o raciocínio estava certo ou se acertei por sorte.\n");
+                s.push_str("2. O caminho mais curto na prova e, em uma linha cada, a armadilha das alternativas erradas.\n");
+                s.push_str("3. Uma variação um pouco mais difícil para eu fazer sozinho (resolva e confira antes; corrija depois da minha resposta).\n");
+                s.push_str("4. Feche com 3 linhas: a regra, o atalho e a armadilha.\n");
+            }
+            Caso::Certeza => {
+                s.push_str("Uma resposta só, curta (até umas 10 linhas): o que a banca quis medir, o caminho mais rápido na prova e a armadilha de cada alternativa errada em uma linha.");
+                if cx.lento() {
+                    s.push_str(" Eu demorei mais que o passo da prova: o foco é o atalho.");
                 }
-                s.push_str("As questões inéditas, depois de resolvidas do zero e verificadas numa segunda passagem, vão também como pacote em `entrada/` (origem \"ia\", sem `prova`), com os ids em `pratica` no bloco da aula. Eu as resolvo pelo botão \"Resolver N questões desta aula\"; o treino da aula não conta no rating.\n");
+                s.push_str(" Termine perguntando se eu quero uma variação mais difícil; se eu não quiser, acabou.\n");
+            }
+            Caso::Discursiva => {
+                s.push_str("1. O que a banca quer nesta questão e como ela corrige (os pontos que dão nota).\n");
+                s.push_str("2. Um roteiro de resposta: a estrutura e o que entra em cada parte.\n");
+                s.push_str("3. Peça que eu escreva a minha resposta e corrija pelos critérios da banca.\n");
             }
         }
-        if !respondeu {
-            s.push_str("\nATENÇÃO: eu ainda NÃO respondi esta questão. Não revele o gabarito nem diga qual alternativa é a certa até eu responder; me deixe tentar.\n");
+        if matches!(caso, Caso::Errou | Caso::Duvida) {
+            s.push_str("No fim, mande-me de volta ao Summa para 2 ou 3 questões reais deste assunto (Banco de questões, filtrar o assunto, \"Treinar, uma por vez\").\n");
         }
+
+        if modo == ModoIa::Code {
+            let aulas = self.aulas_da_questao(questao, usuario)?;
+            if !aulas.is_empty() {
+                s.push_str("\nESTA QUESTÃO JÁ TEM AULA na pasta do Summa:\n");
+                for a in &aulas {
+                    let estado = a["estado"].as_str().unwrap_or("estado não registrado");
+                    let onde = a["continuacao"].as_str().map(|c| format!("; onde parou: {c}")).unwrap_or_default();
+                    s.push_str(&format!("- {} — \"{}\" ({estado}{onde})\n", a["relativo"].as_str().unwrap_or(""), a["titulo"].as_str().unwrap_or("")));
+                }
+                match caso {
+                    Caso::Antes => s.push_str("A aula contém o gabarito: não a abra nem a cite antes de eu responder.\n"),
+                    Caso::Errou => s.push_str("Leia-a antes de explicar e aproveite o que já está lá (não refaça do zero). Se estiver incompleta, ofereça continuá-la com a habilidade summa-aula.\n"),
+                    _ => s.push_str("Se eu quiser revisar, ela está lá; não precisa abri-la agora.\n"),
+                }
+            } else if caso == Caso::Errou && matches!(cx.nivel, Nivel::NaoMedido | Nivel::Fraco(_)) {
+                s.push_str(&format!(
+                    "\nAULA: no fim, ofereça uma aula em HTML deste assunto (habilidade summa-aula: modelo, bloco de metadados com \"questoes\": [\"{questao}\"] e prática em `entrada/`). Leva alguns minutos: só crie se eu disser sim.\n"
+                ));
+            } else if caso != Caso::Antes {
+                s.push_str("\nSe eu pedir uma aula em HTML, use a habilidade summa-aula.\n");
+            }
+        }
+
         s.push_str(&format!("\n--- QUESTÃO {} ---\n{}\n\n", q["id"].as_str().unwrap_or(""), cabecalho(&q)));
         if let Some(t) = q["texto"]["conteudo"].as_str() {
-            s.push_str(&format!("TEXTO-BASE:\n{}\n\n", sem_imagem(t)));
+            s.push_str(&format!("TEXTO-BASE:\n{}\n\n", sem_imagem(t).replace(MARCA_IMAGEM, "[figura]")));
         }
-        s.push_str(&format!("{}\n\n{}\n", sem_imagem(q["enunciado"].as_str().unwrap_or("")), alternativas_txt(&q)));
-        if respondeu {
+        s.push_str(&format!("{}\n\n{}\n", sem_imagem(q["enunciado"].as_str().unwrap_or("")).replace(MARCA_IMAGEM, "[figura]"), alternativas_txt(&q)));
+        if let Some(aviso) = aviso_de_imagem(&q) {
+            s.push_str(&format!("\n{aviso}\n"));
+        }
+        if cx.respondeu {
             if let Some(c) = q["correta"].as_str() {
                 s.push_str(&format!("\nGabarito: {c}\n"));
-                if let Some(m) = &marcou {
-                    if m.eq_ignore_ascii_case(c) {
-                        s.push_str(&format!("Eu marquei {m} e acertei. Mesmo assim, quero dominar o assunto.\n"));
-                    } else {
-                        s.push_str(&format!("Eu marquei {m} e errei. Comece entendendo por que eu caí nessa alternativa.\n"));
-                    }
-                }
             }
-            if let Some(c) = q["comentario"].as_str() {
+            if let Some(c) = q["comentario"].as_str().map(str::trim).filter(|c| comentario_util(c)) {
                 s.push_str(&format!("Comentário do banco: {c}\n"));
             }
         }
@@ -635,5 +816,28 @@ mod testes {
         assert_eq!(ModoIa::de(Some("Gratuita")), ModoIa::Chat);
         assert_eq!(ModoIa::de(Some("code")), ModoIa::Code);
         assert_eq!(ModoIa::de(None), ModoIa::Code);
+    }
+}
+#[cfg(test)]
+mod testes_estudo {
+    use super::*;
+
+    #[test]
+    fn comentario_que_so_repete_o_gabarito_fica_de_fora() {
+        assert!(!comentario_util("Gabarito oficial: D."));
+        assert!(!comentario_util(""));
+        assert!(comentario_util("porque C"));
+        assert!(comentario_util("Gabarito oficial: D. No SAC a amortização é constante: 10.000 / 10 = 1.000 por mês."));
+    }
+
+    #[test]
+    fn figura_com_texto_transcrito_nao_pede_a_imagem() {
+        let transcrita = json!({"enunciado": "[[img:q28.png]]\nUma pessoa faz um financiamento de R$ 10.000,00 em 10 vezes pelo SAC. Qual é a 7ª prestação?"});
+        assert!(aviso_de_imagem(&transcrita).unwrap().contains("já foi transcrito"));
+        let so_figura = json!({"enunciado": "[[img:grafico.png]]\nNo gráfico acima,"});
+        assert!(aviso_de_imagem(&so_figura).unwrap().contains("eu a colo aqui"));
+        assert!(aviso_de_imagem(&json!({"enunciado": "Sem figura."})).is_none());
+        assert_eq!(mmss(400.0), "6:40");
+        assert_eq!(mmss(249.4), "4:09");
     }
 }

@@ -49,6 +49,7 @@ com outro número de alternativas, a tela mostra o acerto equivalente (o acaso m
 - **Rating de desempenho** da partida: máxima verossimilhança só com as respostas dela (o "performance rating" de torneio de xadrez).
 - **Treino, pontos fracos, revisão, caderno, aula**: não mexem no rating (mas alimentam o modelo de conhecimento). No modelo de conhecimento, treino por filtro, caderno e aula entram como evidência escolhida (D-059): medem a disciplina e o nó, não o geral.
 - **Treino de aula** (questão listada em `pratica` numa aula, respondida depois de a aula estar na pasta): nunca conta, em modo nenhum, e a ranqueada e o sob medida não a sorteiam. O método acabou de ser ensinado numa questão gêmea: a resposta mede o efeito da aula, não a habilidade no dia da prova. O aprendizado chega ao rating quando você acerta, dias depois, questões novas do mesmo assunto (D-042).
+- **Ajuda da IA antes de responder** (ranqueada e por matéria): o botão "Estudar com a IA" numa questão ainda sem resposta avisa e marca a questão; a resposta dela não conta no rating ("não contou (com ajuda)"), e entra no modelo de conhecimento como evidência escolhida (modo `ajuda`: mede o assunto, não o geral). Só a questão marcada sai; as próximas contam normalmente (D-060).
 - **Veredito do edital** ("Habilitado"/"Eliminado"): só numa prova com pelo menos 80% das questões do edital. Treino curto (aula, mini simulado) mostra "Nota do treino", sem mínimos por bloco, e não vale como o simulado completo que a faixa Mestre exige (D-042).
 
 ## 5. Limites conhecidos (e o próximo passo)

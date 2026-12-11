@@ -68,6 +68,13 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (10/12) **Treino aberto**: treino, caderno e pontos fracos sem quantidade fixa; resultado conta só as feitas (D-059).
 - [ ] Efeito "condição de prova" medido no simulado (resíduo do simulado × fora dele) aplicado à chance de aprovação, quando houver dados.
 
+## 1.5 — Professor do tamanho do aluno (10/12/2026)
+- [x] (10/12) **Prompt de estudo pelo que aconteceu**: antes de responder (dicas em escada, sem resposta), errou (a IA pergunta como você pensou, ensina o que falta, variação conferida), dúvida, certeza (curto). Metade do tamanho (D-060).
+- [x] (10/12) **Leva os dados do Summa**: certeza, tempo × passo da prova, causa, armadilha e o seu nível medido no assunto (D-060).
+- [x] (10/12) **Volta para as questões**: depois do erro, 2 ou 3 questões reais do assunto no Summa (D-060).
+- [x] (10/12) **Claude Code sem aula a cada clique**: aula em HTML só oferecida no erro em assunto fraco ou quando pedida (D-060).
+- [x] (10/12) **Dica na ranqueada não conta**: pedir ajuda antes de responder tira a questão do rating, com aviso (D-060).
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).

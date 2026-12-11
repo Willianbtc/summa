@@ -372,6 +372,67 @@ mod testes {
     }
 
     #[test]
+    fn prompt_de_estudo_segue_o_que_aconteceu() {
+        use crate::prompts::ModoIa;
+        let mut b = banco_com_concurso();
+        let u = b.criar_usuario("A", None).unwrap();
+        let s = b.iniciar_sessao(u, &OpcoesSessao { modo: "avulsa".into(), concurso: Some("tc".into()), ..Default::default() }).unwrap();
+        let sid = s["id"].as_i64().unwrap();
+        let ultima = |s: &serde_json::Value| s["itens"].as_array().unwrap().last().unwrap()["id"].as_str().unwrap().to_string();
+        let instrucoes = |p: &str| p.split("--- QUESTÃO").next().unwrap().split_whitespace().count();
+
+        // errou com certeza e devagar: pergunta o raciocínio antes de explicar, com os dados
+        let q1 = ultima(&s);
+        b.responder(sid, &q1, Some("A"), Some(2), Some(400_000)).unwrap();
+        let p = b.prompt_estudo_modo(&q1, Some(u), ModoIa::Chat).unwrap();
+        assert!(p.contains("Marquei A, errada (a certa é C), com certeza, em 6:40 (o passo da prova é"), "{p}");
+        assert!(p.contains("pergunte como eu pensei") && p.contains("Uma variação") && p.contains("Treinar, uma por vez"));
+        assert!(p.contains("ainda não medido") && p.contains("Gabarito: C") && p.contains("Comentário do banco: porque C"));
+        assert!(!p.contains("melhor professor") && !p.contains("MAIOR NOTA"), "sem enfeite");
+        assert!(instrucoes(&p) < 330, "prompt curto: {} palavras", instrucoes(&p));
+        // no Claude Code, assunto não medido: oferece a aula em HTML, sem criar sozinho
+        let pc = b.prompt_estudo_modo(&q1, Some(u), ModoIa::Code).unwrap();
+        assert!(pc.contains("ofereça uma aula em HTML") && pc.contains("só crie se eu disser sim") && !pc.contains("$$"));
+
+        // antes de responder: dicas em escada, nada de gabarito; com ajuda, não conta no rating
+        let q2 = ultima(&b.avancar_avulsa(sid).unwrap());
+        let p = b.prompt_estudo_modo(&q2, Some(u), ModoIa::Chat).unwrap();
+        assert!(p.contains("NÃO respondi") && p.contains("em escada"));
+        assert!(!p.contains("Gabarito") && !p.contains("a certa") && !p.contains("O QUE ACONTECEU"));
+        b.marcar_ajuda(sid, &q2).unwrap();
+        let fb = b.responder(sid, &q2, Some("C"), Some(2), Some(30_000)).unwrap();
+        assert_eq!(fb["contou_no_rating"], false);
+        assert_eq!(fb["com_ajuda"], true);
+        let r = b.respostas_usuario(u).unwrap().into_iter().find(|r| r.questao == q2).unwrap();
+        assert_eq!(r.modo.as_deref(), Some("ajuda"), "entra no modelo como evidência escolhida, não no geral");
+
+        // acertou com certeza: poucas linhas, sem aula, sem lição de casa
+        let q3 = ultima(&b.avancar_avulsa(sid).unwrap());
+        let fb = b.responder(sid, &q3, Some("C"), Some(2), Some(20_000)).unwrap();
+        assert_eq!(fb["contou_no_rating"], true, "a ajuda vale só para a questão marcada");
+        let p = b.prompt_estudo_modo(&q3, Some(u), ModoIa::Chat).unwrap();
+        assert!(p.contains("Marquei C, a certa, com certeza") && p.contains("até umas 10 linhas"));
+        assert!(p.contains("não explique o básico") && !p.contains("comece do básico") && !p.contains("Um passo por vez"), "{p}");
+        assert!(!p.contains("pergunte como eu pensei") && !p.contains("Treinar, uma por vez") && !p.contains("demorei"));
+
+        // acertou com dúvida: confirma o raciocínio
+        let q4 = ultima(&b.avancar_avulsa(sid).unwrap());
+        b.responder(sid, &q4, Some("C"), Some(1), Some(20_000)).unwrap();
+        let p = b.prompt_estudo_modo(&q4, Some(u), ModoIa::Chat).unwrap();
+        assert!(p.contains("com dúvida") && p.contains("acertei por sorte"));
+
+        // acertou no chute: tratado como erro (não sabia)
+        let q5 = ultima(&b.avancar_avulsa(sid).unwrap());
+        b.responder(sid, &q5, Some("C"), Some(0), Some(20_000)).unwrap();
+        let p = b.prompt_estudo_modo(&q5, Some(u), ModoIa::Chat).unwrap();
+        assert!(p.contains("no chute") && p.contains("pergunte como eu pensei"));
+
+        // sem usuário: nada é revelado
+        let p = b.prompt_estudo_modo(&q1, None, ModoIa::Chat).unwrap();
+        assert!(p.contains("NÃO respondi") && !p.contains("Gabarito"));
+    }
+
+    #[test]
     fn sessao_de_aula_so_leva_as_questoes_pedidas() {
         let mut b = banco_com_concurso();
         let u = b.criar_usuario("A", None).unwrap();
@@ -856,7 +917,7 @@ mod testes {
         assert!(p.contains("JÁ TEM AULA") && p.contains("aulas/2026-11-29-crase.html") && p.contains("falta a parte de pronomes"));
         assert!(!p.contains("Gabarito: A"));
         let p0 = b.prompt_estudo("tc-q00", Some(u)).unwrap();
-        assert!(p0.contains("id=\"summa-aula\"") && p0.contains("[\"tc-q00\"]"), "sem aula: pede o bloco de metadados");
+        assert!(p0.contains("NÃO respondi") && !p0.contains("summa-aula"), "antes de responder: dicas, nunca aula com gabarito");
         let pc = b.prompt_continuar_aula("2026-11-29-crase.html", Some(u)).unwrap();
         assert!(pc.contains("aulas/2026-11-29-crase.html") && pc.contains("NÃO respondi tc-tx1"));
         assert!(b.prompt_continuar_aula("../summa.db", None).is_err(), "só aulas do índice");

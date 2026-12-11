@@ -202,6 +202,10 @@ pub fn despachar(e: &mut Estado, acao: &str, a: &Value) -> Result<Value> {
             e.b()?.abandonar(i(a, "sessao")?)?;
             Ok(json!({"ok": true}))
         }
+        "marcar_ajuda" => {
+            e.b()?.marcar_ajuda(i(a, "sessao")?, s(a, "questao")?)?;
+            Ok(json!({"ok": true}))
+        }
         "marcar_causa" => {
             e.b()?.marcar_causa(i(a, "resposta")?, s(a, "causa")?)?;
             Ok(json!({"ok": true}))

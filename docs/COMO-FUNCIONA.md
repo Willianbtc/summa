@@ -23,7 +23,7 @@ resumo: Guia completo de como o Summa funciona hoje (30/11/2026), escrito para u
   **onde estudar** (valor do estudo), **quando rever** (FSRS) e, juntando tudo, **o que fazer
   agora**: o **tutor** (1.0) escolhe a próxima questão pela chance de aprovação ganha por minuto,
   e o modo **Fluxo** serve uma questão de cada vez escolhida por ele.
-- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (103 testes) · `summa ajuda` ·
+- **Comandos:** `cargo test -p summa-motor -p summa-nucleo` (106 testes) · `summa ajuda` ·
   `summa versao` · `summa tutor --usuario 1` · `summa laboratorio` ·
   `summa servir --porta 8790 --ui app/ui --pasta <pasta de TESTE>`.
 
@@ -490,8 +490,16 @@ você. O que protege o perfil de ser "contaminado":
 ## 6. A IA do estudante
 - **Dois jeitos (D-040)**: IA gratuita no navegador (`ModoIa::Chat`: o prompt leva a questão, o
   texto da aula ou o resumo do desempenho, e a aula acontece na conversa) ou Claude Code na pasta
-  (`ModoIa::Code`). Escolha em `usuarios.config.ia`, na tela IA e pasta, ou pelo botão "IA: … · trocar" ao lado de cada prompt (troca e copia de uma vez; D-041). Todo prompt de aula e de
-  treinador leva o bloco `DIDATICA` (iniciante total, sigla sempre explicada, repetir é bom).
+  (`ModoIa::Code`). Escolha em `usuarios.config.ia`, na tela IA e pasta, ou pelo botão "IA: … · trocar" ao lado de cada prompt (troca e copia de uma vez; D-041). Prompt de continuar aula e
+  de treinador leva o bloco `DIDATICA` (iniciante total, sigla sempre explicada, repetir é bom).
+- **Prompt de estudo de uma questão (D-060)**: `prompts.rs::contexto_estudo` lê a última resposta
+  válida, o modelo de conhecimento no nó, o passo da prova e a armadilha, e escolhe o caminho:
+  antes de responder (dicas em escada, sem gabarito), errou/branco/chute (perguntar como pensou,
+  ensinar o que falta, variação conferida, explicar de volta, voltar ao Summa), dúvida, certeza
+  (curto), discursiva. Nível: não medido (σ > 0,9), fraco (p < 50%), médio (< 75%), forte.
+  Claude Code oferece aula em HTML só no erro em assunto fraco/não medido. Ajuda antes de
+  responder numa ranqueada: `marcar_ajuda` → `sessoes.extra.ajudadas`; a resposta não conta e é gravada com modo `ajuda`
+  (evidência escolhida, D-059).
 - **Pacote inicial (D-039)**: o instalador traz `semente/` (banco só de conteúdo, aulas, imagens
   usadas, specs). Pasta nova nasce com ele (`Banco::abrir` → `semente::plantar`); quem já tem
   banco traz o que falta (`mesclar_semente`, só `INSERT OR IGNORE`). Gerado na publicação com

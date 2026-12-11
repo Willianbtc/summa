@@ -379,7 +379,7 @@ export async function render(el, params) {
           fb.previsto != null ? h("span.chip", { title: "Chance que o modelo dava de você acertar, antes de responder" }, "previsto " + pct(fb.previsto)) : null,
           fb.rating?.disciplina ? h("span.linha", { title: "Rating desta matéria (a que você escolheu)" }, h("span.mudo", fb.rating.disciplina.nome), h("span.delta.num." + (fb.rating.disciplina.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.disciplina.delta)), h("span.num.mudo", num(fb.rating.disciplina.depois))) : null,
           fb.rating ? h("span.linha", { title: fb.rating.disciplina ? "Rating geral: a matéria escolhida entra só pelo peso dela na prova" : "Rating" }, emblema(fb.rating.faixa.nivel, 26, fb.rating.provisorio), h("span.delta.num." + (fb.rating.delta >= 0 ? "pos" : "neg"), sinal(fb.rating.delta)), h("span.num.mudo", num(fb.rating.depois))) : null,
-          fb.contou_no_rating === false && s.ranqueada ? h("span.chip", { title: "Você já tinha visto esta questão" }, "não contou (repetida)") : null)),
+          fb.contou_no_rating === false && s.ranqueada ? (fb.com_ajuda || q._ajudada ? h("span.chip", { title: "Você pediu dicas à IA antes de responder" }, "não contou (com ajuda)") : h("span.chip", { title: "Você já tinha visto esta questão" }, "não contou (repetida)")) : null)),
       acertou ? null : caixaArmadilha(fb.armadilha || rotuloArmadilha(fb.distratores || q.extra?.distratores, q.resposta?.marcada)),
       q.comentario ? h("div.comentario", texto(q.comentario)) : null,
       q.base ? h("div.mudo", { style: { fontSize: "12.5px", marginTop: "6px" } }, "Base: " + q.base) : null);
@@ -438,6 +438,15 @@ export async function render(el, params) {
   }
 
   async function estudar(q) {
+    // D-060: ajuda da IA antes de responder numa ranqueada tira a questão do rating (a resposta
+    // já não mede o que você sabe sozinho); continua no domínio, como treino
+    if (s.ranqueada && !q.resposta?.id && !q._ajudada) {
+      const ok = await confirmar("Pedir dicas antes de responder?",
+        "A IA vai dar dicas em escada, sem a resposta. Mesmo assim, esta questão deixa de contar no rating: com ajuda, a resposta não mede o que você sabe sozinho. Ela continua contando no seu domínio do assunto, como treino.",
+        "Copiar o prompt");
+      if (!ok) return;
+      try { await api("marcar_ajuda", { sessao: s.id, questao: q.id }); q._ajudada = true; } catch (e) { erro(e); return; }
+    }
     await copiarParaIa("prompt_estudo", { questao: q.id, usuario: S.usuario.id });
   }
 

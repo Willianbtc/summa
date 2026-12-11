@@ -88,12 +88,12 @@ pub fn rating_da_disciplina(m: &Modelo, cc: &Concurso, di: usize, ativo: bool, t
 }
 
 /// D-059: o assunto desta resposta foi escolhido pelo próprio atleta (ranqueada por matéria,
-/// treino por filtro, caderno, aula)? Então ela mede a disciplina e o nó, nunca o nível geral:
+/// treino por filtro, caderno, aula; D-060: ou respondida com dicas da IA, "ajuda")? Então ela mede a disciplina e o nó, nunca o nível geral:
 /// quem treina só a matéria em que é forte não sobe nas outras por tabela. Ranqueada geral,
 /// simulado, Fluxo, revisão e pontos fracos têm o assunto escolhido pelo edital ou pelo
 /// algoritmo e continuam medindo tudo.
 pub fn escolhida(modo: Option<&str>) -> bool {
-    matches!(modo, Some("materia" | "treino" | "caderno" | "aula"))
+    matches!(modo, Some("materia" | "treino" | "caderno" | "aula" | "ajuda"))
 }
 
 /// Modelo de CONHECIMENTO: todas as respostas (repetidas pesam menos).

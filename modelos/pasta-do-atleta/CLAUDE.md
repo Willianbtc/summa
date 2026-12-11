@@ -29,7 +29,7 @@ summa desempenho --usuario 1 --concurso X    análise completa (também grava em
 summa importar <arquivo.json>                importa na hora (ou solte em entrada/)
 summa validar <arquivo.json>                 confere sem importar
 summa esquema                                exemplo de pacote de questões
-summa prompt-estudo <questao> [--usuario 1]  aula de engenharia reversa de uma questão (avisa se ela já tem aula)
+summa prompt-estudo <questao> [--usuario 1]  engenharia reversa de uma questão, no caminho certo para o que aconteceu (antes de responder, errou, dúvida, certeza) e com o nível medido; avisa se ela já tem aula
 summa aulas [--questao X] [--concurso X] [--taxon T] [--estado em-andamento]   aulas já feitas (antes de criar outra)
 summa prompt-aula <arquivo.html>             prompt para continuar uma aula de onde parou
 summa reportes                               questões que o atleta reportou: confira, corrija e reimporte o MESMO id (volta ao jogo)
@@ -54,5 +54,5 @@ summa bosque --usuario 1                    uma árvore por bloco de foco
 3. **Ids estáveis** e únicos; nunca reutilize um id para outra questão.
 4. O rating do Summa é justo: questão já vista não conta. Não tente "ajudar" o rating; gere questões novas e boas.
 5. Não apague nada da pasta sem o atleta pedir.
-6. **Didática para iniciante total** em toda explicação (aula, comentário de questão, plano): palavras simples, exemplo antes da regra, nenhum termo sem tradução, **sigla sempre com o significado entre parênteses** (e de novo quando voltar), um passo de cada vez, repetir o que vale repetir. Detalhes na habilidade `summa-aula`.
+6. **Didática do tamanho do atleta** em toda explicação (aula, comentário de questão, plano): palavras simples, exemplo antes da regra, nenhum termo sem tradução, **sigla sempre com o significado entre parênteses** (e de novo quando voltar), um passo de cada vez. Assunto fraco ou ainda não medido: iniciante total. Assunto forte: direto ao ponto, sem infantilizar (o prompt do Summa diz o nível). Faça o atleta trabalhar: pergunte como ele pensou antes de explicar e deixe o próximo passo com ele quando ele puder dar. Detalhes na habilidade `summa-aula`.
 7. **Aulas não se perdem**: antes de criar aula, veja `summa aulas --questao <id>`; se já existir, continue a que existe. Toda aula leva o bloco `summa-aula` (atualizado ao continuar), e as questões inéditas dela, verificadas, vão também como pacote em `entrada/` (origem `ia`, sem `prova`), com os ids em `pratica` no bloco. Treino da aula não conta no rating. A aula contém o gabarito: não a mostre antes de o atleta responder.

@@ -28,7 +28,7 @@ A aula revela o gabarito: se o atleta ainda não respondeu a questão, não most
 
 ## Didática (obrigatória): o atleta é iniciante total
 
-O atleta está aprendendo o assunto pela primeira vez. Nada se presume.
+A aula em HTML é para assunto que o atleta ainda não domina (ele errou ou pediu): trate-o como quem aprende pela primeira vez. Nada se presume. Se o prompt do Summa disser que o nível dele no assunto é médio ou forte, encurte o básico e vá ao que ele errou.
 - **Palavras simples**, como para uma pessoa qualquer na rua (Feynman: coisa difícil com palavra fácil). Exemplo do dia a dia **antes** da regra; comparação com algo que todo mundo conhece.
 - **Nenhum termo sem tradução na hora**: técnico, jurídico ou matemático ("tempestivo, isto é, dentro do prazo"; "montante, ou seja, o valor final com os juros"). Antes de usar um conceito, apresente-o numa frase.
 - **Siglas sempre com o significado entre parênteses**, e não só na primeira vez: repita o significado quando a sigla voltar depois de alguns parágrafos ou noutra seção. Ex.: RGPS (Regime Geral de Previdência Social), INSS (Instituto Nacional do Seguro Social), CF (Constituição Federal), LGPD (Lei Geral de Proteção de Dados). Uma caixinha "Siglas desta aula" no começo ajuda, mas não substitui o parêntese no texto.
