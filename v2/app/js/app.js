@@ -81,10 +81,15 @@ window.addEventListener("error", (e) => { if (e.error) console.error(e.error); }
 
 const emDesenvolvimento = ["localhost", "127.0.0.1"].includes(location.hostname) && !new URLSearchParams(location.search).has("sw");
 if ("serviceWorker" in navigator && !emDesenvolvimento) {
+  // recarrega só na troca de versão (a página já tinha service worker, ou o estudante tocou em
+  // "Atualizar"). Na primeira instalação o clients.claim também troca o controlador, e recarregar
+  // ali apagaria o que a pessoa está digitando no cadastro.
+  const jaControlada = !!navigator.serviceWorker.controller;
+  let pediuAtualizar = false;
   navigator.serviceWorker.register("./sw.js").then((reg) => {
     const avisar = (sw) => {
       const barra = h("div.toast", "Versão nova do Summa pronta. ",
-        h("button.botao.pequeno", { style: { marginLeft: "8px" }, on: { click: () => sw.postMessage({ tipo: "pular" }) } }, "Atualizar"));
+        h("button.botao.pequeno", { style: { marginLeft: "8px" }, on: { click: () => { pediuAtualizar = true; sw.postMessage({ tipo: "pular" }); } } }, "Atualizar"));
       let area = document.querySelector(".toasts");
       if (!area) document.body.append((area = h("div.toasts")));
       area.append(barra);
@@ -97,7 +102,10 @@ if ("serviceWorker" in navigator && !emDesenvolvimento) {
     setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
   }).catch((e) => console.warn("service worker:", e));
   let recarregou = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!recarregou) { recarregou = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (jaControlada || pediuAtualizar) { if (!recarregou) { recarregou = true; location.reload(); } }
+    else agendarPreCarga(); // primeira instalação: agora dá para guardar as questões
+  });
 } else if ("serviceWorker" in navigator) {
   // em desenvolvimento, um service worker antigo serviria arquivos velhos: tira e recarrega uma vez
   navigator.serviceWorker.getRegistrations().then(async (rs) => {
@@ -109,21 +117,29 @@ if ("serviceWorker" in navigator && !emDesenvolvimento) {
 }
 
 // guarda as fatias de questões no cache quando sobra tempo (treino sem internet), uma vez por versão
+let precarregando = false;
 function preCarregarFatias() {
   const c = loja.conteudo;
-  if (!c || !navigator.onLine || navigator.connection?.saveData || !navigator.serviceWorker?.controller) return;
+  if (precarregando || !c || !navigator.onLine || navigator.connection?.saveData || !navigator.serviceWorker?.controller) return;
   const chave = "summa2:fatias:" + c.versao;
   if (localStorage.getItem(chave)) return;
+  precarregando = true;
   const base = new URL("../conteudo/", import.meta.url);
-  // questões + textos-base (as figuras ficam para "Guardar tudo", em Ajustes: são a maior parte do peso)
-  const fila = [...c.indice.fatias, c.indice.textos].filter(Boolean).map((f) => new URL(`${f.arquivo}?v=${f.hash}`, base).href);
+  // índice, catálogo, questões e textos-base (as figuras ficam para "Guardar tudo", em Ajustes: são
+  // a maior parte do peso). Índice e catálogo entram porque na primeira visita eles chegaram antes
+  // do service worker assumir.
+  const fila = [new URL("indice.json", base).href,
+    ...[c.indice.catalogo, ...c.indice.fatias, c.indice.textos].filter(Boolean).map((f) => new URL(`${f.arquivo}?v=${f.hash}`, base).href)];
   let falhou = false;
   const um = async () => {
     while (fila.length) {
       try { const r = await fetch(fila.shift()); if (!r.ok) falhou = true; await r.arrayBuffer(); } catch { falhou = true; }
     }
   };
-  Promise.all([um(), um()]).then(() => { if (!falhou) localStorage.setItem(chave, "1"); });
+  Promise.all([um(), um()]).then(() => { precarregando = false; if (!falhou) localStorage.setItem(chave, "1"); });
 }
 
-rotear().then(() => setTimeout(() => (window.requestIdleCallback || setTimeout)(preCarregarFatias), 4000));
+// na abertura, a cada troca de tela (o perfil recém-criado já guarda) e quando o service worker assume
+const agendarPreCarga = () => setTimeout(() => (window.requestIdleCallback || setTimeout)(preCarregarFatias), 4000);
+rotear().then(agendarPreCarga);
+window.addEventListener("hashchange", agendarPreCarga);

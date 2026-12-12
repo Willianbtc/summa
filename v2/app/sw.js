@@ -3,7 +3,7 @@
 // imutáveis (cache primeiro); indice.json sempre da rede quando houver (é por ele que as correções
 // chegam); figuras guardadas na primeira vez que aparecem. Versões velhas do conteúdo são podadas.
 
-const VERSAO = "summa2-e458ebe811";
+const VERSAO = "summa2-2cc2bbe46f";
 const CONTEUDO = "summa2-conteudo";
 const CASCA = [
   "css/summa.css",
