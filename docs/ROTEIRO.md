@@ -92,6 +92,15 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (11/12) **Próximo passo** no painel e no resultado: bloco, revisão, ranqueada ou fim; o plano do dia dá baixa (D-063).
 - [x] (11/12) **Pressa e cansaço** no meio do bloco: oferece encerrar e devolver as respostas corridas (D-063).
 
+## 2.0 — Reengenharia: um botão, uma medida, app da web (12/12/2026)
+- [x] Pasta `v2/` (a 1.x intacta): PWA offline em JS puro, eventos imutáveis no aparelho, estado = replay (D-064).
+- [x] Tutor decide tudo por pontos na prova por minuto; medida única (TRI 3PL + Kalman em camadas), sem rating.
+- [x] Telas: Início, Hoje, Treino, Simulado, Dossiê, Assuntos, Ajustes; IA do estudante por copiar e colar.
+- [x] 45 testes (`node --test testes/`), laboratório do tutor, teste no navegador (celular e offline).
+- [x] Migrador da 1.x (`v2/ferramentas/migrar_v1.py`, só leitura).
+- [ ] Publicar no GitHub Pages (precisa do "sim" do dono) e abrir num celular de verdade.
+- [ ] Migrar o perfil do dono da 1.x (ele roda o migrador e importa o backup).
+
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
 - [x] (03/12) **Pool por nó** entre concursos da mesma banca na ranqueada, treino e sob medida (D-043).

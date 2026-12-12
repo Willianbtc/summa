@@ -1,0 +1,49 @@
+# Summa 2.0 no ar: a cada envio que mexe no app da web (v2/app) ou nos testes dele, o GitHub roda
+# os testes da 2.0 e, se passarem, publica a pasta v2/app no GitHub Pages
+# (https://willianbtc.github.io/summa/). Se um teste falhar, nada vai ao ar.
+name: summa2-pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "v2/app/**"
+      - "v2/testes/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Testes da 2.0
+        working-directory: v2
+        run: node --test testes/
+
+  publicar:
+    needs: testes
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: v2/app
+      - id: deploy
+        uses: actions/deploy-pages@v4

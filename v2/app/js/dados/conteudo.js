@@ -1,0 +1,55 @@
+// Conteúdo no navegador: índice + catálogo na abertura (≈130 KB comprimidos); o corpo das
+// questões (enunciado, alternativas, comentário) em fatias, só quando a questão aparece.
+// Cada arquivo vem com o hash da versão na URL: o cache do service worker guarda para sempre,
+// e uma correção no conteúdo (gabarito, comentário) chega sozinha na próxima abertura.
+
+import { montarConteudo } from "../motor/conteudo.js";
+
+const BASE = new URL("../../conteudo/", import.meta.url);
+
+async function json(caminho, versao) {
+  const url = new URL(caminho + (versao ? `?v=${versao}` : ""), BASE);
+  const r = await fetch(url, { cache: versao ? "force-cache" : "no-cache" });
+  if (!r.ok) throw new Error(`Não consegui abrir ${caminho} (${r.status}).`);
+  return r.json();
+}
+
+/** extra = {questoes, concursos} importados pelo atleta (guardados no banco do perfil). */
+export async function carregarConteudo(extra = null) {
+  const indice = await json("indice.json");
+  const catalogo = await json(indice.catalogo.arquivo, indice.catalogo.hash);
+  const c = montarConteudo(indice, catalogo, extra);
+  c.fatias = new Map();
+  c.textosP = null;
+  return c;
+}
+
+/** Corpo da questão: {e, alt, cm, base, prova, orgao, cargo, autor, banca, dist}. */
+export async function corpo(c, id) {
+  if (c.corpos.has(id)) return c.corpos.get(id);
+  const i = c.porId.get(id);
+  if (i == null) return null;
+  const q = c.catalogo[i];
+  const f = c.indice.fatias[q.s];
+  if (!f) return null;
+  let p = c.fatias.get(q.s);
+  if (!p) {
+    p = json(f.arquivo, f.hash).catch((e) => { c.fatias.delete(q.s); throw e; });
+    c.fatias.set(q.s, p);
+  }
+  return (await p)[id] || null;
+}
+
+/** Texto-base (para questões de interpretação): {titulo, conteudo}. */
+export async function textoBase(c, tid) {
+  if (!tid) return null;
+  if (!c.textosP) c.textosP = json(c.indice.textos.arquivo, c.indice.textos.hash).catch((e) => { c.textosP = null; throw e; });
+  return (await c.textosP)[tid] || null;
+}
+
+export const urlMidia = (caminho) => new URL(caminho, BASE).href;
+
+/** Pré-carrega as fatias das próximas questões (o treino não espera a rede). */
+export function preCarregar(c, ids) {
+  for (const id of ids) corpo(c, id).catch(() => {});
+}

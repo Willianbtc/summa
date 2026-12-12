@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "summa2",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-X",
+        "utf8",
+        "ferramentas/servir.py",
+        "--sem-navegador"
+      ],
+      "port": 8792
+    }
+  ]
+}

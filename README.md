@@ -6,6 +6,11 @@ O Summa trata o estudante como um **atleta de elite**: ele resolve questões, re
 comissão técnica (o Summa + a IA do próprio estudante) cuida do resto — medir, prever,
 agendar, gerar questões, corrigir discursivas e dar aula.
 
+> **Novo: Summa 2.0**, app da web para PC e celular, sem instalar e funcionando sem internet:
+> **https://willianbtc.github.io/summa/** — um botão (o Summa decide o que estudar) e um número
+> (a nota na prova se fosse hoje, com a faixa de incerteza). Código e motivos em [`v2/`](v2/README.md).
+> Quem usa a versão de Windows traz o histórico com `v2/ferramentas/migrar_v1.py`.
+
 - **Ranqueado justo**: visual de liga (Ferro → Desafiante → **Summa**), régua fixa como a do xadrez. Rating = limite inferior de 84% de confiança; só a 1ª resposta a cada questão conta. [Detalhes](docs/RANQUEADO.md)
 - **Medida científica**: Teoria de Resposta ao Item + filtro de Kalman por nó de uma taxonomia canônica — o que você aprende num concurso vale nos outros.
 - **Chance de aprovação**: Monte Carlo da prova pela regra da banca (mínimos, eliminatórias, errada anula certa): eliminado / habilitado / reserva / vaga imediata, 1º lugar, gabaritar. Hoje e no dia da prova.

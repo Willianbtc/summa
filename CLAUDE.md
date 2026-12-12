@@ -3,6 +3,9 @@
 Summa: programa de Windows (Rust + Tauri) de treino por questões para concurso público. Fale em
 pt-BR; comentários e textos de tela em português.
 
+**Summa 2.0** (app da web, publicado em https://willianbtc.github.io/summa/) mora em `v2/`, com
+regras próprias em `v2/CLAUDE.md`. Este arquivo vale para a 1.x.
+
 ## Ler antes (nesta ordem, só o necessário)
 0. **`docs/COMO-FUNCIONA.md`** — o programa inteiro explicado para quem chega sem contexto (cada algoritmo com fórmula, parâmetros e arquivo). Para decidir o que melhorar: `docs/pesquisa/AVALIACAO.md` (fila recomendada).
 1. `docs/VISAO.md` — objetivo e princípios que não se quebram.
