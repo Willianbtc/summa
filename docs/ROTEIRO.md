@@ -98,7 +98,9 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] Telas: Início, Hoje, Treino, Simulado, Dossiê, Assuntos, Ajustes; IA do estudante por copiar e colar.
 - [x] 45 testes (`node --test testes/`), laboratório do tutor, teste no navegador (celular e offline).
 - [x] Migrador da 1.x (`v2/ferramentas/migrar_v1.py`, só leitura).
-- [ ] Publicar no GitHub Pages (precisa do "sim" do dono) e abrir num celular de verdade.
+- [x] (12/12) **Publicada**: https://willianbtc.github.io/summa/ — `.github/workflows/pages.yml` roda os testes e publica `v2/app` a cada envio que mexe nela; sem internet conferido num Edge isolado (rede cortada: abre, prevê e treina).
+- [x] (12/12) Primeira visita: o service worker não recarrega a página (apagava o cadastro) e o app guarda índice, catálogo e questões assim que assume.
+- [ ] Abrir num celular de verdade (Android e iPhone) e instalar na tela inicial.
 - [ ] Migrar o perfil do dono da 1.x (ele roda o migrador e importa o backup).
 
 ## F2 — Ciência
