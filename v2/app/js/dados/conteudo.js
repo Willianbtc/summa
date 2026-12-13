@@ -4,6 +4,7 @@
 // e uma correção no conteúdo (gabarito, comentário) chega sozinha na próxima abertura.
 
 import { montarConteudo } from "../motor/conteudo.js";
+import { normalizarBanca } from "../motor/spec.js";
 
 const BASE = new URL("../../conteudo/", import.meta.url);
 
@@ -38,6 +39,13 @@ export async function corpo(c, id) {
     c.fatias.set(q.s, p);
   }
   return (await p)[id] || null;
+}
+
+/** Nome de exibição de uma banca normalizada ("cebraspe" → "Cebraspe"), como as specs a escrevem. */
+export function nomeDaBanca(c, bn) {
+  if (!bn) return null;
+  for (const s of c.specs?.values() || []) if (s.banca && normalizarBanca(s.banca) === bn) return s.banca;
+  return bn.length <= 4 ? bn.toUpperCase() : bn[0].toUpperCase() + bn.slice(1);
 }
 
 /** Texto-base (para questões de interpretação): {titulo, conteudo}. */

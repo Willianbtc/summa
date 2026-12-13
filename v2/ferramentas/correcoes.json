@@ -1,0 +1,1002 @@
+{
+ "sobre": "Correções do banco aplicadas por gerar_conteudo.py sobre a semente da 1.x (que é só leitura). Cada troca [campo, antigo, novo] precisa achar o texto antigo exatamente uma vez, senão o gerador para. Classificação: 'a' (o gerador acha a disciplina pela spec). Flags somam: 4 duplicada, 8 suspensa. 'assuntos': assunto repetido na spec → assunto que fica (null = some; precisa ficar vazio).",
+ "assuntos": {
+  "bb-escr": {
+   "mat-raciocinio-logico-matematico-porcentagem": "mat-porcentagem",
+   "mat-raciocinio-logico-matematico-problemas-e-ari": "mat-problemas-e-aritmetica",
+   "mat-raciocinio-logico-matematico-probabilidade-e": "mat-probabilidade-e-contagem",
+   "mat-raciocinio-logico-matematico-contagem-e-prob": "mat-probabilidade-e-contagem",
+   "mat-probabilidade-e-estatistica-probabilidade": "mat-probabilidade-e-contagem",
+   "mat-raciocinio-logico-matematico-logica-proposic": "mat-raciocinio-logico-logica-proposicional",
+   "mat-raciocinio-logico-matematico-geometria": null,
+   "mat-raciocinio-logico-matematico-juros-e-descont": null,
+   "mat-juros-e-descontos": null
+  }
+ },
+ "questoes": {
+  "bb2010-fcc-q061": {
+   "a": "vend-atendimento-codigo-de-defesa-do-consumidor",
+   "motivo": "Código de Defesa do Consumidor é Vendas e Negociação no edital do BB, não Conhecimentos Bancários"
+  },
+  "bb2010-fcc-q062": {
+   "a": "vend-atendimento-codigo-de-defesa-do-consumidor",
+   "motivo": "Código de Defesa do Consumidor é Vendas e Negociação no edital do BB, não Conhecimentos Bancários"
+  },
+  "bb2010-fcc-q063": {
+   "a": "vend-atendimento-codigo-de-defesa-do-consumidor",
+   "motivo": "Código de Defesa do Consumidor é Vendas e Negociação no edital do BB, não Conhecimentos Bancários"
+  },
+  "bb2010-fcc-q064": {
+   "a": "vend-atendimento-codigo-de-defesa-do-consumidor",
+   "motivo": "Código de Defesa do Consumidor é Vendas e Negociação no edital do BB, não Conhecimentos Bancários"
+  },
+  "bb2010-fcc-q066": {
+   "a": "vend-marketing-e-mix-de-marketing",
+   "motivo": "marketing é Vendas e Negociação, não Conhecimentos Bancários"
+  },
+  "bb2010-fcc-q069": {
+   "a": "vend-tecnicas-e-processo-de-vendas",
+   "motivo": "técnica de vendas, não Conhecimentos Bancários"
+  },
+  "bb2010-fcc-q070": {
+   "a": "vend-marketing-e-mix-de-marketing",
+   "motivo": "marketing é Vendas e Negociação, não Conhecimentos Bancários"
+  },
+  "bb2011-fcc-q035": {
+   "a": "mat-probabilidade-e-contagem",
+   "motivo": "princípio da contagem, não geometria"
+  },
+  "bb2011-fcc-q071": {
+   "a": "vend-atendimento-codigo-de-defesa-do-consumidor",
+   "motivo": "Código de Defesa do Consumidor é Vendas e Negociação no edital do BB, não Conhecimentos Bancários"
+  },
+  "bb2011-fcc-q072": {
+   "a": "vend-atendimento-codigo-de-defesa-do-consumidor",
+   "motivo": "Código de Defesa do Consumidor é Vendas e Negociação no edital do BB, não Conhecimentos Bancários"
+  },
+  "bb2011-fcc-q077": {
+   "a": "vend-atendimento-codigo-de-defesa-do-consumidor",
+   "motivo": "Código de Defesa do Consumidor é Vendas e Negociação no edital do BB, não Conhecimentos Bancários"
+  },
+  "bb2011-fcc-q078": {
+   "a": "vend-marketing-e-mix-de-marketing",
+   "motivo": "marketing é Vendas e Negociação, não Conhecimentos Bancários"
+  },
+  "bb2011-fcc-q079": {
+   "a": "vend-atendimento-qualidade-no-atendimento",
+   "motivo": "qualidade no atendimento, não Conhecimentos Bancários"
+  },
+  "bb2011-fcc-q080": {
+   "a": "vend-marketing-e-mix-de-marketing",
+   "motivo": "marketing é Vendas e Negociação, não Conhecimentos Bancários"
+  },
+  "bb2013-fcc-q017": {
+   "a": "mat-problemas-e-aritmetica",
+   "motivo": "problema de frações, não juros"
+  },
+  "bb2013-fcc-q050": {
+   "trocas": [
+    [
+     "e",
+     "clicou em I e",
+     "clicou em ...I... e"
+    ],
+    [
+     "e",
+     "clicou em  II .",
+     "clicou em ...II... ."
+    ],
+    [
+     "e",
+     "arquivos,  clicou",
+     "arquivos, clicou"
+    ],
+    [
+     "e",
+     "selecionou III.",
+     "selecionou ...III... ."
+    ],
+    [
+     "e",
+     "respectivamente, com: I II III",
+     "respectivamente, com:"
+    ],
+    [
+     "alt.A",
+     "Permissão Grupo de Gravação/ trabalho Leitura",
+     "I: Permissão · II: Grupo de trabalho · III: Gravação/Leitura"
+    ],
+    [
+     "alt.B",
+     "Compartilhar Pessoas Leitura/ com específicas Gravação",
+     "I: Compartilhar com · II: Pessoas específicas · III: Leitura/Gravação"
+    ],
+    [
+     "alt.C",
+     "Compartilhar Grupo doméstico Leitura",
+     "I: Compartilhar · II: Grupo doméstico · III: Leitura"
+    ],
+    [
+     "alt.D",
+     "Permissão Grupos Gravação específicos",
+     "I: Permissão · II: Grupos específicos · III: Gravação"
+    ],
+    [
+     "alt.E",
+     "Compartilhar Domínio Todas com",
+     "I: Compartilhar com · II: Domínio · III: Todas"
+    ]
+   ],
+   "motivo": "quadro de lacunas I/II/III refeito (colunas tinham se misturado)"
+  },
+  "bb2014-cesgranrio-q019": {
+   "a": "mfin-juros-simples-e-compostos",
+   "motivo": "juros compostos é Matemática Financeira"
+  },
+  "bb2014-cesgranrio-q052": {
+   "trocas": [
+    [
+     "alt.A",
+     "Os arquivos referentes a transações bancárias geram muito papel. O ço çosso tecnológico que criou os processos de digitalização ajudam a administração desse acervo relevante.",
+     "Os arquivos referentes a transações bancárias geram muito papel. O **ço**sso tecnológico que criou os processos de digitalização ajudam a administração desse acervo relevante."
+    ],
+    [
+     "alt.B",
+     "Os arquivos referentes a transações bancárias geram muito papel. O avanço ço tecnológico que criou os processos de digitalização ajudam a administração desse acervo relevante.",
+     "Os arquivos referentes a transações bancárias geram muito papel. O avan**ço** tecnológico que criou os processos de digitalização ajudam a administração desse acervo relevante."
+    ],
+    [
+     "alt.C",
+     "Os arquivos referentes a transações bancárias geram muito papel. O ço ço",
+     "Os arquivos referentes a transações bancárias geram muito papel. O **ço**"
+    ],
+    [
+     "alt.D",
+     "ço ço tecnológico que criou os processos de digitalização ajudam a administração desse acervo relevante.",
+     "**ço** tecnológico que criou os processos de digitalização ajudam a administração desse acervo relevante."
+    ]
+   ],
+   "motivo": "alternativas refeitas: o negrito (a resposta) tinha virado texto repetido"
+  },
+  "bb2015-q001": {
+   "trocas": [
+    [
+     "e",
+     "(ℓ 36-37)",
+     "(ℓ. 36-37)"
+    ]
+   ],
+   "motivo": "símbolo de fonte privada no enunciado"
+  },
+  "bb2015-q015": {
+   "a": "mat-problemas-e-aritmetica",
+   "motivo": "problema de frações, não juros"
+  },
+  "bb2015-q020": {
+   "trocas": [
+    [
+     "alt.A",
+     "29 48",
+     "\\(\\frac{29}{48}\\)"
+    ],
+    [
+     "alt.B",
+     "1 24",
+     "\\(\\frac{1}{24}\\)"
+    ],
+    [
+     "alt.C",
+     "15 16",
+     "\\(\\frac{15}{16}\\)"
+    ],
+    [
+     "alt.D",
+     "5 8",
+     "\\(\\frac{5}{8}\\)"
+    ],
+    [
+     "alt.E",
+     "4 25",
+     "\\(\\frac{4}{25}\\)"
+    ]
+   ],
+   "motivo": "alternativas com fração/raiz/log desenhadas de novo (tinham virado números soltos)"
+  },
+  "bb2018-q011": {
+   "trocas": [
+    [
+     "alt.B",
+     "log25",
+     "\\(\\log_2 5\\)"
+    ],
+    [
+     "alt.C",
+     "3 2",
+     "\\(\\frac{3}{2}\\)"
+    ],
+    [
+     "alt.D",
+     "5 2",
+     "\\(\\frac{5}{2}\\)"
+    ],
+    [
+     "alt.E",
+     "log23",
+     "\\(\\log_2 3\\)"
+    ]
+   ],
+   "motivo": "alternativas com fração/raiz/log desenhadas de novo (tinham virado números soltos)"
+  },
+  "bb2018-q027": {
+   "trocas": [
+    [
+     "alt.A",
+     "19.997o",
+     "19.997º"
+    ],
+    [
+     "alt.B",
+     "19.995o",
+     "19.995º"
+    ],
+    [
+     "alt.C",
+     "19.965o",
+     "19.965º"
+    ],
+    [
+     "alt.D",
+     "19.975o",
+     "19.975º"
+    ],
+    [
+     "alt.E",
+     "19.980o",
+     "19.980º"
+    ]
+   ],
+   "motivo": "ordinais 19.997º (o º tinha virado letra o)"
+  },
+  "bb2018-q032": {
+   "trocas": [
+    [
+     "alt.B",
+     "15 2",
+     "\\(\\frac{15}{2}\\)"
+    ],
+    [
+     "alt.C",
+     "29 5",
+     "\\(\\frac{29}{5}\\)"
+    ],
+    [
+     "alt.D",
+     "47 7",
+     "\\(\\frac{47}{7}\\)"
+    ]
+   ],
+   "motivo": "alternativas com fração/raiz/log desenhadas de novo (tinham virado números soltos)"
+  },
+  "bb2018-q034": {
+   "trocas": [
+    [
+     "alt.B",
+     "5 2",
+     "\\(5\\sqrt{2}\\)"
+    ],
+    [
+     "alt.D",
+     "2 5",
+     "\\(2\\sqrt{5}\\)"
+    ]
+   ],
+   "motivo": "alternativas com fração/raiz/log desenhadas de novo (tinham virado números soltos)"
+  },
+  "bb2018-q039": {
+   "trocas": [
+    [
+     "alt.A",
+     "1 90",
+     "\\(\\frac{1}{90}\\)"
+    ],
+    [
+     "alt.B",
+     "1 30",
+     "\\(\\frac{1}{30}\\)"
+    ],
+    [
+     "alt.C",
+     "1 5",
+     "\\(\\frac{1}{5}\\)"
+    ],
+    [
+     "alt.D",
+     "1 15",
+     "\\(\\frac{1}{15}\\)"
+    ],
+    [
+     "alt.E",
+     "1 20",
+     "\\(\\frac{1}{20}\\)"
+    ]
+   ],
+   "motivo": "alternativas com fração/raiz/log desenhadas de novo (tinham virado números soltos)"
+  },
+  "bb2021-a-q012": {
+   "trocas": [
+    [
+     "e",
+     "“Designing robots for sports requires much more than experts in",
+     "“**Designing** robots for sports requires much more than **experts** in"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bb2021-c-q013": {
+   "trocas": [
+    [
+     "e",
+     "the highlighted expression as well as, in the fragment “as well as ability",
+     "the highlighted expression **as well as**, in the fragment “**as well as** ability"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bb2021-c-q029": {
+   "a": "mfin-juros-simples-e-compostos",
+   "motivo": "taxa de juros, não desconto"
+  },
+  "bb2023-b-q012": {
+   "trocas": [
+    [
+     "e",
+     "analysis, which is the central",
+     "analysis, **which** is the central"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bb2023-b-q013": {
+   "trocas": [
+    [
+     "e",
+     "depends a lot on the Internet-age generation”",
+     "depends a lot on the **Internet-age generation**”"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bb2023-b-q014": {
+   "trocas": [
+    [
+     "e",
+     "an essential shift in",
+     "an essential **shift** in"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bb2023-b-q034": {
+   "a": "cban-produtos-bancarios-credito-e-investimentos",
+   "motivo": "produto de crédito, não câmbio"
+  },
+  "bb2023-c-q016": {
+   "trocas": [
+    [
+     "alt.A",
+     "-2 + 5 ∙ log102 + log103 -3 + log103",
+     "\\(\\dfrac{-1 + \\log_{10} 3}{-2 + 5 \\cdot \\log_{10} 2 + \\log_{10} 3}\\)"
+    ],
+    [
+     "alt.B",
+     "-2 + 5 ∙ log102 + log103 2 + 5 ∙ log102",
+     "\\(\\dfrac{-3 + \\log_{10} 3}{-2 + 5 \\cdot \\log_{10} 2 + \\log_{10} 3}\\)"
+    ],
+    [
+     "alt.C",
+     "-1 + 3 ∙ log102 + log103 4 + log102",
+     "\\(\\dfrac{2 + 5 \\cdot \\log_{10} 2}{-1 + 3 \\cdot \\log_{10} 2 + \\log_{10} 3}\\)"
+    ],
+    [
+     "alt.D",
+     "-1 + 3 ∙ log102 + log103 -5 + 4 ∙ log103",
+     "\\(\\dfrac{4 + \\log_{10} 2}{-1 + 3 \\cdot \\log_{10} 2 + \\log_{10} 3}\\)"
+    ],
+    [
+     "alt.E",
+     "-2 + 3 ∙ log102 + log103",
+     "\\(\\dfrac{-5 + 4 \\cdot \\log_{10} 3}{-2 + 3 \\cdot \\log_{10} 2 + \\log_{10} 3}\\)"
+    ]
+   ],
+   "motivo": "alternativas com fração/raiz/log desenhadas de novo (tinham virado números soltos)"
+  },
+  "bbest-r1-q04": {
+   "trocas": [
+    [
+     "alt.A",
+     "naquele país”",
+     "naquele **país**”"
+    ],
+    [
+     "alt.B",
+     "“(...) para que os idosos",
+     "“(...) para **que** os idosos"
+    ],
+    [
+     "alt.C",
+     "“(...) para evitar",
+     "“(...) **para** evitar"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bbest-r2-q02": {
+   "trocas": [
+    [
+     "alt.A",
+     "ao STF para investigar",
+     "ao STF **para** investigar"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bbest-r3-q03": {
+   "trocas": [
+    [
+     "alt.A",
+     "as melhores práticas (...)",
+     "as melhores **práticas** (...)"
+    ],
+    [
+     "alt.C",
+     "práticas para uma velhice",
+     "práticas **para** uma velhice"
+    ],
+    [
+     "alt.D",
+     "\"Além de professor",
+     "\"**Além de** professor"
+    ],
+    [
+     "alt.E",
+     "constatou que o quadro",
+     "constatou **que** o quadro"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bbest-r3-q40": {
+   "a": "vend-marketing-e-mix-de-marketing",
+   "motivo": "marketing é Vendas e Negociação, não Conhecimentos Bancários"
+  },
+  "bbest-r5-q13": {
+   "trocas": [
+    [
+     "e",
+     "will find you sooner or later,",
+     "will find you **sooner or later**,"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "bbest-sim4-q16": {
+   "trocas": [
+    [
+     "e",
+     "𝑓(𝑛) = 𝑛2 −3𝑛+ 20, 𝑛∈{1, 2, … , 10}",
+     "\\(f(n) = n^2 - 3n + 20\\), \\(n \\in \\{1, 2, \\ldots, 10\\}\\)."
+    ],
+    [
+     "e",
+     "1 𝑚3 = 1000 𝐿",
+     "1 m³ = 1000 L"
+    ]
+   ],
+   "motivo": "expoentes da função e do m³ tinham sumido"
+  },
+  "bbest-sim4-q18": {
+   "trocas": [
+    [
+     "e",
+     "q: “O número escolhido é racional não inteiro.” r:",
+     "q: “O número escolhido é racional não inteiro.”\nr:"
+    ],
+    [
+     "e",
+     "𝐴= {𝑥2 −2𝑥−3 = 0}",
+     "\\(A = \\{x \\mid x^2 - 2x - 3 = 0\\}\\)"
+    ],
+    [
+     "alt.A",
+     "𝑝∨𝑞",
+     "\\(p \\lor q\\)"
+    ],
+    [
+     "alt.B",
+     "¬𝑞∧𝑟",
+     "\\(\\lnot q \\land r\\)"
+    ],
+    [
+     "alt.C",
+     "¬𝑝∧𝑞",
+     "\\(\\lnot p \\land q\\)"
+    ],
+    [
+     "alt.D",
+     "𝑞→𝑟",
+     "\\(q \\to r\\)"
+    ],
+    [
+     "alt.E",
+     "(𝑝∨𝑞) ∧¬𝑟",
+     "\\((p \\lor q) \\land \\lnot r\\)"
+    ]
+   ],
+   "motivo": "conjunto e conectivos lógicos desenhados de novo"
+  },
+  "bbest-sim4-q20": {
+   "trocas": [
+    [
+     "e",
+     "(2 1 0 1 2 1 0 1 2 ) ⋅(𝑥 𝑦 𝑧 ) = (8 12 10 ) O valor de 𝑥+ 𝑦+ 𝑧 é:",
+     "\\[\\begin{pmatrix} 2 & 1 & 0 \\\\ 1 & 2 & 1 \\\\ 0 & 1 & 2 \\end{pmatrix} \\cdot \\begin{pmatrix} x \\\\ y \\\\ z \\end{pmatrix} = \\begin{pmatrix} 8 \\\\ 12 \\\\ 10 \\end{pmatrix}\\]\n\nO valor de \\(x + y + z\\) é:"
+    ]
+   ],
+   "motivo": "sistema matricial desenhado de novo"
+  },
+  "bbest-sim4-q26": {
+   "flags": 8,
+   "motivo": "três alternativas perderam as frações na extração; impossível comparar"
+  },
+  "cef2021-q034": {
+   "trocas": [
+    [
+     "alt.A",
+     "1 2",
+     "\\(\\frac{1}{2}\\)"
+    ],
+    [
+     "alt.B",
+     "1 5",
+     "\\(\\frac{1}{5}\\)"
+    ],
+    [
+     "alt.C",
+     "2 9 9",
+     "\\(\\frac{2}{9}\\)"
+    ],
+    [
+     "alt.D",
+     "25 9",
+     "\\(\\frac{9}{25}\\)"
+    ],
+    [
+     "alt.E",
+     "50",
+     "\\(\\frac{9}{50}\\)"
+    ]
+   ],
+   "motivo": "alternativas com fração/raiz/log desenhadas de novo (tinham virado números soltos)"
+  },
+  "cef2024-rs-q007": {
+   "trocas": [
+    [
+     "e",
+     "for leadership to take urgent action”",
+     "for leadership to **take urgent action**”"
+    ]
+   ],
+   "motivo": "palavra em destaque da prova voltou a ficar em negrito"
+  },
+  "inss-banco-ineditas-q0111": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-banco-ineditas-q0123": {
+   "a": "seg-servidor-desenvolvimento-social-e",
+   "motivo": "trata do servidor do INSS"
+  },
+  "inss-banco-ineditas-q0165": {
+   "a": "seg-servidor-desenvolvimento-social-e",
+   "motivo": "trata do servidor do INSS"
+  },
+  "inss-banco-ineditas-q0203": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-banco-ineditas-q0204": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-banco-ineditas-q0205": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-banco-ineditas-q0267": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-banco-ineditas-q0270": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-banco-ineditas-q0271": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-banco-ineditas-q0280": {
+   "a": "seg-regimes-proprios-rpps-e-contagem-r",
+   "motivo": "regime próprio (RPPS)"
+  },
+  "inss-banco-provas-q0164": {
+   "flags": 8,
+   "motivo": "pede interpretação de um texto que não veio para o banco"
+  },
+  "inss-banco-provas-q0165": {
+   "flags": 8,
+   "motivo": "pede interpretação de um texto que não veio para o banco"
+  },
+  "inss-banco-provas-q0246": {
+   "a": "dconst-remedios-constitucionais",
+   "motivo": "remédio constitucional"
+  },
+  "inss-banco-provas-q0612": {
+   "flags": 8,
+   "motivo": "a proposição perdeu os conectivos na extração (PP(QQQ)); impossível julgar"
+  },
+  "inss-banco-provas-q0660": {
+   "trocas": [
+    [
+     "e",
+     "surdos (S) não surdos (N) Homem (H) mulher (M) Homem (H) mulher (M) Oficina (A)\n\n24 20 12 16 Espetáculo (O)\n\nΔ μ 12 10 Narrativas shows (W) φ 60 18 20 Tendo como referência as informações na tabela precedente e considerando que n(M) = 160, n(A ∪ W) – 212 e n(N ∪ H) = 182, em que, para cada conjunto X, n(X) é a quantidade de elementos do conjunto X, julgue o item que se seguem. Δ+ φ+ μ> 110",
+     "Atividade | Surdos (S), homem (H) | Surdos (S), mulher (M) | Não surdos (N), homem (H) | Não surdos (N), mulher (M)\nOficina (A) | 24 | 20 | 12 | 16\nEspetáculo (O) | Δ | μ | 12 | 10\nNarrativas shows (W) | φ | 60 | 18 | 20\n\nTendo como referência as informações na tabela precedente e considerando que n(M) = 160, n(A ∪ W) = 212 e n(N ∪ H) = 182, em que, para cada conjunto X, n(X) é a quantidade de elementos do conjunto X, julgue o item que se segue.\n\n\\(\\Delta + \\varphi + \\mu > 110\\)"
+    ]
+   ],
+   "motivo": "tabela e condições refeitas (Δ = 28, μ = 34, φ = 42 conferem com o gabarito)"
+  },
+  "inss-banco-provas-q0698": {
+   "trocas": [
+    [
+     "e",
+     "Atividade Fração da área total destinada Plantação de feijão 2 5 Pastagem\n\n1 3 Produção de frutas 1 15 ",
+     "Atividade | Fração da área total destinada\nPlantação de feijão | \\(\\frac{2}{5}\\)\nPastagem | \\(\\frac{1}{3}\\)\nProdução de frutas | \\(\\frac{1}{15}\\)\n\n"
+    ]
+   ],
+   "motivo": "tabela refeita (tinha virado uma linha só)"
+  },
+  "inss-banco-provas-q0703": {
+   "trocas": [
+    [
+     "e",
+     "Dia\n\nValor de abertura (em R$) Valor de fechamento (em R$) 1º 100 90,00 2º 90,00 110,00 3º 110,00 121,00 4º 121,00 120,00 5º 120,00 144,00 6º 144,00 160,00 7º 160,00 194,00 8º 194,00 180,00 9º 180,00 160,00 10º 160,00 140,00 ",
+     "Dia | Valor de abertura (em R$) | Valor de fechamento (em R$)\n1º | 100,00 | 90,00\n2º | 90,00 | 110,00\n3º | 110,00 | 121,00\n4º | 121,00 | 120,00\n5º | 120,00 | 144,00\n6º | 144,00 | 160,00\n7º | 160,00 | 194,00\n8º | 194,00 | 180,00\n9º | 180,00 | 160,00\n10º | 160,00 | 140,00\n\n"
+    ],
+    [
+     "e",
+     "LL= VV−VV",
+     "\\[LP = \\frac{VF - VA}{VA}\\]"
+    ]
+   ],
+   "motivo": "tabela refeita (tinha virado uma linha só)"
+  },
+  "inss-banco-provas-q0711": {
+   "trocas": [
+    [
+     "e",
+     "Tipo de sítio\n\nData de jogos online de móveis e eletrodomésticos Dias úteis 22 18 Fim de semana e feriados\n\n28 12 ",
+     "Data | Sítio de jogos online | Sítio de móveis e eletrodomésticos\nDias úteis | 22 | 18\nFim de semana e feriados | 28 | 12\n\n"
+    ]
+   ],
+   "motivo": "tabela refeita (tinha virado uma linha só)"
+  },
+  "inss-banco-provas-q0738": {
+   "trocas": [
+    [
+     "e",
+     "Nº de sessões Frequência 1 4 2 0 3 2 4 5 5 0 6 1 ",
+     "Nº de sessões | Frequência\n1 | 4\n2 | 0\n3 | 2\n4 | 5\n5 | 0\n6 | 1\n\n"
+    ]
+   ],
+   "motivo": "tabela refeita (tinha virado uma linha só)"
+  },
+  "inss-banco-provas-q0754": {
+   "trocas": [
+    [
+     "e",
+     "sistema ൝ x−2y+ z= −2 3x+ y−z= −4 2x−y+ 4z= 8 Então",
+     "sistema\n\n\\[\\begin{cases} x - 2y + z = -2 \\\\ 3x + y - z = -4 \\\\ 2x - y + 4z = 8 \\end{cases}\\]\n\nEntão"
+    ]
+   ],
+   "motivo": "sistema de equações desenhado de novo"
+  },
+  "inss-banco-provas-q0757": {
+   "trocas": [
+    [
+     "e",
+     "não- identificados",
+     "não identificados"
+    ],
+    [
+     "e",
+     "Categoria Frequência Percentual (%) Ruim 50 C Regular A 10 Bom 100 D Excelente B E ",
+     "Categoria | Frequência | Percentual (%)\nRuim | 50 | C\nRegular | A | 10\nBom | 100 | D\nExcelente | B | E\n\n"
+    ]
+   ],
+   "motivo": "tabela refeita (tinha virado uma linha só)"
+  },
+  "inss-banco-provas-q0760": {
+   "trocas": [
+    [
+     "e",
+     "Localidade Número Paraupebas 82 Ananindeua 34 Redenção 110 Belém 94 ",
+     "Localidade | Número\nParauapebas | 82\nAnanindeua | 34\nRedenção | 110\nBelém | 94\n\n"
+    ]
+   ],
+   "motivo": "tabela refeita (tinha virado uma linha só)"
+  },
+  "inss-banco-provas-q1018": {
+   "flags": 8,
+   "motivo": "a situação descrita na prova não veio para o banco"
+  },
+  "inss-banco-provas-q1036": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-prova-2022-q044": {
+   "a": "rlm-tabela-verdade-equivalencias-e-neg",
+   "motivo": "tabela-verdade, não contagem"
+  },
+  "inss-sim-2025-01-q020": {
+   "a": "dconst-administracao-publica-na-cf",
+   "motivo": "Administração Pública na CF"
+  },
+  "inss-sim-2025-01-q047": {
+   "a": "etica-decreto-1-171-1994-codigo-de-etica",
+   "motivo": "Código de Ética do servidor (Decreto 1.171/1994), não Seguridade Social"
+  },
+  "inss-sim-2025-02-q018": {
+   "a": "dadm-poderes-administrativos",
+   "motivo": "poderes administrativos é Direito Administrativo"
+  },
+  "inss-sim-2025-03-q015": {
+   "a": "dconst-administracao-publica-na-cf",
+   "motivo": "Administração Pública na CF, não Redação Oficial"
+  },
+  "inss-sim-2025-03-q016": {
+   "a": "dconst-administracao-publica-na-cf",
+   "motivo": "Administração Pública na CF, não Redação Oficial"
+  },
+  "inss-sim-2025-03-q017": {
+   "a": "dconst-direitos-politicos",
+   "motivo": "direitos políticos, não Redação Oficial"
+  },
+  "inss-sim-2025-03-q020": {
+   "a": "dconst-direitos-e-deveres-individuais-e-c",
+   "motivo": "direitos individuais, não Redação Oficial"
+  },
+  "inss-sim-2025-05-q020": {
+   "a": "seg-regimes-proprios-rpps-e-contagem-r",
+   "motivo": "regime próprio (RPPS) é Seguridade Social"
+  },
+  "inss-sim-2025-07-q020": {
+   "a": "dconst-administracao-publica-na-cf",
+   "motivo": "Administração Pública na CF, não nacionalidade"
+  },
+  "inss-sim-2025-07-q037": {
+   "trocas": [
+    [
+     "e",
+     "IMG|inss_simulado_inss_2025_07_julho_comentado_p9_2.png\n\n",
+     ""
+    ]
+   ],
+   "motivo": "figura de outra questão tirada daqui"
+  },
+  "inss-sim-2025-07-q038": {
+   "trocas": [
+    [
+     "e",
+     "IMG|inss_simulado_inss_2025_07_julho_comentado_p9_2.png\n\n",
+     ""
+    ]
+   ],
+   "motivo": "figura de outra questão tirada daqui"
+  },
+  "inss-sim-2025-07-q039": {
+   "trocas": [
+    [
+     "e",
+     "IMG|inss_simulado_inss_2025_07_julho_comentado_p9_2.png\n\n",
+     ""
+    ],
+    [
+     "e",
+     "o resultado será 4.",
+     "o resultado será 4.\n\nIMG|inss_simulado_inss_2025_07_julho_comentado_p9_2.png"
+    ]
+   ],
+   "motivo": "figura recuperada e posta no lugar certo"
+  },
+  "inss-sim-2025-10-q042": {
+   "trocas": [
+    [
+     "e",
+     "IMG|inss_simulado_inss_2025_10_outubro_comentado_p13_2.png\n\n",
+     ""
+    ],
+    [
+     "e",
+     "cargos de xx funcionários do Conselho Federal de Medicina Veterinária lotados em determinado setor. ",
+     "cargos de cinco funcionários do Conselho Federal de Medicina Veterinária lotados em determinado setor.\n\nIMG|inss_simulado_inss_2025_10_outubro_comentado_p13_2.png\n\n"
+    ]
+   ],
+   "motivo": "figura recuperada e posta no lugar certo"
+  },
+  "inss-sim-2025-10-q043": {
+   "trocas": [
+    [
+     "e",
+     "IMG|inss_simulado_inss_2025_10_outubro_comentado_p13_2.png\n\n",
+     ""
+    ]
+   ],
+   "motivo": "figura de outra questão tirada daqui"
+  },
+  "inss-sim-2025-10-q108": {
+   "a": "seg-seguridade-na-cf-conceito-principi",
+   "motivo": "princípios da seguridade, não benefícios"
+  },
+  "inss-sim-2025-11-q078": {
+   "a": "seg-custeio-da-seguridade-social",
+   "motivo": "arrecadação é custeio, não assistência"
+  },
+  "inss-sim-2026-04-q040": {
+   "trocas": [
+    [
+     "e",
+     "NÚMERO DE\n\nATENDIMENTOS\n\nNÚMERO DE\n\nFUNCIONÁRIOS\n\n0 2 1 4 2 6 3 7 4 5 5 3 6 2 7 1 ",
+     "Número de atendimentos | Número de funcionários\n0 | 2\n1 | 4\n2 | 6\n3 | 7\n4 | 5\n5 | 3\n6 | 2\n7 | 1\n\n"
+    ]
+   ],
+   "motivo": "tabela refeita (tinha virado uma linha só)"
+  },
+  "inss-sim-2026-04-q055": {
+   "flags": 4,
+   "motivo": "cópia exata de inss-prova-2016-q091"
+  },
+  "inss-sim-2026-04-q074": {
+   "flags": 4,
+   "motivo": "cópia exata de inss-prova-2016-q082"
+  },
+  "inss-sim-2026-04-q087": {
+   "flags": 4,
+   "motivo": "cópia exata de inss-prova-2016-q077"
+  },
+  "inss-sim-2026-04-q088": {
+   "flags": 4,
+   "motivo": "cópia exata de inss-prova-2016-q083"
+  },
+  "inss-sim-2026-04-q098": {
+   "flags": 4,
+   "motivo": "cópia exata de inss-prova-2016-q078"
+  },
+  "inss-sim-2026-04-q099": {
+   "flags": 4,
+   "motivo": "cópia exata de inss-prova-2016-q084"
+  },
+  "inss-sim-2026-09-q023": {
+   "a": "dadm-agentes-publicos",
+   "motivo": "agentes públicos"
+  },
+  "inss-banco-provas-q0673": {
+   "trocas": [
+    [
+     "e",
+     "\n\nIMG|inss_mestre_em_questes_inss_03_raciocnio_lgic_p63_34.png",
+     ""
+    ]
+   ],
+   "motivo": "A figura do mapa (45 quarteirões, pontos A, B e C) veio grudada nesta questão de sequência, que não tem figura; ela é da q0676"
+  },
+  "inss-banco-provas-q0676": {
+   "trocas": [
+    [
+     "e",
+     "pesquisa domiciliar. As linhas retas",
+     "pesquisa domiciliar.\n\nIMG|inss_mestre_em_questes_inss_03_raciocnio_lgic_p63_34.png\n\nAs linhas retas"
+    ]
+   ],
+   "motivo": "\"Considere que a figura a seguir\" sem a figura: o mapa tinha ido parar na q0673"
+  },
+  "inss-banco-provas-q0642": {
+   "trocas": [
+    [
+     "e",
+     "praias visitadas número de turistas Atalaia e Aruana 40 Atalaia e da Costa 40 Aruana e da Costa 40 Com base",
+     "Praias visitadas | Número de turistas\nAtalaia e Aruana | 40\nAtalaia e da Costa | 40\nAruana e da Costa | 40\n\nCom base"
+    ]
+   ],
+   "motivo": "Tabela achatada numa linha só: refeita em linhas e colunas"
+  },
+  "inss-banco-provas-q0718": {
+   "trocas": [
+    [
+     "e",
+     "Ano\n\nTaxa anual do consumo humano de água no mundo (km2/ano) 1900 580 1950 1.400 2000 4.000 2025 * 5.200 Com base nessas informações, julgue o item a seguir. ",
+     "Ano | Taxa anual do consumo humano de água no mundo (km2/ano)\n1900 | 580\n1950 | 1.400\n2000 | 4.000\n2025* | 5.200\n\nCom base nessas informações, julgue o item a seguir.\n\n"
+    ]
+   ],
+   "motivo": "Tabela achatada numa linha só: refeita em linhas e colunas"
+  },
+  "inss-banco-provas-q0735": {
+   "trocas": [
+    [
+     "e",
+     "Técnico Analista Não infectado 20% 15% Infectado com sintomas 25% 60% Infectado sem sintomas 55% 25% Nesse órgão público",
+     "\n\nCategoria | Técnico | Analista\nNão infectado | 20% | 15%\nInfectado com sintomas | 25% | 60%\nInfectado sem sintomas | 55% | 25%\n\nNesse órgão público"
+    ],
+    [
+     "e",
+     "Masculino Feminino Técnico 100 120 Analista 80 100 Com base",
+     "Cargo | Masculino | Feminino\nTécnico | 100 | 120\nAnalista | 80 | 100\n\nCom base"
+    ]
+   ],
+   "motivo": "Duas tabelas achatadas numa linha só: refeitas em linhas e colunas"
+  },
+  "inss-prova-2012-q018": {
+   "trocas": [
+    [
+     "e",
+     "como mostra a figura abaixo.",
+     "como mostra a figura abaixo. (A figura da prova não veio no banco; ela só desenha essa rede em estrela, e a questão se resolve sem ela.)"
+    ],
+    [
+     "e",
+     "\n\n6 INSS-Técnico Seguro Social-B02",
+     ""
+    ]
+   ],
+   "motivo": "Rodapé da página da prova grudado no enunciado; aviso honesto da figura que não veio"
+  },
+  "inss-banco-provas-q0602": {
+   "trocas": [
+    [
+     "e",
+     "P Q R P∧(Q∨R) (P∧Q) →R\n\n1 V V V\n\n2 F V V\n\n3 V F V\n\n4 F F V\n\n5 V V F\n\n6 F V F\n\n7 V F F\n\n8 F F F",
+     "Linha | P | Q | R | P∧(Q∨R) | (P∧Q)→R\n1 | V | V | V | ? | ?\n2 | F | V | V | ? | ?\n3 | V | F | V | ? | ?\n4 | F | F | V | ? | ?\n5 | V | V | F | ? | ?\n6 | F | V | F | ? | ?\n7 | V | F | F | ? | ?\n8 | F | F | F | ? | ?"
+    ],
+    [
+     "e",
+     "1 2 3 4 5 6 7 8\n\nP∧(Q∨R) V F V F V F F F",
+     "Linha | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8\nP∧(Q∨R) | V | F | V | F | V | F | F | F"
+    ]
+   ],
+   "motivo": "Tabelas-verdade em texto corrido: refeitas em colunas (? = a completar)"
+  },
+  "inss-banco-provas-q0610": {
+   "trocas": [
+    [
+     "e",
+     "P Q R P∧(Q∨R) (P∧Q) →R\n\n1 V V V\n\n2 F V V\n\n3 V F V\n\n4 F F V\n\n5 V V F\n\n6 F V F\n\n7 V F F\n\n8 F F F",
+     "Linha | P | Q | R | P∧(Q∨R) | (P∧Q)→R\n1 | V | V | V | ? | ?\n2 | F | V | V | ? | ?\n3 | V | F | V | ? | ?\n4 | F | F | V | ? | ?\n5 | V | V | F | ? | ?\n6 | F | V | F | ? | ?\n7 | V | F | F | ? | ?\n8 | F | F | F | ? | ?"
+    ],
+    [
+     "e",
+     "1 2 3 4 5 6 7 8 (P∧Q)→R\n\nV V V V F V V V",
+     "Linha | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8\n(P∧Q)→R | V | V | V | V | F | V | V | V"
+    ]
+   ],
+   "motivo": "Tabelas-verdade em texto corrido: refeitas em colunas (? = a completar)"
+  },
+  "inss-banco-provas-q0611": {
+   "trocas": [
+    [
+     "e",
+     "P Q P∨[∼(P∧Q)]\n\nV V\n\nV F\n\nF V\n\nF F",
+     "P | Q | P∨[∼(P∧Q)]\nV | V | ?\nV | F | ?\nF | V | ?\nF | F | ?"
+    ]
+   ],
+   "motivo": "Tabela-verdade em texto corrido: refeita em colunas (? = a completar)"
+  }
+ }
+}

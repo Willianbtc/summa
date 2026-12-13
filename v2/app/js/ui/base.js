@@ -15,7 +15,7 @@ export function h(sel, attrs, ...filhos) {
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
     if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
-    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k === "style" && typeof v === "object") { for (const [p, x] of Object.entries(v)) if (x != null) p.startsWith("--") ? el.style.setProperty(p, x) : (el.style[p] = x); }
     else if (k === "html") el.innerHTML = v;
     else if (k in el && typeof v !== "string") el[k] = v;
     else el.setAttribute(k, v === true ? "" : v);
@@ -172,6 +172,12 @@ const P = {
   usuario: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
   compartilhar: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
   livro: '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z"/>',
+  certo: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  errado: '<path d="M7 7l10 10M17 7L7 17"/>',
+  trofeu: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3"/><path d="M12 13v4M8.5 20h7M10 17h4"/>',
+  degraus: '<path d="M4 20h4v-4h4v-4h4V8h4"/><path d="M4 20h16"/>',
+  tendencia: '<path d="M4 16l5-5 4 4 7-7"/><path d="M15 8h5v5"/>',
+  raio: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
 };
 export function icone(nome, classe = "ic") {
   return svg(`<svg class="${classe}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[nome] || ""}</svg>`);

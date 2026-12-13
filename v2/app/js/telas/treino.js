@@ -4,9 +4,9 @@
 // I = estudar com IA, Z = desfazer.
 
 import { h, limpar, icone, num, pct, duracao, toast, erro, modal, copiar, podeCompartilhar, compartilhar, alternativasDe, nomeResposta, data } from "../ui/base.js";
-import { texto, linha } from "../ui/texto.js";
+import { texto, linha, soGabarito } from "../ui/texto.js";
 import { loja, exame, ctx, registrar } from "../loja.js";
-import { corpo as carregarCorpo, textoBase } from "../dados/conteudo.js";
+import { corpo as carregarCorpo, textoBase, nomeDaBanca } from "../dados/conteudo.js";
 import { proxima, tamanhoBloco, nomeCausa } from "../motor/tutor.js";
 import { pAssunto } from "../motor/medida.js";
 import { pontosEsperados } from "../motor/previsao.js";
@@ -71,11 +71,15 @@ export default function telaTreino(raiz, params) {
       h("div.cresce",
         h("div.titulo", discFoco ? `Foco: ${discFoco.nome}` : "Treino"),
         h("div.trilha-bloco", segs)),
+      feitos.length ? h("span.placar-vivo", { title: "certas e erradas neste bloco" },
+        h("span.certo", `${feitos.filter((x) => x.y && !x.branco).length}`), h("span.mudo", "·"), h("span.errado", `${feitos.filter((x) => !x.y || x.branco).length}`)) : null,
       h("span.contador", `${Math.min(feitos.length + (atual && atual.fase !== "feedback" ? 1 : 0), bloco.alvo)}/${bloco.alvo}`));
   }
 
   function etiquetas(q, corpo, item) {
-    const fonte = [corpo.banca || q.bn, corpo.orgao, q.ano].filter(Boolean).join(" · ");
+    // sem banca no corpo, vale a do concurso para o qual foi escrita: "estilo Cebraspe" (não é prova dela)
+    const banca = corpo.banca || (q.bn ? (q.o === "oficial" ? "" : "estilo ") + nomeDaBanca(loja.conteudo, q.bn) : null);
+    const fonte = [banca, corpo.orgao, q.ano].filter(Boolean).join(" · ");
     return h("div.origem",
       item.tipo === "revisao" ? h("span.etiqueta.aviso", icone("bandeira"), "Pendência") : h("span.etiqueta", "Inédita"),
       fonte ? h("span.etiqueta", fonte) : null,
@@ -146,14 +150,20 @@ export default function telaTreino(raiz, params) {
     const certezaTxt = r.branco ? "" : r.rapido ? "rápido demais para ter lido: contou como chute" : { sei: "com certeza", acho: "na dúvida", chutei: "no chute" }[r.certeza];
     const titulo = r.branco ? "Em branco" : r.y ? "Certo" : "Errado";
     const sub = [r.branco ? "Gabarito: " + nomeResposta(q, q.g) : `Você marcou ${nomeResposta(q, r.marcada)} ${certezaTxt}`, duracao(r.ms)].filter(Boolean).join(" · ");
-    const out = [h("div.veredito." + (r.branco ? "branco" : r.y ? "certo" : "errado"),
-      icone(r.y ? "alvo" : "info"), h("div", titulo, h("small", sub)))];
+    const out = [h("div.veredito." + (r.branco ? "branco" : r.y ? "certo" : "errado"), { role: "status" },
+      icone(r.branco ? "info" : r.y ? "certo" : "errado"), h("div", titulo, h("small", sub)))];
     const cm = String(corpo.cm || "").trim();
-    out.push(h("div.comentario", h("h3", "Comentário"), cm ? texto(cm) : h("p.mudo", "Esta questão não tem comentário. Use “Estudar com IA” para a explicação passo a passo."),
+    out.push(h("div.comentario", h("h3", "Comentário"), cm && !soGabarito(cm) ? texto(cm) : h("div.sem-comentario",
+        h("p", cm ? "Só o gabarito oficial: esta questão não tem explicação no banco. A sua IA explica passo a passo, no seu nível, sem você digitar nada." : "Esta questão não tem comentário. A sua IA explica passo a passo, no seu nível, sem você digitar nada."),
+        h("button.botao.primario.pequeno", { on: { click: () => estudarComIa() } }, icone("ia"), "Explicar com IA", h("span.tecla", "I"))),
       corpo.base ? h("p.mudo.pequeno", { style: { marginBottom: 0 } }, "Base: ", corpo.base) : null));
     const m = [];
     // só a chance no assunto: o saldo em pontos aparece no fim do bloco (uma questão sozinha oscila demais)
-    if (r.antes && r.depois) m.push(h("span", `Chance em ${item.A.nome}: `, h("b", pct(r.antes.p)), " → ", h("b", pct(r.depois.p))));
+    if (r.antes && r.depois) {
+      const dp = Math.round(r.depois.p * 100) - Math.round(r.antes.p * 100); // a diferença do que está escrito ao lado
+      m.push(h("span", `Chance em ${item.A.nome}: `, h("b", pct(r.antes.p)), " → ", h("b", pct(r.depois.p)),
+        dp ? h("span" + (dp > 0 ? ".subiu" : ".caiu"), ` ${dp > 0 ? "+" : "−"}${Math.abs(dp)} p.p.`) : null));
+    }
     if (r.pend) m.push(h("span.aviso", icone("bandeira"), ` Pendência: ${nomeCausa(r.pend.forte || r.pend.causa)}. Volta em ${data(r.pend.vence)}.`));
     else if (item.tipo === "revisao" && r.y && !r.branco) m.push(h("span.certo", "Pendência resolvida."));
     if (m.length) out.push(h("div.mudanca", m));
@@ -289,11 +299,15 @@ export default function telaTreino(raiz, params) {
       h("button.botao.fantasma.pequeno", { "aria-label": "Voltar", on: { click: () => ir("#/hoje") } }, icone("voltar")),
       h("div.cresce", h("div.titulo", "Fim do bloco"))),
       h("div.resumo-bloco",
-        n ? h("div.grande", `${certas}/${n}`) : null,
+        h("div.rotulo-topo", discFoco ? `Bloco · foco em ${discFoco.nome}` : "Fim do bloco"),
+        n ? h("div.grande", String(certas), h("span.de", `/${n}`)) : null,
         h("p.mudo", n ? "acertos neste bloco" : semMais ? "Não há mais questões disponíveis com este filtro." : "Nenhuma questão respondida."),
+        n ? h("div.quadros", { "aria-label": feitos.map((x, i) => `${i + 1} ${x.branco ? "em branco" : x.y ? "certa" : "errada"}`).join(", ") },
+          feitos.map((x, i) => h("i" + (x.branco ? "" : x.y ? ".certo" : ".errado"), { title: x.branco ? "em branco" : x.y ? "certa" : "errada" }, String(i + 1)))) : null,
+        n ? h("div", h("div.saldo", h("b" + (d > 0.05 ? ".certo" : d < -0.05 ? ".errado" : ""), `${d >= 0 ? "+" : "−"}${num(Math.abs(d), 1)}`),
+          h("span", `pontos esperados na prova · ${num(ptsInicio, 1)} → ${num(pts, 1)}`))) : null,
         semMais && n ? h("p.aviso.pequeno", "Acabaram as questões disponíveis com este filtro. Importe mais (Ajustes → Questões da sua IA) ou saia do foco.") : null,
         n ? h("div.numeros",
-          h("div.n", h("b", `${d >= 0 ? "+" : "−"}${num(Math.abs(d), 1)}`), h("span", "pontos esperados na prova")),
           h("div.n", h("b", duracao(ms)), h("span", "de treino")),
           h("div.n", h("b", porQ ? num(porQ, 1).replace(/,0$/, "") + " min" : "–"), h("span", `por questão${passo ? ` (a prova dá ${num(passo, 1)})` : ""}`)),
           h("div.n", h("b", String(pend)), h("span", pend === 1 ? "pendência nova" : "pendências novas"))) : null,

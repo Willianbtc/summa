@@ -122,13 +122,16 @@ export function vencidas(mem, t) {
   return out;
 }
 
-/** Quantas pendências vencem em cada um dos próximos `dias` dias (para o plano). */
-export function agenda(mem, t, dias = 7) {
+/**
+ * Quantas pendências vencem em cada um dos próximos `dias` dias (para o plano).
+ * `aceita(id)` filtra (as do concurso escolhido); sem ele, conta todas.
+ */
+export function agenda(mem, t, dias = 7, aceita = null) {
   const out = new Array(dias).fill(0);
   let abertas = 0;
   const fim0 = amanha(t);
-  for (const st of mem.values()) {
-    if (!st.pend) continue;
+  for (const [id, st] of mem) {
+    if (!st.pend || (aceita && !aceita(id))) continue;
     abertas++;
     const i = st.vence <= t ? 0 : Math.floor((st.vence - fim0) / DIA) + 1;
     if (i < dias) out[Math.max(0, i)]++;

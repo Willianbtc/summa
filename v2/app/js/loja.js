@@ -10,7 +10,7 @@ import { estimarRedacao, calibrarCe } from "./motor/regras.js";
 import { treinavel } from "./motor/spec.js";
 import { novoId, DIA, diaLocal, inicioDoDia } from "./motor/num.js";
 
-export const VERSAO_APP = "2.0.0";
+export const VERSAO_APP = "2.1.0";
 
 export const loja = {
   perfil: null, db: null, conteudo: null, eventos: [], s: null,
@@ -55,6 +55,9 @@ export async function registrar(dados) {
   const ev = { id: novoId(), t: Date.now(), ...dados };
   await loja.db.gravar(ev);
   loja.eventos.push(ev);
+  // trocou de concurso: a previsão anterior é de outra prova (e o valor do ponto, de outras
+  // disciplinas com o mesmo id); some na hora em vez de aparecer errada até o Worker responder
+  if (ev.tipo === "alvo") { loja.previsao = null; pedido++; loja.calculando = false; }
   if (incremental(loja.s, ev)) {
     aplicar(loja.s, ev);
     fechar(loja.s, Date.now());
@@ -95,7 +98,7 @@ export async function gravarExtra(extra) {
 export const exame = () => (loja.s?.alvo ? exameDe(loja.conteudo, loja.s.alvo.concurso) : null);
 
 export function valorMap() {
-  const v = loja.previsao?.valor;
+  const v = loja.previsao && loja.previsao.concurso === exame()?.id ? loja.previsao.valor : null;
   return v ? new Map(v.map((x) => [x.id, x.valor])) : null;
 }
 
@@ -179,8 +182,8 @@ async function calcularPrevisao() {
   avisar("previsao");
   try {
     const res = await rodar({ id, E, proj: dias > 0 ? proj : null });
-    if (id !== pedido) return;
-    loja.previsao = { ...res, ritmo: rit, dias, t, redacao: red, calib: cal, E };
+    if (id !== pedido || exame()?.id !== ex.id) return;
+    loja.previsao = { ...res, ritmo: rit, dias, t, redacao: red, calib: cal, E, concurso: ex.id };
   } finally {
     if (id === pedido) { loja.calculando = false; avisar("previsao"); }
   }

@@ -48,7 +48,9 @@ Um modelo só, em camadas: θ = g + d_r + a_n
 FSRS-6 por questão (estabilidade em dias, dificuldade 1–10). Nota FSRS da tentativa: 1 errou/branco/
 ajuda, 2 acertou no chute, 3 na dúvida, 4 com certeza. Serve para (a) pesar repetições e (b) agendar
 pendências: errou, branco, chute, ajuda ou dúvida → a mesma questão volta (a partir do dia seguinte)
-até ser acertada com "Sei", sem ajuda, num dia posterior ao último tropeço.
+até ser acertada com "Sei", sem ajuda, num dia posterior ao último tropeço. A pendência só vence no
+concurso do momento se a questão for dele ou de outro da mesma banca e do mesmo formato, com assunto no
+edital (`tutor.js::serveAoExame`); a de outra banca dorme até o atleta voltar ao concurso dela (D-066).
 
 ## 4. Regras e previsão (`regras.js`, `previsao.js`)
 

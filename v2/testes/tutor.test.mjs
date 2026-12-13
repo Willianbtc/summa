@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reconstruir, aplicar, poolDe } from "../app/js/motor/replay.js";
+import { reconstruir, aplicar, poolDe, exameDe } from "../app/js/motor/replay.js";
 import { contexto, proxima, indices, gama, planoDoDia, fase, metaDiaria, escolherItem, chanceItem, projecao } from "../app/js/motor/tutor.js";
 import { entradaDaPrevisao } from "../app/js/motor/previsao.js";
 import { sig, DIA } from "../app/js/motor/num.js";
@@ -58,6 +58,67 @@ test("pendências entram intercaladas e no máximo metade do bloco", () => {
   assert.ok(rev >= 5 && rev <= 7, `revisões ${rev}: ${tipos.join(",")}`);
   assert.equal(tipos[0], "revisao");
   assert.notEqual(tipos[0], tipos[1]);
+});
+
+test("pendência de outro concurso dorme: não entra no treino nem conta no plano", () => {
+  // o caso real: errou questões do BB, trocou o concurso para o INSS e o treino servia as do BB
+  const A = exameSintetico({ disc: [["lp", 10, ["a", "b"]]], porAssunto: 40 });
+  const B = exameSintetico({ disc: [["ban", 10, ["x", "y"]]], porAssunto: 40 });
+  const specB = { ...B.spec, id: "u", nome: "Outro" };
+  const catalogo = [...A.catalogo, ...B.catalogo.map((q) => ({ ...q, c: "u" }))];
+  const conteudo = montarConteudo({ versao: "t", concursos: [A.spec, specB], provas: [], taxon: [] }, catalogo);
+  const evs = [{ id: "0", t: T0, tipo: "alvo", concurso: "u" }];
+  for (let i = 0; i < 10; i++) evs.push({ id: `r${i}`, t: T0 + (i + 1) * 1000, tipo: "resposta", q: `x-${i}`, marcada: "B", certeza: "acho", ms: 30000 });
+  evs.push({ id: "z", t: T0 + 20000, tipo: "alvo", concurso: "t" });
+  const t = T0 + 2 * DIA;
+  const s = reconstruir(conteudo, evs, t);
+  const exT = exameDe(conteudo, "t");
+  const ctx = contexto(s, exT, poolDe(conteudo, exT), t);
+  const pl = planoDoDia(ctx);
+  assert.equal(pl.pendencias, 0, "nenhuma pendência do outro concurso aparece no plano");
+  assert.equal(pl.pendDormindo, 10, "as dez dormem");
+  const bloco = { alvo: 12, servidas: 0, revisoes: 0, ultimaRevisao: false, vistas: new Set() };
+  for (let i = 0; i < 12; i++) {
+    const p = proxima(ctx, bloco, () => 0.5);
+    assert.equal(p.tipo, "nova");
+    assert.equal(p.q.c, "t", `serviu ${p.q.id}, de outro concurso`);
+    bloco.vistas.add(p.q.id);
+  }
+  // de volta ao outro concurso, elas voltam a vencer
+  const exU = exameDe(conteudo, "u");
+  assert.equal(planoDoDia(contexto(s, exU, poolDe(conteudo, exU), t)).pendencias, 10);
+});
+
+test("pendência de outra banca dorme mesmo com assunto equivalente; da mesma banca e formato, vence", () => {
+  // três concursos com o mesmo assunto (nó lp.a): t (alvo), w (mesma banca) e v (outra banca)
+  const base = exameSintetico({ disc: [["lp", 10, ["a", "b"]]], porAssunto: 30 });
+  const specW = { ...base.spec, id: "w", nome: "Mesma banca" };
+  const specV = { ...base.spec, id: "v", nome: "Outra banca", banca: "Banca Y" };
+  const doConcurso = (c, bn) => base.catalogo.map((q) => ({ ...q, id: `${c}-${q.id}`, c, bn }));
+  const catalogo = [...base.catalogo, ...doConcurso("w", "banca-x"), ...doConcurso("v", "banca-y")];
+  const conteudo = montarConteudo({ versao: "t", concursos: [base.spec, specW, specV], provas: [], taxon: [] }, catalogo);
+  const evs = [{ id: "0", t: T0, tipo: "alvo", concurso: "w" }];
+  for (let i = 0; i < 4; i++) evs.push({ id: `w${i}`, t: T0 + (i + 1) * 1000, tipo: "resposta", q: `w-a-${i}`, marcada: "B", certeza: "acho", ms: 30000 });
+  evs.push({ id: "1", t: T0 + 10000, tipo: "alvo", concurso: "v" });
+  for (let i = 0; i < 6; i++) evs.push({ id: `v${i}`, t: T0 + 11000 + i * 1000, tipo: "resposta", q: `v-a-${i}`, marcada: "B", certeza: "acho", ms: 30000 });
+  evs.push({ id: "2", t: T0 + 30000, tipo: "alvo", concurso: "t" });
+  const t = T0 + 2 * DIA;
+  const s = reconstruir(conteudo, evs, t);
+  const exT = exameDe(conteudo, "t");
+  const ctx = contexto(s, exT, poolDe(conteudo, exT), t);
+  const pl = planoDoDia(ctx);
+  assert.equal(pl.pendencias, 4, "as da mesma banca e formato vencem aqui");
+  assert.equal(pl.pendDormindo, 6, "as de outra banca dormem");
+  const servidas = [];
+  const bloco = { alvo: 10, servidas: 0, revisoes: 0, ultimaRevisao: false, vistas: new Set() };
+  for (let i = 0; i < 10; i++) {
+    const p = proxima(ctx, bloco, () => 0.5);
+    servidas.push(p.q.c);
+    if (p.tipo === "revisao") bloco.revisoes++;
+    bloco.ultimaRevisao = p.tipo === "revisao";
+    bloco.vistas.add(p.q.id);
+  }
+  assert.ok(!servidas.includes("v"), "nenhuma questão da outra banca no bloco");
 });
 
 test("laboratório: o tutor fica perto do oráculo e acima do acaso e do 'proporcional ao edital'", () => {

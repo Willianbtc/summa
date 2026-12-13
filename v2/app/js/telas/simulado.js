@@ -3,7 +3,8 @@
 // ponto alcançado = não sabia (entra na medida); depois dele = não alcançada (fica de fora).
 
 import { h, limpar, icone, num, pct, duracao, data, toast, erro, modal, confirmar, copiar, podeCompartilhar, compartilhar, alternativasDe, nomeResposta } from "../ui/base.js";
-import { texto, linha } from "../ui/texto.js";
+import { texto, linha, soGabarito } from "../ui/texto.js";
+import { ZONAS, zonaDe, chipZona, pista, fraseDistancia, recordes } from "../ui/disputa.js";
 import { loja, exame, criarSimulado, registrarLote } from "../loja.js";
 import { corpo as carregarCorpo, textoBase, preCarregar } from "../dados/conteudo.js";
 import { simuladoAberto, exameDe } from "../motor/replay.js";
@@ -35,6 +36,14 @@ function escolha(raiz, ex) {
   const durMini = ex.duracao ? Math.round(ex.duracao * (nMini / ex.total)) : null;
   const feitos = [...loja.s.sims.values()].filter((x) => x.entrega).sort((a, b) => b.entrega.t - a.entrega.t);
   const vistas = (p) => p.itens.filter((q) => loja.s.visto.has(q)).length;
+  const rec = recordes(loja.s, ex.id);
+  const zonaDoSim = (x) => {
+    const n = x.entrega.nota;
+    if (!x.entrega.completa || !n) return null;
+    const exS = exameDe(c, x.def.concurso) || ex;
+    const m = meta(exS, exS.max);
+    return n.motivos.length ? "elim" : zonaDe(n.pontos, { corte: m.aprovacao, imediatas: m.imediatas, primeiro: m.primeiro });
+  };
 
   const comecar = async (modo, provaId) => {
     try {
@@ -47,11 +56,13 @@ function escolha(raiz, ex) {
     h("div.cabeca", h("div", h("h1", "Simulado"), h("div.sub", "Cronometrado, gabarito só no fim. É o teste do que o treino mediu."))),
     h("div.opcoes-simulado",
       h("button.cartao.opcao", { on: { click: () => comecar("mini") } },
-        h("h2", icone("relogio"), "Mini simulado"), h("p.texto-2", `${nMini} questões pelo edital${durMini ? ` · ${durMini} min` : ""}`),
-        h("p.mudo.pequeno", "Um quarto da prova, na proporção das disciplinas. Bom para a rotina.")),
+        h("div.rotulo-topo", "Rotina"), h("h2", icone("relogio"), "Mini simulado"), h("p.texto-2", `${nMini} questões pelo edital${durMini ? ` · ${durMini} min` : ""}`),
+        h("p.mudo.pequeno", "Um quarto da prova, na proporção das disciplinas. Bom para a rotina."),
+        rec.mini ? h("span.etiqueta", icone("trofeu"), `seu melhor: ${pct(rec.mini.v)}`) : null),
       h("button.cartao.opcao", { on: { click: () => comecar("edital") } },
-        h("h2", icone("prova"), "Prova completa"), h("p.texto-2", `${ex.total} questões${ex.duracao ? ` · ${Math.round(ex.duracao / 60 * 10) / 10} h` : ""}`.replace(".", ",")),
-        h("p.mudo.pequeno", "Montada pelo edital com questões inéditas para você. Só a completa recebe veredito (eliminado ou não)."))),
+        h("div.rotulo-topo", "Veredito"), h("h2", icone("prova"), "Prova completa"), h("p.texto-2", `${ex.total} questões${ex.duracao ? ` · ${Math.round(ex.duracao / 60 * 10) / 10} h` : ""}`.replace(".", ",")),
+        h("p.mudo.pequeno", "Montada pelo edital com questões inéditas para você. Só a completa recebe veredito: em que zona da disputa a sua nota cairia."),
+        rec.completo ? h("span.etiqueta.ouro", icone("trofeu"), `sua melhor nota: ${num(rec.completo.v, 1)} de ${num(rec.completo.max)}`) : null)),
     provas.length ? h("div.cartao", h("h2", icone("livro"), "Provas anteriores"),
       h("p.mudo.pequeno", "A prova real como caiu. Questões que você já viu entram de novo (contam menos na medida)."),
       h("div.lista-provas", provas.map((p) => {
@@ -60,11 +71,12 @@ function escolha(raiz, ex) {
           h("span", p.titulo), h("span.mudo.pequeno", `${p.itens.length} questões${v ? ` · ${v} já ${v === 1 ? "vista" : "vistas"}` : ""}`));
       }))) : null,
     feitos.length ? h("div.cartao", h("h2", "Feitos"),
-      h("table.tabela-dados", h("tr", h("th", "Data"), h("th", "Simulado"), h("th.n", "Nota"), h("th.n", "%")),
-        feitos.map((x) => h("tr", { style: { cursor: "pointer" }, on: { click: () => ir(`#/simulado/${x.def.sim}`) } },
+      h("div.rolagem-x", h("table.tabela-dados", h("tr", h("th", "Data"), h("th", "Simulado"), h("th", "Zona"), h("th.n", "Nota"), h("th.n", "%")),
+        feitos.map((x) => h("tr.clicavel", { on: { click: () => ir(`#/simulado/${x.def.sim}`) } },
           h("td", data(x.entrega.t)), h("td", x.def.titulo || x.def.modo),
+          h("td", zonaDoSim(x) ? chipZona(zonaDoSim(x)) : h("span.mudo.pequeno", "parcial")),
           h("td.n", x.entrega.nota ? `${num(x.entrega.nota.pontos, 1)}/${num(x.entrega.nota.max)}` : "–"),
-          h("td.n", x.entrega.nota?.max ? pct(x.entrega.nota.pontos / x.entrega.nota.max) : "–"))))) : null));
+          h("td.n", x.entrega.nota?.max ? pct(x.entrega.nota.pontos / x.entrega.nota.max) : "–")))))) : null));
 }
 
 // ================================================================ prova
@@ -279,20 +291,33 @@ function resultado(raiz, ex, sim) {
           h("button.alt" + (l === q.g ? ".correta" : l === r?.marcada ? ".marcada-errada" : "") + (q.tp === "ce" ? ".ce" : ""), { disabled: true },
             q.tp === "ce" ? null : h("span.letra", l), h("span.corpo", q.tp === "ce" ? t : linha(t))))),
         h("p.mudo.pequeno", { style: { marginTop: "10px" } }, !r ? "Não alcançada." : r.branco ? "Em branco." : `Você marcou ${nomeResposta(q, r.marcada)} ${({ sei: "com certeza", acho: "na dúvida", chutei: "no chute" })[r.certeza] || ""} · ${duracao(r.ms)}`),
-        h("div.comentario", h("h3", "Comentário"), corpo.cm ? texto(corpo.cm) : h("p.mudo", "Sem comentário.")),
+        h("div.comentario", h("h3", "Comentário"), corpo.cm && !soGabarito(corpo.cm) ? texto(corpo.cm) : h("p.mudo", "Sem explicação no banco (só o gabarito). Use “Estudar com IA”, logo abaixo, para o passo a passo.")),
         h("div.acoes", h("button.botao", { on: { click: async () => { const t = pedido(); podeCompartilhar() ? await compartilhar(t) : await copiar(t); } } }, icone("ia"), "Estudar com IA")),
       ], { classe: "largo" });
     } catch (e) { erro(e); }
   }
 
+  const degr = { corte: m.aprovacao, imediatas: m.imediatas, primeiro: m.primeiro };
+  const comPista = ent.completa && nota && !nota.motivos.length;
+  const z = !ent.completa || !nota ? null : nota.motivos.length ? "elim" : zonaDe(nota.pontos, degr);
+  const rec = recordes(loja.s, def.concurso);
+  const mesmos = [...loja.s.sims.values()].filter((x) => x.entrega?.nota && x.def.concurso === def.concurso && !!x.entrega.completa === !!ent.completa).length;
+  const ehRecorde = nota && mesmos >= 2 && (ent.completa ? rec.completo?.sim : rec.mini?.sim) === def.sim;
   limpar(raiz, h("div.pagina",
-    h("div.cabeca", h("div", h("h1", def.titulo || "Simulado"), h("div.sub", `Entregue em ${data(ent.t)} · ${duracao(ent.ms)}${def.duracao_min ? ` de ${def.duracao_min} min` : ""}`)),
+    h("div.cabeca", h("div", h("div.rotulo-topo", ent.completa ? "Prova completa" : "Simulado parcial"), h("h1", def.titulo || "Simulado"),
+      h("div.sub", `Entregue em ${data(ent.t)} · ${duracao(ent.ms)}${def.duracao_min ? ` de ${def.duracao_min} min` : ""}`)),
       h("button.botao", { on: { click: () => ir("#/simulado") } }, "Outro simulado")),
-    h("div.cartao",
+    h("div.cartao.disputa", { style: { "--z": z ? ZONAS[z].tinta : "var(--info)" } },
       h("div.placar",
-        h("div", h("div.mudo.pequeno", "Nota"), h("div.numero-grande", h("span.v", num(nota?.pontos ?? 0, 1)), h("span.de", `de ${num(nota?.max ?? 0)}`)),
-          h("div.texto-2.pequeno", `${tot.a} certas · ${tot.e} erradas · ${tot.b} em branco${ent.naoAlcancadas ? ` · ${ent.naoAlcancadas} não alcançadas` : ""}`)),
-        h("div", veredito, pend ? h("p.pequeno.aviso", { style: { marginTop: "10px" } }, `${pend} questões viraram pendência: voltam no treino a partir de amanhã.`) : null))),
+        h("div.lado",
+          h("div.cima", h("div.rotulo-topo", "Nota"), h("div.linha", { style: { gap: "6px" } },
+            ehRecorde ? h("span.selo-recorde", icone("trofeu"), "Recorde pessoal") : null, z ? chipZona(z) : null)),
+          h("div.numero-grande", h("span.v", num(nota?.pontos ?? 0, 1)), h("span.de", `de ${num(nota?.max ?? 0)}`),
+            nota?.max ? h("span.faixa", pct(nota.pontos / nota.max)) : null),
+          comPista ? pista(degr, { voce: nota.pontos, max: exS.max, rotulo: "sua nota", zona: z }) : null,
+          comPista ? fraseDistancia(nota.pontos, degr, exS.max / Math.max(1, exS.total), { verbo: "Faltaram" }) : null,
+          h("div.texto-2.pequeno", { style: { marginTop: "12px" } }, `${tot.a} certas · ${tot.e} erradas · ${tot.b} em branco${ent.naoAlcancadas ? ` · ${ent.naoAlcancadas} não alcançadas` : ""}`)),
+        h("div.lado", veredito, pend ? h("p.pequeno.aviso", { style: { marginTop: "10px" } }, `${pend} questões viraram pendência: voltam no treino a partir de amanhã.`) : null))),
     h("div.cartao", h("h2", "Por disciplina"),
       h("div.rolagem-x", h("table.tabela-dados", h("tr", h("th", "Disciplina"), h("th.n", "Certas"), h("th.n", "Pontos"), h("th.n", "Aproveitamento")), linhas)),
       nota?.blocos?.length ? h("p.mudo.pequeno", { style: { marginTop: "10px" } }, nota.blocos.map((b) => `${b.nome}: ${num(b.pontos, 1)} de ${num(b.max, 1)}${ent.completa && !b.ok ? " (abaixo do mínimo)" : ""}`).join(" · ")) : null),

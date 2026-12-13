@@ -2,14 +2,15 @@
 // disciplinas, evolução, calibração (o modelo acerta quando diz 70%?), ritmo, certeza,
 // pendências e redação. E um botão que leva esse retrato para a sua IA treinadora.
 
-import { h, limpar, icone, num, pct, chance, data, diaMes, diaParaMs, copiar, podeCompartilhar, compartilhar } from "../ui/base.js";
+import { h, limpar, icone, num, pct, chance, data, dataCurta, diaMes, diaParaMs, copiar, podeCompartilhar, compartilhar } from "../ui/base.js";
+import { recordes } from "../ui/disputa.js";
 import { histograma, linhaEvolucao, calibracao, barrinha, COR } from "../ui/graficos.js";
-import { loja, exame } from "../loja.js";
+import { loja, exame, ctx } from "../loja.js";
 import { auditoria, pAssunto } from "../motor/medida.js";
 import { agenda } from "../motor/memoria.js";
 import { minutosPorQuestao, dataDaProva } from "../motor/replay.js";
 import { situacaoRitmo } from "../motor/regras.js";
-import { NOME_FASE, fase, assuntoDoItem } from "../motor/tutor.js";
+import { NOME_FASE, fase, assuntoDoItem, serveAoExame } from "../motor/tutor.js";
 import { promptTreinador } from "../dados/prompts.js";
 import { DIA } from "../motor/num.js";
 
@@ -91,6 +92,19 @@ export default function telaDossie(raiz) {
       h("p.mudo.pequeno", "Pontos esperados na prova ao fim de cada dia de treino (pela medida, sem sorteio)."),
       linhaEvolucao(pts, prev ? [{ v: prev.hoje.corte, nome: "corte", cor: COR.class }, { v: prev.hoje.primeiro, nome: "1º", cor: COR.primeiro }] : [], { max: ex.max })));
 
+    // ---------------------------------------------------------- recordes (marcas que não se perdem)
+    const rec = recordes(s, ex.id);
+    blocos.push(h("div.cartao", h("h2", icone("trofeu"), "Recordes"),
+      h("div.recordes",
+        h("div.recorde.ouro", h("b", rec.medida ? num(rec.medida.v, 1) : "–"),
+          h("span", rec.medida ? `maior nota esperada (medida), em ${dataCurta(rec.medida.t)}` : "maior nota esperada: aparece depois do primeiro dia de treino")),
+        h("div.recorde", h("b", rec.completo ? num(rec.completo.v, 1) : "–"),
+          h("span", rec.completo ? `melhor prova completa (de ${num(rec.completo.max)}), em ${dataCurta(rec.completo.t)}` : "melhor prova completa: nenhuma ainda")),
+        h("div.recorde", h("b", rec.mini ? pct(rec.mini.v) : "–"),
+          h("span", rec.mini ? `melhor mini simulado (aproveitamento), em ${dataCurta(rec.mini.t)}` : "melhor mini simulado: nenhum ainda")),
+        h("div.recorde", h("b", num(rec.dias)), h("span", rec.dias === 1 ? "dia com treino" : "dias com treino"))),
+      h("p.mudo.minimo", { style: { marginTop: "10px", marginBottom: 0 } }, "Recorde não se perde: nada aqui zera se você parar um dia. A nota esperada é a da medida, para este concurso.")));
+
     // ---------------------------------------------------------- calibração e certeza
     const au = auditoria(s.est);
     const porCerteza = { sei: [0, 0], acho: [0, 0], chutei: [0, 0] };
@@ -118,7 +132,9 @@ export default function telaDossie(raiz) {
     // ---------------------------------------------------------- ritmo e pendências
     const raizes = [...s.ritmo.entries()].filter(([, r]) => r.n >= 3).sort((a, b) => b[1].n - a[1].n).slice(0, 8);
     const passoS = ex.passo ? ex.passo * 60 : null;
-    const ag = agenda(s.mem, t, 7);
+    const c = ctx();
+    const ag = agenda(s.mem, t, 7, (id) => serveAoExame(c, id));
+    const outras = agenda(s.mem, t, 7, (id) => !serveAoExame(c, id)).abertas;
     blocos.push(h("div.grade",
       h("div.cartao", h("h2", "Ritmo"),
         passoS ? h("p.texto-2.pequeno", `A prova dá ${num(ex.passo, 1)} min por questão (já descontada a marcação do gabarito).`) : null,
@@ -131,7 +147,8 @@ export default function telaDossie(raiz) {
               h("td", sit === "lento" ? h("span.aviso", "lento") : sit === "no-limite" ? h("span.texto-2", "no limite") : sit === "folga" ? h("span.certo", "com folga") : h("span.mudo", "–")));
           })) : h("p.mudo.pequeno", "Aparece depois de algumas respostas por área.")),
       h("div.cartao", h("h2", "Pendências"),
-        h("p.texto-2.pequeno", `${ag.abertas} abertas. Cada uma sai quando você acerta com certeza, sem ajuda, num dia diferente do tropeço.`),
+        h("p.texto-2.pequeno", `${ag.abertas} abertas neste concurso. Cada uma sai quando você acerta com certeza, sem ajuda, num dia diferente do tropeço.`,
+          outras ? ` Outras ${outras} são de concursos de outra banca: dormem até você voltar a eles.` : ""),
         h("div.linha", { style: { alignItems: "flex-end", gap: "6px", height: "70px" } }, ag.porDia.map((n, i) => {
           const mx = Math.max(1, ...ag.porDia);
           return h("div", { style: { flex: 1, textAlign: "center" } },
@@ -164,7 +181,8 @@ function levarParaIa(ex, prev) {
   }
   const au = auditoria(s.est);
   if (au.n >= 30) linhas.push(`Calibração do modelo: Brier ${num(au.brier, 3)} (base ${num(au.base, 3)}).`);
-  linhas.push(`Pendências abertas: ${agenda(s.mem, t, 7).abertas}.`);
+  const c = ctx();
+  linhas.push(`Pendências abertas neste concurso: ${agenda(s.mem, t, 7, (id) => serveAoExame(c, id)).abertas}.`);
   const texto = promptTreinador({ exame: ex, resumo: linhas.join("\n") });
   if (podeCompartilhar()) compartilhar(texto);
   else copiar(texto, "Retrato copiado. Cole na sua IA.");

@@ -6,7 +6,7 @@ import { h, limpar, icone, num, pct, copiar, podeCompartilhar, compartilhar } fr
 import { barrinha, COR } from "../ui/graficos.js";
 import { loja, exame, ctx } from "../loja.js";
 import { pAssunto, sdAssunto } from "../motor/medida.js";
-import { praticaAssunto, assuntoDoItem } from "../motor/tutor.js";
+import { praticaAssunto, assuntoDoItem, serveAoExame } from "../motor/tutor.js";
 import { poolDe } from "../motor/replay.js";
 import { promptGerarQuestoes } from "../dados/prompts.js";
 import { ir } from "../app.js";
@@ -20,7 +20,7 @@ export default function telaAssuntos(raiz) {
     const s = loja.s, t = Date.now(), c = ctx(), pool = poolDe(loja.conteudo, ex), cat = loja.conteudo.catalogo;
     const pend = new Map();
     for (const [id, st] of s.mem) {
-      if (!st.pend) continue;
+      if (!st.pend || !serveAoExame(c, id)) continue; // a de outra banca dorme: não conta aqui
       const q = cat[loja.conteudo.porId.get(id)];
       const A = q && assuntoDoItem(ex, q);
       if (A) pend.set(A.id, (pend.get(A.id) || 0) + 1);
@@ -46,8 +46,10 @@ export default function telaAssuntos(raiz) {
       });
       const w = D.assuntos.reduce((a, A) => a + A.p, 0) || 1;
       const pm = D.assuntos.reduce((a, A) => a + A.p * pAssunto(s.est, ex, A, t), 0) / w;
+      const pd = loja.previsao?.hoje.porDisc.find((x) => x.id === D.id);
       const det = h("details.cartao.disciplina", { open: abertas.has(D.id) },
         h("summary", h("span.nome", D.nome), h("span.mudo.pequeno", `${D.n} questões · peso ${num(D.peso, 1)}`),
+          pd && pd.max > 0 ? h("span.pts", { title: "pontos esperados nesta disciplina / máximo; a diferença são os pontos ainda na mesa" }, h("b", num(pd.media, 1)), ` / ${num(pd.max, 1)} pts`) : null,
           h("span", { style: { width: "90px" } }, barrinha(pm, { cor: COR.linha })), h("span.num.pequeno", { style: { width: "42px", textAlign: "right" } }, pct(pm))),
         h("div.linha", { style: { margin: "12px 0 4px" } },
           h("button.botao.pequeno", { on: { click: () => ir(`#/treino?foco=${encodeURIComponent(D.id)}`) } }, icone("foco"), "Foco nesta matéria"),
@@ -58,7 +60,8 @@ export default function telaAssuntos(raiz) {
     });
 
     limpar(raiz, h("div.pagina",
-      h("div.cabeca", h("div", h("h1", "Assuntos"), h("div.sub", "Chance de acertar uma questão típica de cada assunto. Barra clara = medida ainda incerta."))),
+      h("div.cabeca", h("div", h("div.rotulo-topo", "Mapa do edital"), h("h1", "Assuntos"),
+        h("div.sub", "Pontos esperados por disciplina e a chance de acertar uma questão típica de cada assunto. Barra clara = medida ainda incerta."))),
       discs));
   };
   desenhar();

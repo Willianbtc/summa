@@ -101,7 +101,14 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] (12/12) **Publicada**: https://willianbtc.github.io/summa/ — `.github/workflows/pages.yml` roda os testes e publica `v2/app` a cada envio que mexe nela; sem internet conferido num Edge isolado (rede cortada: abre, prevê e treina).
 - [x] (12/12) Primeira visita: o service worker não recarrega a página (apagava o cadastro) e o app guarda índice, catálogo e questões assim que assume.
 - [ ] Abrir num celular de verdade (Android e iPhone) e instalar na tela inicial.
-- [ ] Migrar o perfil do dono da 1.x (ele roda o migrador e importa o backup).
+- [x] ~~Migrar o perfil do dono da 1.x~~: dispensado (12/12, ele decidiu começar do zero na 2.0).
+
+## 2.1 — Placar da disputa e banco corrigido (13/12/2026)
+- [x] Pendência de outra banca dorme: trocar do BB (Cesgranrio) para o INSS (Cebraspe) não serve mais as pendências do BB; BB e Caixa continuam se servindo (D-066).
+- [x] Camada de correções do banco (`v2/ferramentas/correcoes.json`, 103): negrito recuperado, TeX, 7 tabelas refeitas em colunas, 27 figuras do INSS conferidas uma a uma, rodapés, duplicadas e suspensas, assuntos repetidos do BB fundidos (D-065).
+- [x] Telas como placar da disputa: zonas, pista até o 1º lugar, distância em pontos e em questões, relatório do fim do bloco, simulado com zona e recorde, recordes sem sequência, visual de arena (D-067).
+- [x] 47 testes; navegador com perfil novo (PC e celular 375 px): troca BB → INSS com o relógio adiantado, negrito, figuras, tabelas, fim do bloco, simulado.
+- [ ] Publicar (push no `main`, com o "sim" do dono).
 
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.

@@ -35,7 +35,7 @@ export default async function telaInicio(raiz, params) {
         h("b", s.curto || s.nome),
         h("small", `${s.banca} · ${nq} questões · ${(s.duracao_min / 60).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`),
         h("small", passou ? `Prova feita em ${data(Date.parse(s.data_prova + "T12:00"))}` : s.data_prova ? `Prova em ${data(Date.parse(s.data_prova + "T12:00"))}` : "Edital ainda não publicado"),
-        h("small", `${num(contagem.get(s.id) || 0)} questões no banco`));
+        h("small.contagem", `${num(contagem.get(s.id) || 0)} questões no banco`));
     }));
   };
   const acertarData = () => {
@@ -83,7 +83,12 @@ export default async function telaInicio(raiz, params) {
   desenhar();
   acertarData();
   limpar(raiz, h("div.boas-vindas",
-    h("div.topo", simbolo(44), h("div", h("h1", "Summa"), h("div.mudo", "Treino de questões que decide por você o que estudar, medido em pontos na prova."))),
+    h("div.topo", simbolo(52), h("div", h("h1", "Summa"), h("div.rotulo-topo", { style: { marginTop: "6px" } }, "Treino para concurso público"))),
+    h("p.lema", "A prova é uma disputa por vagas. O Summa mede a sua posição nela, em pontos, e escolhe cada questão para você subir."),
+    novo ? h("div.provas-de-forca",
+      h("div", h("b", "Placar honesto"), "Milhares de provas sorteadas pelo edital dizem onde você está: abaixo do corte, classificado ou no 1º lugar, com a incerteza à vista."),
+      h("div", h("b", "Um botão"), "O tutor escolhe a questão que mais rende pontos por minuto. Você só treina; errou, ela volta até sair com certeza."),
+      h("div", h("b", "Só seu"), "Sem conta, sem anúncio, funciona sem internet. Tudo fica neste aparelho.")) : null,
     novo ? [h("label.rotulo", "Como chamo você?"), nome] : null,
     h("label.rotulo", trocar ? "Trocar de concurso" : "Qual concurso?"),
     cartoes,

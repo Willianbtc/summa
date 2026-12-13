@@ -71,3 +71,6 @@ function trecho(txt) {
 export function linha(txt) {
   return trecho(String(txt || ""));
 }
+
+/** Comentário que só repete o gabarito ("Gabarito oficial: C.")? Para a tela chamar a explicação da IA. */
+export const soGabarito = (cm) => /^gabarito oficial(:\s*(certo|errado|[a-e]))?\.?$/i.test(String(cm || "").trim());

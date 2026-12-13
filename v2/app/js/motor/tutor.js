@@ -11,7 +11,9 @@
 // A questão dentro do assunto: inédita, do próprio concurso, depois da mesma banca, depois as
 // outras; entre as candidatas, uma das três com chance prevista mais perto de 70% (difícil o
 // bastante para ensinar, fácil o bastante para não desanimar).
-// Pendências vencidas entram intercaladas (no máximo metade do bloco; 2/3 se acumularam).
+// Pendências vencidas entram intercaladas (no máximo metade do bloco; 2/3 se acumularam). Só as
+// que servem ao concurso escolhido: a pendência de outro concurso dorme (não vence de novo nem
+// some) e volta quando você voltar a ele ou quando o assunto dela também cair na prova atual.
 
 import { DIA, HORA, clamp, acaso } from "./num.js";
 import { theta, pAcerto, pAssunto, sdAssunto } from "./medida.js";
@@ -126,6 +128,40 @@ export function chanceItem(ctx, q) {
   return pAcerto(theta(ctx.est, no, raiz, ctx.t), q.b || 0, acaso(q.tp, q.k));
 }
 
+/**
+ * A pendência desta questão vence no concurso do contexto? Só se a questão for dele ou de outro
+ * concurso da mesma banca e do mesmo formato (o estilo é o mesmo, como no pool "banca"), e com
+ * assunto no edital. A de outra banca dorme: o conteúdo dela já pesa na medida (que é por
+ * assunto) e volta por questões deste concurso; ela mesma vence de novo quando o estudante
+ * voltar a um concurso daquela banca. Caso real: trocou do BB (Cesgranrio, A a E) para o INSS
+ * (Cebraspe, certo/errado) e o treino seguia servindo as do BB.
+ */
+export function serveAoExame(ctx, id) {
+  const i = ctx.porId.get(id);
+  if (i == null) return false;
+  const q = ctx.catalogo[i];
+  if (!treinavel(q)) return false;
+  const A = assuntoDoItem(ctx.exame, q);
+  if (!A) return false;
+  if (q.c === ctx.exame.id) return true;
+  return !!q.bn && q.bn === ctx.exame.banca && q.tp === ctx.exame.disc[A.d].tipo;
+}
+
+/**
+ * Pendências vencidas que servem a este concurso (na ordem do tutor) e quantas dormem por serem
+ * de outro concurso. Questão contestada não conta: está fora do treino até a correção.
+ */
+export function pendenciasDoExame(ctx) {
+  const deste = [];
+  let dormindo = 0;
+  for (const v of vencidas(ctx.mem, ctx.t)) {
+    if (ctx.s.contestadas.has(v.id)) continue;
+    if (serveAoExame(ctx, v.id)) deste.push(v);
+    else dormindo++;
+  }
+  return { deste, dormindo };
+}
+
 /** Escolhe a questão de um assunto. sorte() em [0,1). */
 export function escolherItem(ctx, A, sorte = Math.random) {
   const p = ctx.pool.get(A.id);
@@ -152,14 +188,11 @@ export function escolherItem(ctx, A, sorte = Math.random) {
  * Devolve { tipo: "revisao"|"nova", q, A, motivo } ou null (acabou o que treinar).
  */
 export function proxima(ctx, bloco, sorte = Math.random) {
-  const venc = vencidas(ctx.mem, ctx.t).filter((v) => {
-    if (bloco.vistas.has(v.id) || ctx.excluir.has(v.id) || ctx.s.contestadas.has(v.id)) return false;
-    const i = ctx.porId.get(v.id);
-    if (i == null) return false;
-    const q = ctx.catalogo[i];
-    if (!treinavel(q)) return false;
-    if (ctx.foco) { const A = assuntoDoItem(ctx.exame, q); return !!A && ctx.exame.disc[A.d].id === ctx.foco; }
-    return true;
+  const venc = pendenciasDoExame(ctx).deste.filter((v) => {
+    if (bloco.vistas.has(v.id) || ctx.excluir.has(v.id)) return false;
+    if (!ctx.foco) return true;
+    const A = assuntoDoItem(ctx.exame, ctx.catalogo[ctx.porId.get(v.id)]);
+    return ctx.exame.disc[A.d].id === ctx.foco;
   });
   const N = bloco.alvo;
   const atraso = venc.length + bloco.revisoes >= N;
@@ -240,11 +273,11 @@ export function planoDoDia(ctx) {
   const f = fase(dias);
   const meta = Number(s.config.get("meta")) > 0 ? Number(s.config.get("meta")) : metaDiaria(dias);
   const h = hoje(s, ctx.t);
-  const pend = vencidas(s.mem, ctx.t).length;
+  const pend = pendenciasDoExame(ctx);
   const idx = indices(ctx);
   return {
     dataProva: dp, ficticia: !s.alvo?.dataProva, dias, fase: f, nomeFase: NOME_FASE[f], meta, feitas: h.n, certas: h.certas,
-    faltam: Math.max(0, meta - h.n), pendencias: pend, bloco: tamanhoBloco(ctx), top: idx.slice(0, 3),
+    faltam: Math.max(0, meta - h.n), pendencias: pend.deste.length, pendDormindo: pend.dormindo, bloco: tamanhoBloco(ctx), top: idx.slice(0, 3),
     simulado: sugerirSimulado(s, ctx.exame, ctx.t, f), redacao: sugerirRedacao(s, ctx.exame, ctx.t, f),
   };
 }
