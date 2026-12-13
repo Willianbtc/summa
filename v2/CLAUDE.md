@@ -12,6 +12,8 @@ intacta; a 2.0 lê dela só a semente de conteúdo (`../app/src-tauri/semente/`)
 ## Comandos
 - Testes: `node --test testes/` (rodar antes de terminar qualquer mudança).
 - Depois de mexer em `app/`: `python -X utf8 ferramentas/montar_sw.py` (o teste `sw.test.mjs` cobra).
+- Depois de publicar (uma vez, uns minutos depois do deploy): `node ferramentas/conferir_no_ar.mjs` confere pelo
+  hash o que o site entrega e instala o service worker num Edge isolado (o painel do app não registra service worker em https).
 - Conteúdo: `python -X utf8 ferramentas/gerar_conteudo.py` (lê a semente da 1.x, só leitura).
 - Telas no navegador: `ferramentas/servir.py` (`.claude/launch.json` → `summa2`, porta 8792).
   Use um perfil de teste criado na hora; nunca dados reais de ninguém.

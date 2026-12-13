@@ -110,7 +110,7 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] 47 testes; navegador com perfil novo (PC e celular 375 px): troca BB → INSS com o relógio adiantado, negrito, figuras, tabelas, fim do bloco, simulado.
 - [ ] Comentários próprios para as 2.367 questões cujo comentário só repete o gabarito (a tela já chama a IA): adiado pelo dono em 13/12 pelo custo de tokens.
 - [x] (13/12) Publicada (`4fcce92`). Logo depois o GitHub serviu arquivos vazios no Rio por mais de 15 min (tela em branco).
-- [x] 2.1.1: o service worker só guarda arquivo cujo SHA-256 confere, senão segue a versão anterior; a página só oferece "Atualizar" se a versão nova responder; 48 testes; navegador com arquivo, conteúdo e `sw.js` esvaziados de propósito (D-068).
+- [x] 2.1.1: o service worker só guarda arquivo cujo SHA-256 confere, senão segue a versão anterior; a página só oferece "Atualizar" se a versão nova responder; 48 testes; navegador com arquivo, conteúdo e `sw.js` esvaziados de propósito (D-068). Publicada (`f076d35`) e conferida no ar: 40 de 40 arquivos pelo hash; num Edge isolado o service worker instala e o app abre sem rede (`v2/ferramentas/conferir_no_ar.mjs`).
 
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
