@@ -42,7 +42,7 @@ A matemática, com fórmulas e onde está cada coisa: [docs/MOTOR-2.md](docs/MOT
 | `app/js/telas/` | Início, Hoje, Treino, Simulado, Dossiê, Assuntos, Ajustes |
 | `app/js/ui/` | peças de tela, texto com fórmulas e figuras, gráficos em SVG |
 | `app/conteudo/` | banco de questões gerado (não editar à mão) |
-| `app/sw.js` | gerado por `ferramentas/montar_sw.py` |
+| `app/sw.js` | gerado por `ferramentas/montar_sw.py` (lista e SHA-256 de cada arquivo da casca) |
 | `ferramentas/` | servir no PC, gerar o conteúdo, montar o service worker, migrar da 1.x |
 | `testes/` | `node --test testes/` |
 

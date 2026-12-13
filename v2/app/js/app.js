@@ -87,7 +87,17 @@ if ("serviceWorker" in navigator && !emDesenvolvimento) {
   const jaControlada = !!navigator.serviceWorker.controller;
   let pediuAtualizar = false;
   navigator.serviceWorker.register("./sw.js").then((reg) => {
-    const avisar = (sw) => {
+    // O CDN já entregou o próprio sw.js vazio (D-068): um service worker vazio instala, não guarda
+    // nada e não atende o "Atualizar". Só oferece a versão nova se ela responder a própria versão;
+    // se não responder, pede o sw.js de novo daqui a um minuto (o novo substitui o que espera).
+    const responde = (sw) => new Promise((ok) => {
+      const canal = new MessageChannel();
+      const prazo = setTimeout(() => ok(false), 3000);
+      canal.port1.onmessage = (e) => { clearTimeout(prazo); ok(typeof e.data === "string" && e.data.startsWith("summa2-")); };
+      sw.postMessage({ tipo: "versao" }, [canal.port2]);
+    });
+    const avisar = async (sw) => {
+      if (!(await responde(sw))) { setTimeout(() => reg.update().catch(() => {}), 60 * 1000); return; }
       const barra = h("div.toast", "Versão nova do Summa pronta. ",
         h("button.botao.pequeno", { style: { marginLeft: "8px" }, on: { click: () => { pediuAtualizar = true; sw.postMessage({ tipo: "pular" }); } } }, "Atualizar"));
       let area = document.querySelector(".toasts");

@@ -99,4 +99,4 @@ véspera). Simulado: o primeiro depois de 40 respostas; depois a cada 21/14/7/3 
   questões com quatro políticas e fazem a prova. Resultado: oráculo (sabe a verdade) 40,05 ·
   tutor 39,83 · proporcional ao edital 39,71 · acaso 39,03 pontos em 60 → o tutor captura 78% do
   ganho possível. (Diferenças absolutas pequenas porque o laboratório é curto: 360 questões.)
-- service worker em dia com a casca; toda importação aponta para arquivo e nome que existem.
+- service worker em dia com a casca, com o SHA-256 de cada arquivo (D-068); toda importação aponta para arquivo e nome que existem.

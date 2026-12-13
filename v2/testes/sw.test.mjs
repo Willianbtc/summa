@@ -30,6 +30,28 @@ test("sw.js está em dia com a casca (rode ferramentas/montar_sw.py depois de me
   const lista = JSON.parse(sw.match(/const CASCA = (\[[\s\S]*?\]);/)[1].replace(/,\s*\]/, "]"));
   assert.deepEqual(lista, rels);
   assert.ok(sw.includes(`const VERSAO = "summa2-${h.digest("hex").slice(0, 10)}"`), "versão do sw.js desatualizada");
+  // o service worker só instala o que bater com estes hashes (D-068). Bytes crus: no GitHub este
+  // teste roda na mesma cópia que vai ao ar, então hash que não bate barra a publicação.
+  const hashes = JSON.parse(sw.match(/const HASH = (\{[\s\S]*?\});/)[1].replace(/,\s*\}/, "}"));
+  assert.deepEqual(Object.keys(hashes), rels, "HASH precisa ter exatamente os arquivos da casca");
+  for (const r of rels) {
+    const esperado = createHash("sha256").update(readFileSync(join(APP, r))).digest("hex").slice(0, 16);
+    assert.equal(hashes[r], esperado, `hash de ${r} desatualizado (rode ferramentas/montar_sw.py)`);
+  }
+});
+
+test("o service worker confere tudo o que guarda (D-068)", () => {
+  const sw = readFileSync(join(APP, "sw.js"), "utf8");
+  assert.ok(!/\.addAll\(/.test(sw), "addAll guardaria sem conferir");
+  assert.match(sw, /baixarConferido\(u, h\)/, "a instalação baixa a casca conferindo o hash");
+  assert.match(sw, /\["\.\/", HASH\["index\.html"\]\]/, "a página inicial (./) é conferida com o hash do index.html");
+  assert.match(sw, /if \(await conferido\(req, r\)\)|if \(!\(await conferido\(req, r\)\)\)/, "o conteúdo só entra no cache conferido");
+  assert.match(sw, /Array\.isArray\(j\.fatias\)/, "o índice só entra no cache se vier inteiro");
+  assert.match(sw, /if \(await conferido\(req, c\)\) return c;/, "a cópia já guardada também é conferida antes de servir");
+  // a página pergunta a versão antes de oferecer "Atualizar"; um sw.js vazio não responde
+  assert.match(sw, /tipo === "versao"\) e\.ports\[0\]\?\.postMessage\(VERSAO\)/, "o service worker responde a própria versão");
+  const app = readFileSync(join(APP, "js", "app.js"), "utf8");
+  assert.match(app, /postMessage\(\{ tipo: "versao" \}/, "a página confere a versão nova antes do Atualizar");
 });
 
 test("toda importação relativa do app aponta para um arquivo que existe", () => {

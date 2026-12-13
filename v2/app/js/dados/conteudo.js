@@ -8,11 +8,33 @@ import { normalizarBanca } from "../motor/spec.js";
 
 const BASE = new URL("../../conteudo/", import.meta.url);
 
+// v é o começo do SHA-256 do arquivo. O CDN do GitHub Pages ignora o ?v= e já serviu arquivo de
+// 0 byte depois de uma publicação (D-068): o que não bate com o hash ou não abre como JSON é
+// buscado de novo pulando o cache do navegador, que de outro modo repetiria a cópia ruim. Cópia
+// inteira de outra versão (o CDN a segura até 10 min depois de publicar) só vale se a certa não vier.
+async function sha256(buf) {
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  let s = "";
+  for (const b of d) s += b.toString(16).padStart(2, "0");
+  return s;
+}
+
 async function json(caminho, versao) {
   const url = new URL(caminho + (versao ? `?v=${versao}` : ""), BASE);
-  const r = await fetch(url, { cache: versao ? "force-cache" : "no-cache" });
-  if (!r.ok) throw new Error(`Não consegui abrir ${caminho} (${r.status}).`);
-  return r.json();
+  let status = "sem resposta", outraVersao = null;
+  for (const modo of versao ? ["force-cache", "reload"] : ["no-cache", "reload"]) {
+    const r = await fetch(url, { cache: modo }).catch(() => null);
+    if (!r) continue;
+    status = r.status;
+    if (!r.ok) continue;
+    const buf = await r.arrayBuffer();
+    let j;
+    try { j = JSON.parse(new TextDecoder().decode(buf)); } catch { continue; } // vazio ou cortado: tenta de novo
+    if (!versao || !globalThis.crypto?.subtle || (await sha256(buf)).startsWith(versao)) return j;
+    if (!outraVersao) outraVersao = j;
+  }
+  if (outraVersao) return outraVersao;
+  throw new Error(`Não consegui abrir ${caminho} (${status}).`);
 }
 
 /** extra = {questoes, concursos} importados pelo atleta (guardados no banco do perfil). */

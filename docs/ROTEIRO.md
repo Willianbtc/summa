@@ -108,7 +108,9 @@ Princípio de ordem: **maior ganho real para o atleta primeiro**. Decisão técn
 - [x] Camada de correções do banco (`v2/ferramentas/correcoes.json`, 103): negrito recuperado, TeX, 7 tabelas refeitas em colunas, 27 figuras do INSS conferidas uma a uma, rodapés, duplicadas e suspensas, assuntos repetidos do BB fundidos (D-065).
 - [x] Telas como placar da disputa: zonas, pista até o 1º lugar, distância em pontos e em questões, relatório do fim do bloco, simulado com zona e recorde, recordes sem sequência, visual de arena (D-067).
 - [x] 47 testes; navegador com perfil novo (PC e celular 375 px): troca BB → INSS com o relógio adiantado, negrito, figuras, tabelas, fim do bloco, simulado.
-- [ ] Publicar (push no `main`, com o "sim" do dono).
+- [ ] Comentários próprios para as 2.367 questões cujo comentário só repete o gabarito (a tela já chama a IA): adiado pelo dono em 13/12 pelo custo de tokens.
+- [x] (13/12) Publicada (`4fcce92`). Logo depois o GitHub serviu arquivos vazios no Rio por mais de 15 min (tela em branco).
+- [x] 2.1.1: o service worker só guarda arquivo cujo SHA-256 confere, senão segue a versão anterior; a página só oferece "Atualizar" se a versão nova responder; 48 testes; navegador com arquivo, conteúdo e `sw.js` esvaziados de propósito (D-068).
 
 ## F2 — Ciência
 - [x] (30/11) **Não alcançadas** fora do modelo (D-028), auditoria só com inéditas, **armadilhas** dos distratores (D-029), painel sem número não medido + simulado diagnóstico (D-030), trava contra `summa.exe` velho e versão no relatório (D-031). Guia `COMO-FUNCIONA.md` e avaliação `pesquisa/AVALIACAO.md`.
