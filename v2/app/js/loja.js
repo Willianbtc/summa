@@ -10,7 +10,7 @@ import { estimarRedacao, calibrarCe } from "./motor/regras.js";
 import { treinavel } from "./motor/spec.js";
 import { novoId, DIA, diaLocal, inicioDoDia } from "./motor/num.js";
 
-export const VERSAO_APP = "2.1.1";
+export const VERSAO_APP = "2.1.2";
 
 export const loja = {
   perfil: null, db: null, conteudo: null, eventos: [], s: null,
@@ -157,7 +157,7 @@ function rodar(msg) {
   // sem Worker: roda aqui mesmo (mais lento, mas funciona)
   const hoje = prever(msg.E, { n: 2500, semente: 7 });
   const dia = msg.proj ? prever(msg.E, { n: 2500, semente: 7, ajuste: msg.proj.ajuste, sdExtra: msg.proj.sdExtra }) : null;
-  const valor = valorDoPonto(msg.E, { n: 800, semente: 11, ajuste: msg.proj?.ajuste, sdExtra: msg.proj?.sdExtra || 0 }).porDisc;
+  const valor = valorDoPonto(msg.E, { n: 3000, semente: 11, ajuste: msg.proj?.ajuste, sdExtra: msg.proj?.sdExtra || 0 }).porDisc;
   return Promise.resolve({ hoje, dia, valor });
 }
 

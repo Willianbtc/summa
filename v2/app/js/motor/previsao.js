@@ -10,7 +10,7 @@
 // Cada prova simulada consome SEMPRE os mesmos sorteios, aconteça o que acontecer: o valor do
 // ponto compara cenários com números aleatórios comuns (diferenças com pouco ruído).
 
-import { clamp, sig, rng } from "./num.js";
+import { clamp, sig, rng, fi } from "./num.js";
 import { ler, chaveG, chaveR, chaveN, pAssunto } from "./medida.js";
 import { avaliarRegras, aplicarRedacao, novaParcial, R, tabelasCe, calibrarCe, meta, estimarRedacao } from "./regras.js";
 
@@ -59,7 +59,9 @@ function sortearAc(ac, u) {
 const nivel = (tab, u) => (u < tab[0] ? 0 : u < tab[0] + tab[1] ? 1 : 2);
 
 /**
- * o = { n, semente, ajuste (Float64Array por assunto, logits), ajusteGlobal, sdExtra, ajusteRedacao }
+ * o = { n, semente, ajuste (Float64Array por assunto, logits), ajusteGlobal, sdExtra, ajusteRedacao, marginal }
+ * marginal: também mede, nas MESMAS provas sorteadas, quanto vale uma questão a mais em cada
+ * disciplina (ver valorDoPonto). Não muda nenhum outro número da previsão.
  */
 export function prever(E, o = {}) {
   const n = Math.max(1, o.n || 4000);
@@ -95,6 +97,21 @@ export function prever(E, o = {}) {
   const discSoma = new Float64Array(nd);
   const discMax = new Float64Array(nd);
   let maxBlocoPortao = null;
+  const marginal = !!o.marginal;
+  const mgU = new Float64Array(nd), mgP = new Float64Array(nd);
+  const sdPortao = portao ? portao.corte_sd ?? 0.05 : 0;
+  // Utilidade de uma prova já respondida, com a incerteza dos cortes integrada (Φ) em vez de
+  // sorteada: classificar + 1º lugar + 0,01·pontos/máximo, a mesma de utilidade().
+  const uSuave = (res, maxC) => {
+    const f = res.final / maxC;
+    if (!res.aprovado) return 0.01 * f;
+    let pp = 1;
+    if (portao) {
+      const b = res.blocos.find((x) => x.id === portao.bloco && x.max > 0);
+      if (b) pp = fi((b.pontos / b.max - portao.corte) / sdPortao);
+    }
+    return pp * (fi((f - corte0) / sdCorte) + fi((f - prim0) / sdPrim)) + 0.01 * f;
+  };
 
   for (let k = 0; k < n; k++) {
     const rc = rng((Math.imul(semente ^ 0x9e3779b9, 2654435761) + Math.imul(k + 1, 40503)) >>> 0);
@@ -131,15 +148,34 @@ export function prever(E, o = {}) {
       discSoma[di] += x.pontos * D.peso;
       discMax[di] = x.max * D.peso;
     }
-    let res = avaliarRegras(E, pd);
+    let notaRed = null;
     if (red) {
       const niv = estRed.media + ajRed + estRed.sd * zR;
-      const nota = clamp(niv + R.RED_SD_DIA * zD, 0, 1) * red.pontos;
-      redSoma += nota;
-      if (nota >= (red.minimo || 0) - 1e-9) redOk++;
-      res = aplicarRedacao(E, res, nota);
+      notaRed = clamp(niv + R.RED_SD_DIA * zD, 0, 1) * red.pontos;
+      redSoma += notaRed;
+      if (notaRed >= (red.minimo || 0) - 1e-9) redOk++;
     }
+    const avaliar = (p) => (red ? aplicarRedacao(E, avaliarRegras(E, p), notaRed) : avaliarRegras(E, p));
+    const res = avaliar(pd);
     const maxClass = res.max + (red && red.classifica ? red.pontos : 0);
+    if (marginal) {
+      // Uma questão errada (ou em branco) da disciplina vira certa, nesta mesma prova: o que muda?
+      // Zerou a disciplina? Agora não zera. Ficou 1 ponto abaixo do mínimo do bloco? Passa.
+      // Peso da prova = questões perdidas nela (estudar a disciplina recupera mais onde se perdeu mais).
+      const u0 = uSuave(res, maxClass);
+      for (let di = 0; di < nd; di++) {
+        const D = E.disc[di];
+        const x = pd[D.id];
+        const perdidas = x.erros + x.brancos;
+        if (!perdidas) continue;
+        const ganho = x.erros ? pt.certa - pt.errada : pt.certa - pt.branco;
+        if (!(ganho > 0)) continue;
+        const y = { ...x, pontos: x.pontos + ganho, acertos: x.acertos + 1,
+          erros: x.erros ? x.erros - 1 : 0, brancos: x.erros ? x.brancos : x.brancos - 1 };
+        mgU[di] += perdidas * (uSuave(avaliar({ ...pd, [D.id]: y }), maxClass) - u0);
+        mgP[di] += perdidas * ganho * D.peso;
+      }
+    }
     maxTotal = maxClass;
     notas[k] = res.final;
     soma += res.final;
@@ -187,6 +223,7 @@ export function prever(E, o = {}) {
     redacao: red ? { pOk: redOk / n, media: redSoma / n, sd: estRed.sd * red.pontos, minimo: red.minimo || 0, pontos: red.pontos, classifica: !!red.classifica, n: estRed.n, medida: estRed.medida } : null,
     meta: meta(E, maxTotal),
     maxBlocoPortao,
+    marginal: marginal ? { dU: Array.from(mgU, (x) => x / n), dPts: Array.from(mgP, (x) => x / n) } : null,
   };
 }
 
@@ -194,22 +231,24 @@ export function prever(E, o = {}) {
 export const utilidade = (p) => p.pClass + p.p1 + (0.01 * p.esperado) / Math.max(1, p.max);
 
 /**
- * Quanto vale um ponto esperado a mais em cada disciplina, em utilidade (números aleatórios
- * comuns: +0,25 logit em todos os assuntos da disciplina, contra a base). Disciplinas perto do
- * mínimo do bloco, do zero eliminatório ou do corte valem mais por ponto.
+ * Quanto vale um ponto a mais em cada disciplina, em utilidade. É assim que as regras do edital
+ * chegam ao treino: disciplinas perto do zero eliminatório, do mínimo do bloco ou do corte valem
+ * mais por ponto.
+ *
+ * Em cada prova sorteada, uma questão perdida na disciplina vira certa e mede-se a utilidade de
+ * novo (regras inteiras, cortes integrados por Φ), com peso = questões perdidas ali. Antes (até
+ * D-069) eram 9 Monte Carlo com +0,25 logit na disciplina: a diferença vinha de poucas provas que
+ * cruzavam um corte sorteado e era quase só ruído (com 1.200 provas, a Matemática Financeira de um
+ * iniciante no BB valia 0,27 ou 0,94 da maior conforme a semente).
  */
 export function valorDoPonto(E, o = {}) {
-  const n = o.n || 1500;
-  const base = prever(E, { ...o, n });
+  const n = o.n || 8000;
+  const base = prever(E, { ...o, n, marginal: true });
   const u0 = utilidade(base);
+  const piso = 0.01 / Math.max(1, base.max);
   const porDisc = E.disc.map((D, di) => {
-    const aj = o.ajuste ? Float64Array.from(o.ajuste) : new Float64Array(E.assuntos.length);
-    for (const ai of D.assuntos) aj[ai] += 0.25;
-    const p = prever(E, { ...o, n, ajuste: aj });
-    const dPts = p.porDisc[di].media - base.porDisc[di].media;
-    const dU = utilidade(p) - u0;
-    const piso = 0.01 / Math.max(1, base.max);
-    return { id: D.id, dU, dPts, valor: dPts > 1e-6 ? Math.max(piso, dU / dPts) : piso };
+    const dU = base.marginal.dU[di], dPts = base.marginal.dPts[di];
+    return { id: D.id, dU, dPts, valor: dPts > 1e-9 ? Math.max(piso, dU / dPts) : piso };
   });
   return { base, u0, porDisc };
 }

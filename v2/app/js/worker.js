@@ -7,7 +7,7 @@ self.onmessage = (e) => {
     const t0 = performance.now();
     const hoje = prever(E, { n: n || 4000, semente: 7 });
     const dia = proj ? prever(E, { n: n || 4000, semente: 7, ajuste: proj.ajuste, sdExtra: proj.sdExtra }) : null;
-    const valor = valorDoPonto(E, { n: 1200, semente: 11, ajuste: proj?.ajuste, sdExtra: proj?.sdExtra || 0 });
+    const valor = valorDoPonto(E, { n: 8000, semente: 11, ajuste: proj?.ajuste, sdExtra: proj?.sdExtra || 0 });
     self.postMessage({ id, ok: { hoje, dia, valor: valor.porDisc, ms: performance.now() - t0 } });
   } catch (err) {
     self.postMessage({ id, erro: String(err?.stack || err) });

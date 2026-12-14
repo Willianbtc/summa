@@ -67,10 +67,14 @@ P(classificado), P(vagas imediatas), P(1º), causas de eliminação, redação.
 "No dia da prova" (`tutor.projecao`): projeta o ganho por assunto mantendo o ritmo real das últimas
 duas semanas (ou a meta, se ainda não há ritmo) até a data, com incerteza extra.
 
-**Valor do ponto** (`valorDoPonto`): com números aleatórios comuns, soma um pouco de habilidade numa
-disciplina e mede quanto a utilidade sobe:
-U = P(classificado) + P(1º) + 0,01 · E[pontos]/máximo. Perto de um mínimo eliminatório ou do corte,
-o ponto vale mais. Roda no Worker (`worker.js`); cálculo inteiro abaixo de 1 s no PC.
+**Valor do ponto** (`valorDoPonto`): é por ele que as regras do edital (pesos, zero eliminatório,
+mínimos por bloco e no total, portão, redação) chegam ao treino. Nas mesmas 8.000 provas sorteadas,
+uma questão perdida na disciplina vira certa e a utilidade é medida de novo com as regras inteiras:
+U = P(classificado) + P(1º) + 0,01 · pontos/máximo, com a incerteza dos cortes integrada por Φ
+(não sorteada). Peso de cada prova = questões perdidas nela. Perto de zerar uma disciplina, do mínimo
+do bloco ou do corte, o ponto vale mais; longe de tudo (ou já eliminado por outra coisa), vale o
+mesmo. Antes (até D-069) eram 9 Monte Carlo com +0,25 logit, e o resultado era quase só ruído.
+Roda no Worker (`worker.js`); cálculo inteiro abaixo de 1 s no PC.
 
 ## 5. Tutor (`tutor.js`)
 
@@ -91,10 +95,12 @@ véspera). Simulado: o primeiro depois de 40 respostas; depois a cada 21/14/7/3 
 
 ## 6. Verificação
 
-`node --test testes/` — 45 testes, entre eles:
+`node --test testes/` — 51 testes, entre eles:
 
 - replay incremental = replay completo; anular e contestar desfazem sem apagar;
 - previsão: regras de cada banca, mínimos, portão, redação; estabilidade com sementes fixas;
+- valor do ponto: estável entre sementes; zerar elimina → a disciplina de 5 questões em que o atleta
+  é fraco vale mais por ponto (sem a regra, vale o mesmo);
 - **laboratório do tutor**: estudantes simulados com habilidade verdadeira conhecida treinam 360
   questões com quatro políticas e fazem a prova. Resultado: oráculo (sabe a verdade) 40,05 ·
   tutor 39,83 · proporcional ao edital 39,71 · acaso 39,03 pontos em 60 → o tutor captura 78% do

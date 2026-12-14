@@ -7,6 +7,15 @@ export const HORA = 3600000;
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export const sig = (x) => 1 / (1 + Math.exp(-x));
 
+/** Φ(x): chance de uma normal padrão ficar abaixo de x (erfc de Chebyshev, erro relativo < 1,2e−7). */
+export function fi(x) {
+  const z = Math.abs(x) / Math.SQRT2;
+  const t = 1 / (1 + 0.5 * z);
+  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 +
+    t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return x >= 0 ? 1 - r / 2 : r / 2;
+}
+
 /** E[σ(X)] com X ~ N(m, v): aproximação probit de MacKay. Probabilidade que já carrega a incerteza. */
 export const sigInt = (m, v) => sig(m / Math.sqrt(1 + (Math.PI * v) / 8));
 
