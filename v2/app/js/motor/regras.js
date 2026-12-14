@@ -147,16 +147,21 @@ export function calibrarCe(resps, p) {
   return { niveis, n: tot, medida: tot >= R.CE_MEDIDA, equilibrio: equilibrio(p), ganhoPor100: 100 * ganho };
 }
 
-/** Para o Monte Carlo: P(nível | acertaria), P(nível | erraria) e a regra de marcar por nível. */
-export function tabelasCe(cal, p) {
-  const pc = [0, 0, 0], pw = [0, 0, 0], resp = [true, true, true];
-  cal.niveis.forEach((nv, k) => {
-    pc[k] = nv.freq * nv.acerto;
-    pw[k] = nv.freq * (1 - nv.acerto);
-    resp[k] = nv.acerto * p.certa + (1 - nv.acerto) * p.errada > p.branco + 1e-12;
-  });
-  const sc = pc.reduce((s, x) => s + x, 0) || 1, sw = pw.reduce((s, x) => s + x, 0) || 1;
-  return { pc: pc.map((x) => x / sc), pw: pw.map((x) => x / sw), resp };
+/**
+ * Para o Monte Carlo: P(nível | sabe), P(nível | chuta) e a regra de marcar por nível.
+ * Modelo "sabe ou chuta" (o mesmo do 3PL): quem sabe acerta; quem chuta acerta com chance c e
+ * a certeza dele não separa o chute certo do errado. Toda resposta errada vem de chute, então
+ * P(nível | chuta) ∝ freq·(1 − acerto); o que sobra de acerto acima de c é de quem sabe:
+ * P(nível | sabe) ∝ freq·(acerto − c). Assim a nota esperada é a do 3PL e a certeza só mexe
+ * na variância (D-070: com P(nível | acertaria) fixo, quem acerta 50% ganhava +0,11 por item).
+ */
+export function tabelasCe(cal, p, c = 0.5) {
+  const norm = (v) => { const s = v.reduce((a, x) => a + x, 0); return s > 1e-12 ? v.map((x) => x / s) : null; };
+  const freq = cal.niveis.map((nv) => nv.freq);
+  const resp = cal.niveis.map((nv) => nv.acerto * p.certa + (1 - nv.acerto) * p.errada > p.branco + 1e-12);
+  const chuta = norm(cal.niveis.map((nv) => nv.freq * (1 - nv.acerto))) || norm(freq);
+  const sabe = norm(cal.niveis.map((nv) => nv.freq * Math.max(0, nv.acerto - c))) || chuta.slice();
+  return { sabe, chuta, resp };
 }
 
 // ---------------------------------------------------------------- meta e ritmo

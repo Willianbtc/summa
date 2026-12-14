@@ -6,7 +6,7 @@
 // por minutos depois de uma publicação, ignorando "reload" e "no-cache"; guardar isso congelaria
 // o app quebrado até a versão seguinte.
 
-const VERSAO = "summa2-d45b026da1";
+const VERSAO = "summa2-7fc4a23667";
 const CONTEUDO = "summa2-conteudo";
 const CASCA = [
   "css/summa.css",
@@ -64,14 +64,14 @@ const HASH = {
   "js/dados/prompts.js": "cc7a6c13905d8210",
   "js/lib/mat.js": "d48ee2e1d0663fce",
   "js/lib/mol.js": "9d243f9640180f30",
-  "js/loja.js": "320c0bbf908fff3a",
+  "js/loja.js": "d1388a18a4c80921",
   "js/motor/conteudo.js": "e1b2d7ff110b557a",
   "js/motor/medida.js": "39a4c064a5aa4e7f",
   "js/motor/memoria.js": "c969bb362961896f",
   "js/motor/num.js": "11539ec42b0be2e5",
-  "js/motor/previsao.js": "413a7c1848d2cfc6",
-  "js/motor/regras.js": "baa3eeba3e688bf0",
-  "js/motor/replay.js": "f138d376848f3b19",
+  "js/motor/previsao.js": "b319392ab4f8b30b",
+  "js/motor/regras.js": "97f106a94cab1ac1",
+  "js/motor/replay.js": "8cd2539acb7ee93c",
   "js/motor/spec.js": "fa5c50e3d994c4f7",
   "js/motor/tutor.js": "306a93e12f709f18",
   "js/telas/ajustes.js": "2b42fb92c50e5943",

@@ -125,3 +125,18 @@ test("Cebraspe: com errada −1, a estratégia deixa em branco o que não sabe",
   const p = prever(entradaDaPrevisao(novoEstado(), ex, 0), { n: 2000 });
   assert.ok(p.esperado > 0, "não perde pontos chutando");
 });
+
+test("Cebraspe: o Monte Carlo bate com a conta exata em qualquer nível (quem só chuta não ganha com a certeza)", () => {
+  const ex = exame({ formato: { tipo: "ce", alternativas: 2 }, pontuacao: { certa: 1, errada: -1, branco: 0 } });
+  for (const taxa of [0.55, 0.7, 0.9]) {
+    const est = novoEstado();
+    let k = 0;
+    for (let i = 0; i < 60; i++) {
+      const y = (k += taxa) >= 1 ? (k -= 1, 1) : 0;
+      atualizar(est, { no: "t/a", raiz: "t/lp", b: 0, c: 0.5, y, w: 1, t: 0 });
+    }
+    const p = prever(entradaDaPrevisao(est, ex, 0), { n: 8000 });
+    const exato = pontosEsperados(est, ex, 0).total;
+    assert.ok(Math.abs(p.esperado - exato) < 1.2, `acerta ${taxa}: MC ${p.esperado.toFixed(2)} x exato ${exato.toFixed(2)}`);
+  }
+});

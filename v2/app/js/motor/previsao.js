@@ -77,7 +77,8 @@ export function prever(E, o = {}) {
   const comp = E.disc.map((D) => new Float64Array(D.assuntos.length));
   const acum = E.disc.map((D) => new Float64Array(D.assuntos.length));
   const nosAc = E.assuntos.map((A) => { let s = 0; return Float64Array.from(A.nos.map((x) => (s += x[2]))); });
-  const tab = tabelasCe(E.calib || calibrarCe([], pt), pt);
+  const cal = E.calib || calibrarCe([], pt);
+  const tabs = E.disc.map((D) => tabelasCe(cal, pt, D.c));
   const red = E.spec.redacao && E.spec.redacao.pontos > 0 ? E.spec.redacao : null;
   const estRed = E.redacao || estimarRedacao([], 0, E.spec);
   const ajRed = o.ajusteRedacao || 0;
@@ -139,7 +140,7 @@ export function prever(E, o = {}) {
         x.n++;
         x.max += pt.certa;
         const acerta = sabe || u3 < D.c;
-        const marca = penaliza ? tab.resp[nivel(acerta ? tab.pc : tab.pw, u2)] : sabe || chuta[di];
+        const marca = penaliza ? tabs[di].resp[nivel(sabe ? tabs[di].sabe : tabs[di].chuta, u2)] : sabe || chuta[di];
         if (!marca) { x.pontos += pt.branco; x.brancos++; }
         else if (acerta) { x.pontos += pt.certa; x.acertos++; }
         else { x.pontos += pt.errada; x.erros++; }

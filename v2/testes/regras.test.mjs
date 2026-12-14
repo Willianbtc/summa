@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { prepararExame } from "../app/js/motor/spec.js";
-import { pontuar, provaCompleta, calibrarCe, estimarRedacao, aplicarRedacao, meta, fmtNum } from "../app/js/motor/regras.js";
+import { pontuar, provaCompleta, calibrarCe, tabelasCe, estimarRedacao, aplicarRedacao, meta, fmtNum } from "../app/js/motor/regras.js";
 
 const cesgranrio = () => prepararExame({
   id: "t", pontuacao: { certa: 1, errada: 0, branco: 0 },
@@ -56,6 +56,21 @@ test("calibração do certo/errado: chute não compensa com errada −1", () => 
   // atleta cuja dúvida acerta só 40%: a regra muda para deixar em branco
   const resps = Array.from({ length: 50 }, (_, i) => ({ y: i < 20 ? 1 : 0, nivel: 1 }));
   assert.equal(calibrarCe(resps, p).niveis[1].responder, false);
+});
+
+test("certo/errado: a certeza separa quem sabe de quem chuta, nunca o chute certo do errado", () => {
+  const p = { certa: 1, errada: -1, branco: 0 };
+  const t = tabelasCe(calibrarCe([], p), p, 0.5);
+  const soma = (v) => v.reduce((s, x) => s + x, 0);
+  assert.ok(Math.abs(soma(t.sabe) - 1) < 1e-9 && Math.abs(soma(t.chuta) - 1) < 1e-9);
+  assert.ok(t.sabe[0] < 1e-9, "“Chutei” acerta 50%: é chute puro");
+  // quem sabe cai só em níveis que a regra manda marcar: a nota esperada é a do 3PL, 2p − 1
+  assert.ok(Math.abs(t.sabe.reduce((s, x, k) => s + (t.resp[k] ? x : 0), 0) - 1) < 1e-9);
+  // atleta cujo "Acho" acerta só 40%: quem sabe não cai nele, e a regra manda deixar em branco
+  const resps = Array.from({ length: 50 }, (_, i) => ({ y: i < 20 ? 1 : 0, nivel: 1 }));
+  const t2 = tabelasCe(calibrarCe(resps, p), p, 0.5);
+  assert.equal(t2.resp[1], false);
+  assert.ok(t2.sabe[1] < 1e-9 && Math.abs(soma(t2.sabe) - 1) < 1e-9);
 });
 
 test("redação: prior, notas puxam a média; abaixo do mínimo elimina", () => {

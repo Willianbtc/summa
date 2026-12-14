@@ -10,7 +10,7 @@ import { estimarRedacao, calibrarCe } from "./motor/regras.js";
 import { treinavel } from "./motor/spec.js";
 import { novoId, DIA, diaLocal, inicioDoDia } from "./motor/num.js";
 
-export const VERSAO_APP = "2.1.2";
+export const VERSAO_APP = "2.1.3";
 
 export const loja = {
   perfil: null, db: null, conteudo: null, eventos: [], s: null,

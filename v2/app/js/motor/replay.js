@@ -25,7 +25,7 @@ import { chaveDoItem, prepararExame, montarPool } from "./spec.js";
 import { pontuar, provaCompleta } from "./regras.js";
 import { pontosEsperados } from "./previsao.js";
 
-export const VERSAO_MODELO = "2.1";
+export const VERSAO_MODELO = "2.2";
 export const MEIA_VIDA_PRATICA = 150;
 
 /** Tempo mínimo para ter lido a questão (15 palavras/s, entre 1,5 e 8 s). Mais rápido = chute. */

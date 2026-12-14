@@ -56,7 +56,10 @@ edital (`tutor.js::serveAoExame`); a de outra banca dorme até o atleta voltar a
 
 `regras.js` aplica a spec: pontuação por banca (Cebraspe desconta), mínimos por disciplina e bloco,
 zerar disciplina, portão, redação (prior 65% ± 15% da nota máxima, atualizado pelas notas trazidas),
-calibração do "responder ou deixar em branco" no certo/errado.
+calibração do "responder ou deixar em branco" no certo/errado. Na previsão, o certo/errado segue o
+modelo "sabe ou chuta" do 3PL (D-070): quem sabe cai nos níveis de certeza na proporção freq·(acerto − c),
+quem chuta na proporção freq·(1 − acerto), e marca-se pela regra do nível. A nota esperada fica a do
+3PL (2p − 1 por item, igual a `pontosEsperados`); a calibração só muda a variância.
 
 `previsao.js` sorteia N provas pelo edital (4.000 para o placar):
 composição de cada disciplina (Dirichlet em torno da incidência histórica), assunto e nó de cada
@@ -95,7 +98,7 @@ véspera). Simulado: o primeiro depois de 40 respostas; depois a cada 21/14/7/3 
 
 ## 6. Verificação
 
-`node --test testes/` — 51 testes, entre eles:
+`node --test testes/` — 53 testes, entre eles:
 
 - replay incremental = replay completo; anular e contestar desfazem sem apagar;
 - previsão: regras de cada banca, mínimos, portão, redação; estabilidade com sementes fixas;
